@@ -145,14 +145,8 @@ export class AdminNavigationTreeComponent {
       Sonntag: 'So',
     };
     const repeatDays = task.repeat_weekdays.map((day) => abbreviations[day] ?? day);
-    const start = task.series_start_date
-      ? ` · ab ${this.formatTaskDate(task.series_start_date)}`
-      : '';
-    const end = task.series_end_date
-      ? ` · bis ${this.formatTaskDate(task.series_end_date)}`
-      : ' · ohne Enddatum';
     const points = task.points > 0 ? ` · ${task.points} Punkte` : '';
-    return `Termin ${this.formatTaskDate(task.due_date)} · wöchentlich ${repeatDays.join(', ')}${start}${end}${points}`;
+    return `${this.formatTaskDate(task.due_date)} · wöchentl. ${repeatDays.join(', ')}${points}`;
   }
 
   private compareSeriesRepresentatives(left: FamilyTask, right: FamilyTask): number {

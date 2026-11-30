@@ -1,6 +1,6 @@
 <section class="family-tasks-page">
   <header class="family-tasks-header">
-    <h3>{{ savedTask?.series_id != null ? 'Wiederholung bearbeiten' : editingTaskId === null ? 'Aufgabe hinzufügen' : 'Aufgabe bearbeiten' }}</h3>
+    <h3>@if (savedTask?.series_id != null) { <img class="repeat-icon" src="assets/repeat.svg" alt="" aria-hidden="true"> }{{ savedTask?.series_id != null ? 'Wiederholung bearbeiten' : editingTaskId === null ? 'Aufgabe hinzufügen' : 'Aufgabe bearbeiten' }}</h3>
     <p>Für {{ memberName }}@if (parentTask) { · Unteraufgabe zu „{{ parentTask.title }}“ am {{ dueDate | date:'dd.MM.yyyy' }}}</p>
     <p>Aufgaben erscheinen am Fälligkeitstag oder wöchentlich im Kalender des Familienmitglieds.</p>
   </header>

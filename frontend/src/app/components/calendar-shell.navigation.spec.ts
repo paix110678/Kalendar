@@ -1,0 +1,192 @@
+import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { ComponentFixture, DeferBlockBehavior, TestBed } from '@angular/core/testing';
+import { BehaviorSubject, of } from 'rxjs';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { AuthAccount, AuthService, AuthState } from '../services/auth.service';
+import { CalendarService } from '../services/calendar.service';
+import { ToastService } from '../services/toast.service';
+import { AuthComponent } from './body/auth/auth.component';
+import { CalendarBodyComponent } from './body/calendar-body.component';
+import { CalendarGridComponent } from './body/calendar/calendar-grid/calendar-grid.component';
+import { ConfigComponent } from './body/config/config.component';
+import { RewardDashboardComponent } from './body/rewards/reward-dashboard/reward-dashboard.component';
+import { CalendarShellComponent } from './calendar-shell.component';
+import { GlobalToastComponent } from './shared/global-toast/global-toast.component';
+
+@Component({
+  selector: 'app-calendar-body',
+  standalone: true,
+  template: '@if (showErrorReport) { <div>Fehlerbericht</div> } @else { <ng-content /> }',
+})
+class TestCalendarBodyComponent {
+  @Input() showErrorReport = false;
+  @Input() showAccountProfile = false;
+  @Input() screenshotDataUrl: string | null = null;
+  @Input() screenshotError = '';
+  @Output() errorReportClosed = new EventEmitter<void>();
+  @Output() accountProfileClosed = new EventEmitter<void>();
+}
+
+@Component({ selector: 'app-calendar-grid', standalone: true, template: '' })
+class TestCalendarGridComponent {
+  showRewardPage = false;
+  selectedUser = null;
+  currentViewMode = 'day';
+  activeUsersSignal = () => [];
+  activeRewardsSignal = () => [];
+  changeViewMode(): void {}
+  toggleUserVisibility(): void {}
+  openRewardDashboardForUser(): void {}
+}
+
+@Component({ selector: 'app-config', standalone: true, template: 'Einstellungen geöffnet' })
+class TestConfigComponent {
+  @Input() activeUsers = [];
+  @Input() activeRewards = [];
+  @Input() selectedUser = null;
+  @Output() closeAdmin = new EventEmitter<void>();
+}
+
+@Component({ selector: 'app-reward-dashboard', standalone: true, template: '' })
+class TestRewardDashboardComponent {
+  @Input() user = null;
+  @Input() activeRewards = [];
+  @Output() closeDashboard = new EventEmitter<void>();
+  @Output() adminPageOpened = new EventEmitter<void>();
+}
+
+@Component({ selector: 'app-global-toast', standalone: true, template: '' })
+class TestGlobalToastComponent {}
+
+describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
+  const account: AuthAccount = {
+    id: 1,
+    family_id: 'family',
+    email: 'test@example.invalid',
+    display_name: 'Alex',
+    role: 'admin',
+    profile_id: null,
+    email_verified: true,
+    is_active: true,
+  };
+  let state: BehaviorSubject<AuthState>;
+  let fixture: ComponentFixture<CalendarShellComponent>;
+
+  beforeEach(async () => {
+    state = new BehaviorSubject<AuthState>({ status: 'ready', account, error: null });
+    await TestBed.configureTestingModule({
+      imports: [CalendarShellComponent],
+      providers: [
+        { provide: AuthService, useValue: { state$: state, currentAccount: account } },
+        {
+          provide: CalendarService,
+          useValue: {
+            users$: of([]),
+            profileWeather$: of(null),
+            headerPreferences$: of({ show_users: false, show_view_mode: false, show_weather: false }),
+          },
+        },
+        { provide: ToastService, useValue: {} },
+      ],
+      deferBlockBehavior: DeferBlockBehavior.Playthrough,
+    })
+      .overrideComponent(CalendarShellComponent, {
+        remove: {
+          imports: [CalendarBodyComponent, CalendarGridComponent, ConfigComponent, RewardDashboardComponent, GlobalToastComponent],
+        },
+        add: {
+          imports: [TestCalendarBodyComponent, TestCalendarGridComponent, TestConfigComponent, TestRewardDashboardComponent, TestGlobalToastComponent],
+        },
+      })
+      .overrideComponent(AuthComponent, { set: { template: '' } })
+      .compileComponents();
+    fixture = TestBed.createComponent(CalendarShellComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  async function renderReport(): Promise<void> {
+    fixture.componentInstance.showErrorReport = true;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function click(label: string): void {
+    const button = fixture.nativeElement.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement | null;
+    expect(button).not.toBeNull();
+    button!.click();
+    fixture.detectChanges();
+  }
+
+  it('öffnet die Einstellungen aus dem Fehlerbericht', async () => {
+    await renderReport();
+    click('Einstellungen');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.componentInstance.showAdminPage).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Einstellungen geöffnet');
+  });
+
+  it('zeigt Zurück und kehrt zur vorherigen Seite zurück', async () => {
+    fixture.componentInstance.showAdminPage = true;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await renderReport();
+    expect(fixture.nativeElement.querySelector('.header-title').textContent).toContain('Fehler melden');
+
+    click('Zurück');
+
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.componentInstance.showAdminPage).toBe(true);
+    expect(fixture.nativeElement.querySelector('.header-title').textContent).toContain('Einstellungen');
+  });
+
+  it('kehrt aus dem Fehlerbericht zum Kalender zurück', async () => {
+    await renderReport();
+
+    click('Zurück');
+
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.componentInstance.showAdminPage).toBe(false);
+    expect(fixture.nativeElement.querySelector('.header-title')).toBeNull();
+  });
+
+  it('öffnet Kontodetails aus dem Fehlerbericht', async () => {
+    await renderReport();
+    click('Kontodetails für Alex');
+
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.componentInstance.showAccountProfile).toBe(true);
+    expect(fixture.nativeElement.querySelector('.header-title').textContent).toContain('Kontodetails');
+  });
+
+  it('kehrt im nicht angemeldeten Bereich zum vorherigen Anmeldeschritt zurück', async () => {
+    state.next({ status: 'ready', account: null, error: null });
+    fixture.detectChanges();
+    fixture.componentInstance.authComponent!.setMode('register');
+    fixture.detectChanges();
+    await renderReport();
+
+    click('Zurück');
+
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.componentInstance.authComponent?.mode).toBe('register');
+    expect(fixture.nativeElement.querySelector('.header-title').textContent).toContain('Registrierung');
+  });
+
+  it('bietet Zurück auch auf der Anmeldeseite an', async () => {
+    state.next({ status: 'ready', account: null, error: null });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('button[aria-label="Zurück"]')).toBeNull();
+    await renderReport();
+
+    click('Zurück');
+
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.nativeElement.querySelector('button[aria-label="Zurück"]')).toBeNull();
+  });
+});

@@ -37,6 +37,14 @@
         }
       }
         @case ('accounts') {
+        <button
+          type="button"
+          class="tree-item"
+          [class.tree-item-active]="selectedAccountItemId === null"
+          (click)="emit('accounts')">
+          <span class="item-marker">＋</span>
+          <span class="item-name">Familienmitglied einladen</span>
+        </button>
           @if (accountsError) {
             <p class="tree-message tree-error" role="alert">{{ accountsError }}</p>
           } @else if (accountsLoading) {
@@ -160,14 +168,14 @@
                       [class.tree-item-active]="selectedFamilyTaskId === task.id"
                       [attr.aria-label]="'Aufgabe: ' + task.title + ', ' + familyTaskDescription(task)"
                       (click)="emit('familyTask', task.id)">
-                      <span class="item-name">
-                        {{ task.title }}
-                        <small>{{ familyTaskDescription(task) }}</small>
+                      <span class="item-name" [title]="task.title + ' · ' + familyTaskDescription(task)">
+                        @if (task.series_id != null) {
+                          <img class="series-marker" src="assets/repeat.svg" alt="" aria-hidden="true" title="Wiederkehrende Aufgabe">
+                        }
+                        <strong>{{ task.title }}</strong>
+                        <small> · {{ familyTaskDescription(task) }}</small>
                       </span>
                     </button>
-                    @if (task.series_id != null) {
-                      <span class="series-marker" title="Wiederkehrende Aufgabe" aria-label="Wiederkehrende Aufgabe">↻</span>
-                    }
                     <button
                       type="button"
                       class="family-task-subtask-plus"

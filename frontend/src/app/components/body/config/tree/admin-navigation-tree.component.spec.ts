@@ -47,13 +47,16 @@ describe('AdminNavigationTreeComponent account entries', () => {
 
     const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
     expect(buttons.map((button) => button.textContent)).toEqual([
+      '＋Familienmitglied einladen',
       '●Alex Beispiel · account@example.invalid',
       '✉invited@example.invalid · Einladung offen',
     ]);
 
     buttons[0].click();
     buttons[1].click();
+    buttons[2].click();
     expect(actions).toEqual([
+      { type: 'accounts', id: undefined, categoryId: undefined },
       { type: 'account', id: 12, categoryId: undefined },
       { type: 'invitation', id: 'invite-12', categoryId: undefined },
     ]);
@@ -64,8 +67,8 @@ describe('AdminNavigationTreeComponent account entries', () => {
     fixture.detectChanges();
 
     const buttons = fixture.nativeElement.querySelectorAll('button');
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0].textContent).toContain(account.email);
+    expect(buttons).toHaveLength(2);
+    expect(buttons[1].textContent).toContain(account.email);
   });
 
   it('groups open family tasks by member and emits actions to add, list and select tasks', () => {
@@ -114,7 +117,8 @@ describe('AdminNavigationTreeComponent account entries', () => {
     expect(element.querySelectorAll('.family-task-member')).toHaveLength(1);
     expect(Array.from(element.querySelectorAll('.family-task-item')).map((item) =>
       item.textContent?.replace(/\s+/g, ' ').trim(),
-    )).toEqual(['Ranzen packen 24.11. · 2 Punkte']);
+    )).toEqual(['Ranzen packen · 24.11. · 2 Punkte']);
+    expect(element.querySelector('.family-task-item strong')?.textContent).toBe('Ranzen packen');
     expect(element.querySelector('.family-subtask-add')).toBeNull();
     expect(element.querySelector('.family-subtask-item')).toBeNull();
 
@@ -145,9 +149,9 @@ describe('AdminNavigationTreeComponent account entries', () => {
     const emptyMember = { ...member, id: 8, name: 'Sam' };
     const occurrence: FamilyTask = {
       id: 21, title: 'Lesen', member_id: member.id, due_date: '2099-01-05',
-      parent_id: null, points: 0, completed: false, points_awarded: false,
-      series_id: 3, repeat_weekdays: ['Montag'], series_start_date: '2099-01-05',
-      series_end_date: null,
+      parent_id: null, points: 2, completed: false, points_awarded: false,
+      series_id: 3, repeat_weekdays: ['Montag', 'Mittwoch'], series_start_date: '2099-01-05',
+      series_end_date: '2099-02-05',
     };
     fixture.componentRef.setInput('activeTab', 'familyTasks');
     fixture.componentRef.setInput('activeUsers', [member, emptyMember]);
@@ -163,8 +167,13 @@ describe('AdminNavigationTreeComponent account entries', () => {
     expect(listButtons).toHaveLength(2);
     listButtons[1].click();
     const row = element.querySelector('.family-task-row') as HTMLElement;
-    expect(row.querySelector('.family-task-item')?.textContent).toContain('Termin 05.01.');
-    expect(row.querySelector('.series-marker')?.previousElementSibling).toBe(row.querySelector('.family-task-item'));
+    expect(row.querySelector('.family-task-item small')?.textContent)
+      .toBe(' · 05.01. · wöchentl. Mo, Mi · 2 Punkte');
+    expect(row.querySelector('.family-task-item strong')?.textContent).toBe('Lesen');
+    expect(fixture.componentInstance.familyTaskDescription({ ...occurrence, series_end_date: null }))
+      .toBe('05.01. · wöchentl. Mo, Mi · 2 Punkte');
+    expect(row.querySelector('.family-task-item .item-name')?.firstElementChild)
+      .toBe(row.querySelector('.series-marker'));
     (row.querySelector('.family-task-subtask-plus') as HTMLButtonElement).click();
     expect(actions.map(({ type, id }) => [type, id])).toEqual([
       ['familyTaskList', emptyMember.id],

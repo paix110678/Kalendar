@@ -58,8 +58,8 @@
                   <input
                     type="checkbox"
                     [name]="'profileActive' + profile.id"
-                    [(ngModel)]="profile.is_active"
-                    (ngModelChange)="profileSettingsMessage = ''">
+                    [checked]="profile.is_active"
+                    (change)="onProfileActiveChange(profile, $event)">
                   <span>Aktiv</span>
                 </label>
               </div>

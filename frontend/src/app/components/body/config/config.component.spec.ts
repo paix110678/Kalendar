@@ -8,6 +8,28 @@ import { AdminEditorActions } from './action-footer/action-footer.component';
 import { ConfigComponent } from './config.component';
 
 describe('ConfigComponent family task navigation', () => {
+  it('returns to the invitation form from a selected account', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ApiService, useValue: {} },
+        { provide: CalendarService, useValue: {} },
+        { provide: AuthService, useValue: { currentAccount: { role: 'admin' } } },
+        { provide: ToastService, useValue: {} },
+      ],
+    });
+    const component = new ConfigComponent(
+      TestBed.inject(ApiService), TestBed.inject(CalendarService),
+      TestBed.inject(AuthService), TestBed.inject(ToastService),
+    );
+    component.activeTab = 'accounts';
+    component.selectedAccountItemId = 'account:1';
+
+    component.onNavigationAction({ type: 'accounts' });
+
+    expect(component.activeTab).toBe('accounts');
+    expect(component.selectedAccountItemId).toBeNull();
+  });
+
   it('keeps the editor actions when the same plus is selected again', () => {
     TestBed.configureTestingModule({
       providers: [

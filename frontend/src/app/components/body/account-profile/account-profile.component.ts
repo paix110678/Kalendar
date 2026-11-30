@@ -88,6 +88,24 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     return this.savedDisplayPreferences !== null;
   }
 
+  onProfileActiveChange(profile: User, event: Event): void {
+    const checkbox = event.currentTarget;
+    if (!(checkbox instanceof HTMLInputElement)) return;
+    const isActive = checkbox.checked;
+    if (
+      profile.is_active &&
+      !isActive &&
+      !window.confirm(
+        'Familienmitglied deaktivieren? Ein damit verknüpftes Login-Konto wird ebenfalls deaktiviert. Aktiviere zuerst das Familienprofil, bevor du das Login später wieder aktivierst.',
+      )
+    ) {
+      checkbox.checked = profile.is_active;
+      return;
+    }
+    profile.is_active = isActive;
+    this.profileSettingsMessage = '';
+  }
+
   private loadProfileSettings(): void {
     this.apiService.getHeaderPreferences().subscribe({
       next: (preferences) => {

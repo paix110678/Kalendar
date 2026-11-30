@@ -6,7 +6,8 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "test:screenshot": "ng test --configuration screenshot"
   },
   "private": true,
   "packageManager": "npm@11.6.2",
@@ -31,7 +32,9 @@
     "@angular/compiler-cli": "^21.2.0",
     "@emnapi/core": "^1.11.3",
     "@emnapi/runtime": "^1.11.3",
+    "@vitest/browser-playwright": "^4.0.8",
     "jsdom": "^28.0.0",
+    "playwright": "^1.56.1",
     "prettier": "^3.8.1",
     "typescript": "~5.9.2",
     "vitest": "^4.0.8"

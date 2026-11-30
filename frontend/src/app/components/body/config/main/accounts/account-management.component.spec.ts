@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiService } from '../../../../../services/api.service';
 import { AccountInvitationRecord, AuthAccount, AuthService } from '../../../../../services/auth.service';
@@ -60,6 +61,11 @@ describe('AccountManagementComponent', () => {
       is_active: false,
     },
   ];
+  profiles.push(
+    { ...profiles[1], id: 4, name: 'Eingeladen' },
+    { ...profiles[1], id: 5, name: 'Jugendlich', role: 'child_14' },
+    { ...profiles[0], id: 6, name: 'Erwachsen' },
+  );
 
   const linkedAccount: AuthAccount = {
     id: 1,
@@ -76,8 +82,8 @@ describe('AccountManagementComponent', () => {
     id: 'pending-invite',
     email: 'pending@example.invalid',
     role: 'child',
-    profile_id: 2,
-    profile_name: 'Frei',
+    profile_id: 4,
+    profile_name: 'Eingeladen',
     created_at: '2026-11-14T10:00:00Z',
     expires_at: '2026-11-21T10:00:00Z',
     status: 'pending',
@@ -118,23 +124,52 @@ describe('AccountManagementComponent', () => {
     await fixture.whenStable();
   });
 
-  it('excludes profiles with an account or pending invitation, regardless of profile activity', () => {
-    expect(fixture.componentInstance.inviteProfiles.map((profile) => profile.id)).toEqual([3]);
+  it('offers only active profiles without an account or pending invitation', () => {
+    expect(fixture.componentInstance.inviteProfiles.map((profile) => profile.id)).toEqual([2, 5, 6]);
+    const options = fixture.nativeElement.querySelectorAll('select[name="inviteProfile"] option');
+    expect(Array.from(options, (option) => (option as HTMLOptionElement).textContent?.trim()))
+      .toEqual(['Familienmitglied auswählen …', 'Frei', 'Jugendlich', 'Erwachsen']);
   });
 
-  it('sends an invitation without a role', () => {
+  it.each([2, 5, 6])('sends an invitation for unlinked family member %s without a role', (profileId) => {
     const component = fixture.componentInstance;
     component.inviteEmail = ' new@example.invalid ';
-    component.inviteProfileId = 3;
+    component.inviteProfileId = profileId;
     component.invite();
 
     expect(authService.inviteAccount).toHaveBeenCalledWith({
       email: 'new@example.invalid',
-      profile_id: 3,
+      profile_id: profileId,
     });
     expect(fixture.nativeElement.querySelector('[name="inviteRole"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[name="active-1"]')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Deaktiviert');
+  });
+
+  it.each([1, 3, 4])('does not invite linked, inactive, or already invited member %s', (profileId) => {
+    const component = fixture.componentInstance;
+    component.inviteEmail = 'new@example.invalid';
+    component.inviteProfileId = profileId;
+
+    component.invite();
+
+    expect(authService.inviteAccount).not.toHaveBeenCalled();
+  });
+
+  it('keeps the invitation form available after an error', () => {
+    authService.inviteAccount.mockReturnValue(throwError(() => new HttpErrorResponse({
+      status: 409,
+      error: { detail: 'Diese E-Mail-Adresse wird bereits verwendet.' },
+    })));
+    const component = fixture.componentInstance;
+    component.inviteEmail = 'new@example.invalid';
+    component.inviteProfileId = 2;
+    component.invite();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[name="inviteEmail"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent)
+      .toContain('Diese E-Mail-Adresse wird bereits verwendet.');
   });
 
   it('publishes the selected account actions to the shared footer', () => {
@@ -188,6 +223,24 @@ describe('AccountManagementComponent', () => {
       profile_id: 1,
       is_active: true,
     });
+  });
+
+  it('does not allow reactivation while the linked family profile is inactive', async () => {
+    const component = fixture.componentInstance;
+    const account = component.accounts[0];
+    account.profile_id = 3;
+    account.is_active = false;
+    fixture.componentRef.setInput('selectedTreeItemId', 'account:1');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const activeCheckbox = fixture.nativeElement.querySelector(
+      '.account-active-field input',
+    ) as HTMLInputElement;
+    expect(activeCheckbox.disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain(
+      'Aktiviere zuerst das Familienprofil',
+    );
   });
 
   it('does not allow the current admin to deactivate their own account', async () => {

@@ -43,12 +43,13 @@ export class CalendarShellComponent {
   public screenshotError = '';
 
   public openAdminPage(): void {
+    this.showErrorReport = false;
     this.showAccountProfile = false;
     this.showAdminPage = true;
   }
 
   public toggleAccountProfile(): void {
-    if (this.showErrorReport) return;
+    this.showErrorReport = false;
     this.showAccountProfile = !this.showAccountProfile;
   }
 
@@ -58,10 +59,18 @@ export class CalendarShellComponent {
   }
 
   public onAuthHeaderBack(): void {
+    if (this.showErrorReport) {
+      this.showErrorReport = false;
+      return;
+    }
     this.authComponent?.setMode('login');
   }
 
   public onHeaderBack(calendarGrid: CalendarGridComponent): void {
+    if (this.showErrorReport) {
+      this.showErrorReport = false;
+      return;
+    }
     if (this.showAccountProfile) {
       this.showAccountProfile = false;
       return;
@@ -121,7 +130,7 @@ export class CalendarShellComponent {
       throw new Error('Farbumwandlung für Screenshot nicht verfügbar.');
     }
 
-    const colorFunction = /\b(?:oklch|oklab|lch|lab)\([^()]*\)/gi;
+    const colorFunction = /\b(?:oklch|oklab|lch|lab|color)\([^()]*\)/gi;
     for (const element of Array.from(clonedDocument.querySelectorAll<HTMLElement | SVGElement>('*'))) {
       const computedStyle = clonedWindow.getComputedStyle(element);
       for (let index = 0; index < computedStyle.length; index += 1) {

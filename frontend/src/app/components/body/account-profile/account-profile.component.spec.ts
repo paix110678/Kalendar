@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiService, HeaderPreferences, ProfileWeatherData } from '../../../services/api.service';
 import { AuthAccount, AuthService } from '../../../services/auth.service';
 import { CalendarService, User } from '../../../services/calendar.service';
@@ -78,6 +78,10 @@ describe('AccountProfileComponent', () => {
     logout: vi.fn(() => of({ message: 'ok' })),
   };
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(async () => {
     authServiceMock.currentAccount = account;
     updateUserProfile.mockClear();
@@ -129,6 +133,44 @@ describe('AccountProfileComponent', () => {
     fixture.detectChanges();
 
     expect((fixture.nativeElement as HTMLElement).querySelector('.account-profile-settings')).toBeNull();
+  });
+
+  it('requires confirmation before deactivating a family profile', () => {
+    const component = fixture.componentInstance;
+    const profile = component.profileDrafts.find((item) => item.id === 1);
+    if (!profile) throw new Error('Expected profile draft');
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+
+    const checkbox = fixture.nativeElement.querySelector(
+      '[name="profileActive1"]',
+    ) as HTMLInputElement;
+    checkbox.click();
+    fixture.detectChanges();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(profile.is_active).toBe(true);
+    expect(checkbox.checked).toBe(true);
+    expect(component.profileSettingsDirty).toBe(false);
+  });
+
+  it('saves a profile deactivation after confirmation', () => {
+    const component = fixture.componentInstance;
+    const profile = component.profileDrafts.find((item) => item.id === 1);
+    if (!profile) throw new Error('Expected profile draft');
+    vi.stubGlobal('confirm', vi.fn(() => true));
+
+    const checkbox = fixture.nativeElement.querySelector(
+      '[name="profileActive1"]',
+    ) as HTMLInputElement;
+    checkbox.click();
+    fixture.detectChanges();
+    component.saveProfileSettings();
+
+    expect(updateUserProfile).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ is_active: false }),
+    );
   });
 
   it('saves the display options from the account profile', () => {

@@ -46,7 +46,7 @@
                 {{ task.completed ? '✓' : '○' }}
               </span>
               @if (task.series_id) {
-                <span class="task-series-marker" title="Wiederkehrende Aufgabe" aria-label="Wiederkehrende Aufgabe">↻</span>
+                <img class="task-series-marker" src="assets/repeat.svg" alt="Wiederkehrende Aufgabe" title="Wiederkehrende Aufgabe">
               }
               <div class="task-name">
                 <strong>{{ task.title }}</strong>

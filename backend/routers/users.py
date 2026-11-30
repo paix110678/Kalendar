@@ -531,12 +531,12 @@ def update_user_profile(
                 conn.execute("DELETE FROM time_blocks WHERE id = ?", (extra_block["id"],))
                 blocks_changed = True
             conn.execute("UPDATE users SET current_points = current_points + 20 WHERE id = ?", (user_id,))
+        if user["is_active"] and not is_active:
+            deactivate_linked_accounts(user_id, actor.family_id)
         conn.commit()
         updated_user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         serialized_user = dict(updated_user)
         serialized_user["is_active"] = bool(serialized_user["is_active"])
-        if not serialized_user["is_active"]:
-            deactivate_linked_accounts(user_id, actor.family_id)
         return {"user": serialized_user, "blocks_changed": blocks_changed}
     finally:
         conn.close()

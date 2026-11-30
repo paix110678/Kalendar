@@ -33,6 +33,14 @@ jobs:
         working-directory: frontend
         run: npm test -- --watch=false
 
+      - name: Install screenshot test browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Test screenshot colors
+        working-directory: frontend
+        run: npm run test:screenshot
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build
@@ -62,7 +70,7 @@ jobs:
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.3.4
+      KALENDAR_VERSION: 1.3.5
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}
       KALENDAR_SMTP_HOST: ${{ secrets.KALENDAR_SMTP_HOST }}

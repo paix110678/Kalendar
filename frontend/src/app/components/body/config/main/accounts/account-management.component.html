@@ -48,7 +48,7 @@
           [name]="'account-active-' + account.id"
           [(ngModel)]="account.is_active"
           (ngModelChange)="publishEditorActions()"
-          [disabled]="isCurrentAccount(account) || saving">
+          [disabled]="isCurrentAccount(account) || saving || (accountProfileIsInactive(account) && !account.is_active)">
         <span>Konto aktiv</span>
       </label>
       @if (!account.is_active) {
@@ -57,7 +57,7 @@
         <p class="account-hint">Anmeldung und Passwort-Zurücksetzen sind möglich, wenn die E-Mail-Adresse bestätigt ist.</p>
       }
       @if (account.profile_id !== null && accountProfileIsInactive(account)) {
-        <p class="account-hint">Das verknüpfte Familienmitglied ist inaktiv. Beim Speichern seiner Einstellungen wird das Konto wieder deaktiviert.</p>
+        <p class="account-hint">Das verknüpfte Familienmitglied ist inaktiv. Aktiviere zuerst das Familienprofil, bevor du dieses Login aktivieren kannst.</p>
       }
     </article>
   } @else if (selectedInvitationDetails; as invitation) {
@@ -76,19 +76,21 @@
       </p>
       <p class="account-hint">Über den zentralen Aktions-Footer kannst du die Einladung erneut senden.</p>
     </article>
-  } @else if (error) {
-    <p class="account-hint" role="alert">{{ error }}</p>
   } @else if (showInviteForm()) {
     <form class="invite-form" (ngSubmit)="invite()">
-      <h4>Mitglied einladen</h4>
+      <h4>Familienmitglied einladen</h4>
+      <p class="account-hint">Du kannst auch Kinder und Jugendliche ohne Konto einladen.</p>
+      @if (error) {
+        <p class="account-hint" role="alert">{{ error }}</p>
+      }
       <label>
         E-Mail-Adresse
         <input type="email" name="inviteEmail" [(ngModel)]="inviteEmail" required maxlength="254" autocomplete="email">
       </label>
       <label>
-        Familienprofil
+        Familienmitglied
         <select name="inviteProfile" [(ngModel)]="inviteProfileId" required>
-          <option [ngValue]="null" disabled>Familienprofil auswählen …</option>
+          <option [ngValue]="null" disabled>Familienmitglied auswählen …</option>
           @for (profile of inviteProfiles; track profile.id) {
             <option [ngValue]="profile.id">{{ profile.name }}</option>
           }
@@ -97,10 +99,12 @@
       <button type="submit" [disabled]="saving || !accountsLoaded || !invitationsLoaded || !inviteEmail.trim() || inviteProfileId === null">
         {{ saving ? 'Wird gesendet …' : 'Einladung per E-Mail senden' }}
       </button>
-      @if (inviteProfiles.length === 0) {
-        <p class="account-hint">Es gibt keine Familienprofile ohne verknüpftes Konto oder offene Einladung.</p>
+      @if (accountsLoaded && invitationsLoaded && inviteProfiles.length === 0) {
+        <p class="account-hint">Es gibt keine aktiven Familienmitglieder ohne verknüpftes Konto oder offene Einladung.</p>
       }
     </form>
+  } @else if (error) {
+    <p class="account-hint" role="alert">{{ error }}</p>
   }
   @if (error && (selectedAccountDetails || selectedInvitationDetails)) {
     <p class="account-hint" role="alert">{{ error }}</p>

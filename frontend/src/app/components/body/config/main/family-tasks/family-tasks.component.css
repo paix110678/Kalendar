@@ -14,6 +14,13 @@
   font-size: 20px;
 }
 
+.repeat-icon {
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  vertical-align: -0.15em;
+}
+
 .family-tasks-header p,
 .form-hint {
   margin: 0;

@@ -362,10 +362,9 @@ def test_profile_can_be_deactivated_without_revalidating_unchanged_role(tmp_path
             json={"email": "inactive@example.invalid", "profile_id": user_id},
             headers={"X-CSRF-Token": csrf or ""},
         )
-        assert invitation.status_code == 201
-        invitation_record = client.get("/api/auth/invitations").json()[0]
-        assert invitation_record["role"] == "child"
-        assert invitation_record["profile_id"] == user_id
+        assert invitation.status_code == 409
+        assert "Familienprofil ist inaktiv" in invitation.json()["detail"]
+        assert client.get("/api/auth/invitations").json() == []
 
         response = client.put(
             f"/api/users/{user_id}/profile",
@@ -376,6 +375,138 @@ def test_profile_can_be_deactivated_without_revalidating_unchanged_role(tmp_path
         assert len(validation_calls) == 1
         assert validation_calls[0][:2] == (user_id, "child_14")
         assert validation_calls[0][2]
+
+
+def test_linked_account_deactivation_requires_profile_transition_and_blocks_reactivation(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    monkeypatch.setenv("KALENDAR_COOKIE_SECURE", "false")
+    monkeypatch.setenv("KALENDAR_SMTP_HOST", "mail.invalid")
+    monkeypatch.setenv("KALENDAR_SMTP_FROM", "calendar@example.invalid")
+    monkeypatch.setenv("KALENDAR_PUBLIC_URL", "http://testserver")
+
+    sent_emails: list[str] = []
+    monkeypatch.setattr(
+        "routers.auth._send_email",
+        lambda recipient, subject, body: sent_emails.append(body),
+    )
+
+    with TestClient(main.app) as client:
+        _register_admin(client, "admin@example.invalid", "One Family", sent_emails)
+        csrf = client.cookies.get("kalendar_csrf")
+        profile_response = client.post(
+            "/api/users",
+            json={"name": "Patrizia", "role": "child_10"},
+            headers={"X-CSRF-Token": csrf or ""},
+        )
+        assert profile_response.status_code == 200
+        profile_id = profile_response.json()["user_id"]
+        family_id = client.get("/api/auth/me").json()["family_id"]
+
+        conn = auth_database.get_auth_connection()
+        try:
+            cursor = conn.execute(
+                """
+                INSERT INTO accounts (
+                    family_id, email, display_name, password_hash, role, profile_id,
+                    email_verified, is_active, is_platform_admin, created_at
+                ) VALUES (?, ?, ?, ?, 'child', ?, 1, 1, 0, ?)
+                """,
+                (
+                    family_id,
+                    "patrizia@example.invalid",
+                    "Patrizia",
+                    "unused",
+                    profile_id,
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            account_id = cursor.lastrowid
+            conn.execute(
+                """
+                INSERT INTO sessions (
+                    token_hash, account_id, csrf_hash, expires_at, created_at
+                ) VALUES ('session-hash', ?, 'csrf-hash', '2999-01-01T00:00:00+00:00',
+                          '2026-01-01T00:00:00+00:00')
+                """,
+                (account_id,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        deactivation_calls: list[tuple[int, str]] = []
+        from routers.users import deactivate_linked_accounts
+
+        def track_deactivation(user_id: int, linked_family_id: str) -> None:
+            deactivation_calls.append((user_id, linked_family_id))
+            deactivate_linked_accounts(user_id, linked_family_id)
+
+        monkeypatch.setattr("routers.users.deactivate_linked_accounts", track_deactivation)
+        profile = {
+            "name": "Patrizia",
+            "role": "child_10",
+            "color_code": "#228be6",
+            "current_points": 0,
+            "status_school": "GREEN",
+            "status_sport": "BASE",
+            "state_code": None,
+            "is_active": False,
+        }
+        response = client.put(
+            f"/api/users/{profile_id}/profile",
+            json=profile,
+            headers={"X-CSRF-Token": csrf or ""},
+        )
+        assert response.status_code == 200
+
+        conn = auth_database.get_auth_connection()
+        try:
+            account = conn.execute(
+                "SELECT is_active FROM accounts WHERE id = ?",
+                (account_id,),
+            ).fetchone()
+            sessions = conn.execute(
+                "SELECT COUNT(*) FROM sessions WHERE account_id = ?",
+                (account_id,),
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert account["is_active"] == 0
+        assert sessions == 0
+        assert deactivation_calls == [(profile_id, family_id)]
+
+        response = client.put(
+            f"/api/users/{profile_id}/profile",
+            json={**profile, "color_code": "#40c057"},
+            headers={"X-CSRF-Token": csrf or ""},
+        )
+        assert response.status_code == 200
+        assert deactivation_calls == [(profile_id, family_id)]
+
+        response = client.put(
+            f"/api/auth/accounts/{account_id}",
+            json={"role": "child", "profile_id": profile_id, "is_active": True},
+            headers={"X-CSRF-Token": csrf or ""},
+        )
+        assert response.status_code == 409
+
+        response = client.put(
+            f"/api/users/{profile_id}/profile",
+            json={**profile, "is_active": True},
+            headers={"X-CSRF-Token": csrf or ""},
+        )
+        assert response.status_code == 200
+        response = client.put(
+            f"/api/auth/accounts/{account_id}",
+            json={"role": "child", "profile_id": profile_id, "is_active": True},
+            headers={"X-CSRF-Token": csrf or ""},
+        )
+        assert response.status_code == 200
 
 
 def test_legacy_calendar_requires_bootstrap_token(tmp_path, monkeypatch):

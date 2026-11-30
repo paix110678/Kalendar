@@ -5,18 +5,20 @@
         @defer (on immediate) {
           <app-calendar-header
             class="dashboard-frame-capsule"
-            [showHeaderBack]="showAdminPage || calendarGrid.showRewardPage || showAccountProfile"
+            [showHeaderBack]="showErrorReport || showAdminPage || calendarGrid.showRewardPage || showAccountProfile"
             [isCapturingScreenshot]="isCapturingScreenshot"
             [accountProfileOpen]="showAccountProfile"
             [activeUsers]="calendarGrid.activeUsersSignal()"
             [currentViewMode]="calendarGrid.currentViewMode"
-            [headerTitle]="showAccountProfile
-              ? 'Kontodetails'
-              : showAdminPage
-                ? 'Einstellungen'
-                : calendarGrid.showRewardPage && calendarGrid.selectedUser
-                  ? 'Belohnungen für ' + calendarGrid.selectedUser.name
-                  : null"
+            [headerTitle]="showErrorReport
+              ? 'Fehler melden'
+              : showAccountProfile
+                ? 'Kontodetails'
+                : showAdminPage
+                  ? 'Einstellungen'
+                  : calendarGrid.showRewardPage && calendarGrid.selectedUser
+                    ? 'Belohnungen für ' + calendarGrid.selectedUser.name
+                    : null"
             (viewModeChanged)="calendarGrid.changeViewMode($event)"
             (userVisibilityToggled)="calendarGrid.toggleUserVisibility($event.userId, $event.event)"
             (rewardDashboardOpened)="showAccountProfile = false; calendarGrid.openRewardDashboardForUser($event)"
@@ -88,8 +90,8 @@
       } @else {
         <app-calendar-header
           class="dashboard-frame-capsule"
-          [headerTitle]="authHeaderTitle"
-          [showHeaderBack]="authHeaderShowBack"
+          [headerTitle]="showErrorReport ? 'Fehler melden' : authHeaderTitle"
+          [showHeaderBack]="showErrorReport || authHeaderShowBack"
           [isCapturingScreenshot]="isCapturingScreenshot"
           (errorReportRequested)="openErrorReport()"
           (headerBack)="onAuthHeaderBack()"

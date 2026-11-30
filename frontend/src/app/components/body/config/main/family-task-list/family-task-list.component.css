@@ -123,8 +123,7 @@
   padding-left: 26px;
 }
 
-.task-status,
-.task-series-marker {
+.task-status {
   display: grid;
   width: 20px;
   height: 20px;
@@ -138,10 +137,9 @@
 }
 
 .task-series-marker {
-  border: 1px solid #1971c2;
-  border-radius: 50%;
-  color: #1971c2;
-  font-size: 14px;
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 
 .task-name {

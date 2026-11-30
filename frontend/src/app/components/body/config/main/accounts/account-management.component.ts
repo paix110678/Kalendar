@@ -89,7 +89,9 @@ export class AccountManagementComponent implements OnInit, OnChanges {
           .map((invitation) => invitation.profile_id),
       ].filter((profileId): profileId is number => profileId !== null),
     );
-    return this.familyProfiles.filter((profile) => !linkedProfileIds.has(profile.id));
+    return this.familyProfiles.filter(
+      (profile) => profile.is_active && !linkedProfileIds.has(profile.id),
+    );
   }
 
   profileOptions(account: AuthAccount): User[] {

@@ -288,17 +288,28 @@ def _update_password_reset_log(
         conn.close()
 
 
-def _validate_profile_for_role(profile_id: int, role: str):
-    conn = database.get_db_connection()
+def _validate_profile_for_role(
+    profile_id: int,
+    role: str,
+    *,
+    require_active: bool = False,
+    db_file=None,
+):
+    conn = database.get_db_connection(db_file)
     try:
         profile = conn.execute(
-            "SELECT id, role FROM users WHERE id = ?",
+            "SELECT id, role, is_active FROM users WHERE id = ?",
             (profile_id,),
         ).fetchone()
     finally:
         conn.close()
     if profile is None:
         raise HTTPException(status_code=404, detail="Familienprofil nicht gefunden.")
+    if require_active and not profile["is_active"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Das Familienprofil ist inaktiv. Aktiviere es zuerst, bevor du das Login aktivierst.",
+        )
     expected_profile_roles = {
         "admin": {"adult"},
         "adult": {"adult"},
@@ -313,8 +324,8 @@ def _validate_profile_for_role(profile_id: int, role: str):
         )
 
 
-def _account_role_for_profile(profile_id: int) -> str:
-    conn = database.get_db_connection()
+def _account_role_for_profile(profile_id: int, db_file=None) -> str:
+    conn = database.get_db_connection(db_file)
     try:
         profile = conn.execute(
             "SELECT role FROM users WHERE id = ?",
@@ -803,8 +814,12 @@ def accept_invitation(payload: AcceptInvitationPayload):
             (invitation["family_id"], invitation["profile_id"]),
         ).fetchone():
             raise HTTPException(status_code=409, detail="Für dieses Familienprofil besteht bereits ein Login-Konto.")
-        with database.use_database_file(auth_database.get_family_db_path(invitation["db_key"])):
-            _validate_profile_for_role(invitation["profile_id"], invitation["role"])
+        _validate_profile_for_role(
+            invitation["profile_id"],
+            invitation["role"],
+            require_active=True,
+            db_file=auth_database.get_family_db_path(invitation["db_key"]),
+        )
         cursor = conn.execute(
             """
             INSERT INTO accounts (
@@ -1028,7 +1043,13 @@ def invite_account(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="E-Mail-Versand muss vor dem Einladen konfiguriert werden.",
         )
-    role = _account_role_for_profile(payload.profile_id)
+    role = _account_role_for_profile(payload.profile_id, actor.db_file)
+    _validate_profile_for_role(
+        payload.profile_id,
+        role,
+        require_active=True,
+        db_file=actor.db_file,
+    )
     conn = auth_database.get_auth_connection()
     token = create_token()
     try:
@@ -1161,7 +1182,12 @@ def resend_invitation(
                 status_code=409,
                 detail="Für dieses Familienprofil besteht bereits eine andere Einladung.",
             )
-        _validate_profile_for_role(invitation["profile_id"], invitation["role"])
+        _validate_profile_for_role(
+            invitation["profile_id"],
+            invitation["role"],
+            require_active=True,
+            db_file=actor.db_file,
+        )
         conn.execute(
             """
             UPDATE invitations
@@ -1209,7 +1235,12 @@ def update_account(
             raise HTTPException(status_code=404, detail="Konto nicht gefunden.")
         if account_id == actor.id and (payload.role != "admin" or not payload.is_active):
             raise HTTPException(status_code=400, detail="Das eigene Admin-Konto kann hier nicht deaktiviert oder herabgestuft werden.")
-        _validate_profile_for_role(payload.profile_id, payload.role)
+        _validate_profile_for_role(
+            payload.profile_id,
+            payload.role,
+            require_active=payload.is_active,
+            db_file=actor.db_file,
+        )
         if conn.execute(
             """
             SELECT 1 FROM accounts
