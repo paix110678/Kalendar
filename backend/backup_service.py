@@ -555,6 +555,14 @@ def _replace_database_and_profile_links(
                     (profile_id, account_id, family_id),
                 )
 
+        auth_conn.execute(
+            "UPDATE patchwork_shares SET revoked = 1 WHERE source_family_id = ? AND revoked = 0",
+            (family_id,),
+        )
+        auth_conn.execute(
+            "UPDATE patchwork_invitations SET revoked = 1 WHERE source_family_id = ? AND revoked = 0",
+            (family_id,),
+        )
         os.replace(staged_db_path, live_db_path)
         database_replaced = True
         auth_conn.commit()

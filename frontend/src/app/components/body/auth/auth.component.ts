@@ -45,6 +45,8 @@ export class AuthComponent implements OnInit {
       this.mode = 'accept';
     } else if (path.endsWith('/reset-password')) {
       this.mode = 'reset';
+    } else if (query.get('flow') === 'register') {
+      this.mode = 'register';
     }
     this.publishHeaderState();
   }

@@ -127,6 +127,8 @@ export class CalendarService {
   });
   public headerPreferences$: Observable<HeaderPreferences> =
     this.headerPreferencesSubject.asObservable();
+  private hiddenCalendarProfilesSubject = new BehaviorSubject<number[]>([]);
+  public hiddenCalendarProfiles$ = this.hiddenCalendarProfilesSubject.asObservable();
   private savedPlansState = new BehaviorSubject<SettingsDataState<PlanDefinition[]>>({
     data: null,
     loading: false,
@@ -195,6 +197,7 @@ export class CalendarService {
     this.loadRewards();
     this.loadProfileWeather();
     this.loadHeaderPreferences();
+    this.loadCalendarVisibility();
     if (['admin', 'adult'].includes(this.authService.currentAccount?.role ?? '')) {
       this.loadSavedPlans();
     } else {
@@ -225,6 +228,7 @@ export class CalendarService {
       show_view_mode: true,
       show_weather: true,
     });
+    this.hiddenCalendarProfilesSubject.next([]);
     this.savedPlansState.next({ data: null, loading: false, error: null });
     this.savedHolidayDataState.next({ data: null, loading: false, error: null });
   }
@@ -426,6 +430,21 @@ export class CalendarService {
       .updateHeaderPreferences(preferences)
       .pipe(tap((savedPreferences) => this.headerPreferencesSubject.next(savedPreferences)));
   }
+  public loadCalendarVisibility(): void {
+    const accountId = this.loadedAccountId;
+    this.apiService.getCalendarVisibility().subscribe({
+      next: ({ hidden_profile_ids }) => {
+        if (this.loadedAccountId === accountId) this.hiddenCalendarProfilesSubject.next(hidden_profile_ids);
+      },
+      error: (error: unknown) => console.error('Kalendersichtbarkeit konnte nicht geladen werden:', error),
+    });
+  }
+  public updateCalendarVisibility(hiddenProfileIds: number[]): Observable<number[]> {
+    return this.apiService.updateCalendarVisibility(hiddenProfileIds).pipe(
+      map(({ hidden_profile_ids }) => hidden_profile_ids),
+      tap((ids) => this.hiddenCalendarProfilesSubject.next(ids)),
+    );
+  }
   public loadAllBlocks(): void {
     this.refreshAllBlocks().subscribe({
       error: (error: unknown) =>
@@ -496,8 +515,7 @@ export class CalendarService {
       | 'status_school'
       | 'status_sport'
       | 'state_code'
-      | 'is_active'
-    >,
+    > & Partial<Pick<User, 'is_active'>>,
   ): Observable<UpdateUserProfileResult> {
     return this.apiService.updateUserProfile(userId, profile).pipe(
       tap(({ user, blocks_changed }) => {

@@ -12,6 +12,7 @@ import {
 import { CalendarService, User } from '../../../services/calendar.service';
 import { forkJoin, of, Subscription } from 'rxjs';
 import { ColorPickerComponent } from '../config/main/color-picker/color-picker.component';
+import { PatchworkSettingsComponent } from './patchwork-settings.component';
 
 const DEFAULT_PREFERENCES: HeaderPreferences = {
   show_users: true,
@@ -19,10 +20,12 @@ const DEFAULT_PREFERENCES: HeaderPreferences = {
   show_weather: true,
 };
 
+type ProfileDraft = User & { visibleInCalendar: boolean };
+
 @Component({
   selector: 'app-account-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, ColorPickerComponent],
+  imports: [CommonModule, FormsModule, ColorPickerComponent, PatchworkSettingsComponent],
   templateUrl: './account-profile.component.html',
   styleUrls: ['./account-profile.component.css', './account-profile-settings.css'],
 })
@@ -40,7 +43,7 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
   public weatherLocationLoading = false;
   public weatherLocationError = '';
   public familyProfiles: User[] = [];
-  public profileDrafts: User[] = [];
+  public profileDrafts: ProfileDraft[] = [];
   public displayPreferences: HeaderPreferences = { ...DEFAULT_PREFERENCES };
   public profileSettingsLoading = true;
   public profileSettingsSaving = false;
@@ -49,7 +52,8 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
   public profileSettingsMessage = '';
   private savedDisplayPreferences: HeaderPreferences | null = null;
   private savedProfilesSnapshot = JSON.stringify([]);
-  private savedProfileValues = new Map<number, { color_code: string; is_active: boolean }>();
+  private savedProfileValues = new Map<number, string>();
+  private savedHiddenProfileIds: number[] | null = null;
 
   ngOnInit(): void {
     this.loadWeatherProfile();
@@ -88,34 +92,21 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     return this.savedDisplayPreferences !== null;
   }
 
-  onProfileActiveChange(profile: User, event: Event): void {
-    const checkbox = event.currentTarget;
-    if (!(checkbox instanceof HTMLInputElement)) return;
-    const isActive = checkbox.checked;
-    if (
-      profile.is_active &&
-      !isActive &&
-      !window.confirm(
-        'Familienmitglied deaktivieren? Ein damit verknüpftes Login-Konto wird ebenfalls deaktiviert. Aktiviere zuerst das Familienprofil, bevor du das Login später wieder aktivierst.',
-      )
-    ) {
-      checkbox.checked = profile.is_active;
-      return;
-    }
-    profile.is_active = isActive;
-    this.profileSettingsMessage = '';
-  }
-
   private loadProfileSettings(): void {
-    this.apiService.getHeaderPreferences().subscribe({
-      next: (preferences) => {
+    forkJoin({
+      preferences: this.apiService.getHeaderPreferences(),
+      visibility: this.apiService.getCalendarVisibility(),
+    }).subscribe({
+      next: ({ preferences, visibility }) => {
         this.displayPreferences = { ...preferences };
         this.savedDisplayPreferences = { ...preferences };
+        this.savedHiddenProfileIds = visibility.hidden_profile_ids;
+        this.syncProfileDrafts(this.familyProfiles);
         this.profileSettingsLoading = false;
       },
       error: (error: unknown) => {
         console.error('Anzeigeeinstellungen konnten nicht geladen werden:', error);
-        this.profileSettingsLoadError = 'Anzeigeoptionen konnten nicht geladen werden.';
+        this.profileSettingsLoadError = 'Anzeigeeinstellungen konnten nicht geladen werden.';
         this.profileSettingsLoading = false;
       },
     });
@@ -141,11 +132,14 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     if (!this.canManageProfileSettings || this.profileSettingsLoading || this.profileSettingsSaving) return;
     const changedProfiles = this.profileDrafts.filter((profile) => {
       const saved = this.savedProfileValues.get(profile.id);
-      return !saved || saved.color_code !== profile.color_code || saved.is_active !== profile.is_active;
+      return saved !== profile.color_code;
     });
     const preferencesChanged = this.savedDisplayPreferences !== null
       && JSON.stringify(this.displayPreferences) !== JSON.stringify(this.savedDisplayPreferences);
-    if (changedProfiles.length === 0 && !preferencesChanged) return;
+    const hiddenIds = this.profileDrafts.filter((profile) => !profile.visibleInCalendar).map((profile) => profile.id).sort((a, b) => a - b);
+    const visibilityChanged = this.savedHiddenProfileIds !== null
+      && JSON.stringify(hiddenIds) !== JSON.stringify([...this.savedHiddenProfileIds].sort((a, b) => a - b));
+    if (changedProfiles.length === 0 && !preferencesChanged && !visibilityChanged) return;
 
     this.profileSettingsSaving = true;
     this.profileSettingsError = '';
@@ -153,6 +147,9 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     const preferencesRequest = preferencesChanged
       ? this.calendarService.updateHeaderPreferences(this.displayPreferences)
       : of(this.displayPreferences);
+    const visibilityRequest = visibilityChanged
+      ? this.calendarService.updateCalendarVisibility(hiddenIds)
+      : of(this.savedHiddenProfileIds);
     const profilesRequest = changedProfiles.length > 0
       ? forkJoin(changedProfiles.map((profile) => {
         const latestProfile = this.familyProfiles.find(({ id }) => id === profile.id) ?? profile;
@@ -161,20 +158,21 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
           this.profilePayload({
             ...latestProfile,
             color_code: profile.color_code,
-            is_active: profile.is_active,
           }),
         );
       }))
       : of([] as UpdateUserProfileResult[]);
 
-    forkJoin({ preferences: preferencesRequest, profiles: profilesRequest }).subscribe({
-      next: ({ preferences, profiles }) => {
+    forkJoin({ preferences: preferencesRequest, visibility: visibilityRequest, profiles: profilesRequest }).subscribe({
+      next: ({ preferences, visibility, profiles }) => {
         this.displayPreferences = { ...preferences };
         if (preferencesChanged) this.savedDisplayPreferences = { ...preferences };
+        this.savedHiddenProfileIds = visibility;
         const updatedProfiles = new Map(profiles.map(({ user }) => [user.id, user]));
-        this.profileDrafts = this.profileDrafts.map((profile) =>
-          updatedProfiles.get(profile.id) ?? profile,
-        );
+        this.profileDrafts = this.profileDrafts.map((profile) => ({
+          ...profile,
+          ...updatedProfiles.get(profile.id),
+        }));
         this.updateSavedProfileValues();
         this.profileSettingsSaving = false;
         this.profileSettingsMessage = 'Profil- und Anzeigeeinstellungen wurden gespeichert.';
@@ -196,17 +194,41 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     this.profileSettingsMessage = '';
   }
 
+  reactivateFamilyProfile(profile: ProfileDraft): void {
+    if (profile.is_active || this.profileSettingsSaving) return;
+    this.profileSettingsSaving = true;
+    this.profileSettingsError = '';
+    const latestProfile = this.familyProfiles.find(({ id }) => id === profile.id) ?? profile;
+    this.calendarService.updateUserProfile(profile.id, {
+      ...this.profilePayload(latestProfile),
+      is_active: true,
+    }).subscribe({
+      next: ({ user }) => {
+        this.profileDrafts = this.profileDrafts.map((draft) =>
+          draft.id === user.id ? { ...draft, is_active: user.is_active } : draft,
+        );
+        this.profileSettingsSaving = false;
+        this.profileSettingsMessage = 'Familienmitglied aktiviert. Ein deaktiviertes Konto muss unter Einstellungen → Konten separat aktiviert werden.';
+      },
+      error: (error: unknown) => {
+        console.error('Familienmitglied konnte nicht aktiviert werden:', error);
+        this.profileSettingsSaving = false;
+        this.profileSettingsError = 'Familienmitglied konnte nicht aktiviert werden.';
+      },
+    });
+  }
+
   private syncProfileDrafts(profiles: User[]): void {
-    this.profileDrafts = profiles.map((profile) => ({ ...profile }));
+    this.profileDrafts = profiles.map((profile) => ({
+      ...profile,
+      visibleInCalendar: !this.savedHiddenProfileIds?.includes(profile.id),
+    }));
     this.updateSavedProfileValues();
   }
 
   private updateSavedProfileValues(): void {
     this.savedProfileValues = new Map(
-      this.profileDrafts.map(({ id, color_code, is_active }) => [
-        id,
-        { color_code, is_active },
-      ]),
+      this.profileDrafts.map(({ id, color_code }) => [id, color_code]),
     );
     this.savedProfilesSnapshot = this.profileSnapshot();
   }
@@ -220,7 +242,6 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     | 'status_school'
     | 'status_sport'
     | 'state_code'
-    | 'is_active'
   > {
     return {
       name: profile.name,
@@ -230,13 +251,12 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
       status_school: profile.status_school,
       status_sport: profile.status_sport,
       state_code: profile.state_code,
-      is_active: profile.is_active,
     };
   }
 
   private profileSnapshot(): string {
     return JSON.stringify(
-      this.profileDrafts.map(({ id, color_code, is_active }) => [id, color_code, is_active]),
+      this.profileDrafts.map(({ id, color_code, visibleInCalendar }) => [id, color_code, visibleInCalendar]),
     );
   }
 

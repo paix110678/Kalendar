@@ -1,6 +1,7 @@
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -9,6 +10,7 @@ import auth_database
 import backup_service
 import database
 import main
+from security import AccountContext
 
 
 def test_existing_invitations_get_history_fields(tmp_path, monkeypatch):
@@ -105,6 +107,50 @@ def _register_admin(client: TestClient, email: str, family_name: str, sent_email
     assert response.status_code == 200
     assert response.headers["X-CSRF-Token"] == client.cookies.get("kalendar_csrf")
     return response.json()
+
+
+def test_calendar_visibility_is_per_account_and_never_deactivates_profiles(tmp_path, monkeypatch):
+    family_db = tmp_path / "calendar.sqlite3"
+    monkeypatch.setattr(database, "DB_FILE", str(family_db))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    database.init_db()
+    auth_database.init_auth_db()
+    conn = database.get_db_connection(family_db)
+    conn.execute("INSERT INTO users (id, name, role, is_active) VALUES (10, 'Kind', 'child_10', 1)")
+    conn.commit()
+    conn.close()
+    conn = auth_database.get_auth_connection()
+    conn.execute("INSERT INTO families (id, name, db_key, created_at) VALUES ('f', 'Familie', 'default', '2026')")
+    conn.executemany(
+        """INSERT INTO accounts (id, family_id, email, display_name, password_hash, role, profile_id, created_at)
+           VALUES (?, 'f', ?, 'Person', 'hash', ?, ?, '2026')""",
+        [(1, 'admin@example.invalid', 'admin', None), (2, 'child@example.invalid', 'child', 10)],
+    )
+    conn.commit()
+    conn.close()
+    actor = [AccountContext(1, 'f', 'admin@example.invalid', 'Admin', 'admin', None, False, Path(family_db))]
+    monkeypatch.setattr(main, "load_session", lambda token: (actor[0], "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": []}
+    response = client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
+                          json={"hidden_profile_ids": [10]})
+    assert response.status_code == 200
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [10]}
+    assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
+                      json={"hidden_profile_ids": [999]}).status_code == 422
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [10]}
+    actor[0] = AccountContext(2, 'f', 'child@example.invalid', 'Kind', 'child', 10, False, Path(family_db))
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": []}
+    assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
+                      json={"hidden_profile_ids": [10]}).status_code == 403
+    conn = database.get_db_connection(family_db)
+    assert conn.execute("SELECT is_active FROM users WHERE id = 10").fetchone()[0] == 1
+    conn.close()
+    conn = auth_database.get_auth_connection()
+    assert conn.execute("SELECT is_active FROM accounts WHERE id = 2").fetchone()[0] == 1
+    conn.close()
 
 
 def test_family_isolation_roles_and_csrf(tmp_path, monkeypatch):

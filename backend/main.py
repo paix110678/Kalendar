@@ -39,6 +39,7 @@ from routers import (
     recipes,
     school,
     sport,
+    patchwork,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -238,6 +239,7 @@ app.include_router(shopping_list.router)
 app.include_router(recipes.router)
 app.include_router(school.router)
 app.include_router(sport.router)
+app.include_router(patchwork.router)
 
 @app.get("/")
 def read_root():

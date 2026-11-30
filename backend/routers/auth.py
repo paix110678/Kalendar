@@ -804,6 +804,11 @@ def accept_invitation(payload: AcceptInvitationPayload):
         ).fetchone()
         if invitation is None:
             raise HTTPException(status_code=400, detail="Die Einladung ist ungültig oder abgelaufen.")
+        if invitation["role"] in ("admin", "adult", "guest"):
+            raise HTTPException(
+                status_code=409,
+                detail="Erwachsene und Gäste werden über Patchwork-Freigaben mit einem eigenen Familienkonto eingeladen.",
+            )
         if conn.execute(
             "SELECT 1 FROM accounts WHERE email = ? COLLATE NOCASE",
             (invitation["email"],),
@@ -1044,6 +1049,11 @@ def invite_account(
             detail="E-Mail-Versand muss vor dem Einladen konfiguriert werden.",
         )
     role = _account_role_for_profile(payload.profile_id, actor.db_file)
+    if role in ("adult", "guest"):
+        raise HTTPException(
+            status_code=409,
+            detail="Erwachsene und Gäste werden über Patchwork-Freigaben mit einem eigenen Familienkonto eingeladen.",
+        )
     _validate_profile_for_role(
         payload.profile_id,
         role,
@@ -1146,6 +1156,11 @@ def resend_invitation(
         ).fetchone()
         if invitation is None:
             raise HTTPException(status_code=404, detail="Einladung nicht gefunden.")
+        if invitation["role"] in ("admin", "adult", "guest"):
+            raise HTTPException(
+                status_code=409,
+                detail="Erwachsene und Gäste werden über Patchwork-Freigaben mit einem eigenen Familienkonto eingeladen.",
+            )
         if invitation["consumed_at"] or invitation["revoked_at"]:
             raise HTTPException(
                 status_code=409,

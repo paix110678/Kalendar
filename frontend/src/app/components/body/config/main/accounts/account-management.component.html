@@ -79,7 +79,7 @@
   } @else if (showInviteForm()) {
     <form class="invite-form" (ngSubmit)="invite()">
       <h4>Familienmitglied einladen</h4>
-      <p class="account-hint">Du kannst auch Kinder und Jugendliche ohne Konto einladen.</p>
+      <p class="account-hint">Kinder und Jugendliche können ein Konto in dieser Familie erhalten. Erwachsene und Gäste lädst du unten über die Patchwork-Freigaben mit einem eigenen Familienkonto ein.</p>
       @if (error) {
         <p class="account-hint" role="alert">{{ error }}</p>
       }
@@ -181,4 +181,5 @@
       }
     }
   </section>
+  <app-patchwork-settings></app-patchwork-settings>
 </section>

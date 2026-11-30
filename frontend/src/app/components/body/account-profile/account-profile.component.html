@@ -39,7 +39,8 @@
             <p class="profile-settings-error" role="alert">{{ profileSettingsLoadError }}</p>
           }
           <fieldset [disabled]="profileSettingsSaving">
-            <legend>Familienprofile</legend>
+            <legend>Familienmitglieder</legend>
+            <p class="profile-settings-description">Die Auswahl gilt nur für die Kalenderansicht dieses Kontos. Konten bleiben unverändert.</p>
             @if (profileDrafts.length === 0) {
               <p class="profile-settings-description">Es sind noch keine Familienmitglieder vorhanden.</p>
             }
@@ -54,14 +55,25 @@
                   </app-color-picker>
                   <strong>{{ profile.name }}</strong>
                 </div>
-                <label class="profile-active-field">
-                  <input
-                    type="checkbox"
-                    [name]="'profileActive' + profile.id"
-                    [checked]="profile.is_active"
-                    (change)="onProfileActiveChange(profile, $event)">
-                  <span>Aktiv</span>
-                </label>
+                @if (hasLoadedDisplayPreferences) {
+                  <label class="profile-active-field">
+                    <input
+                      type="checkbox"
+                      [name]="'profileVisible' + profile.id"
+                      [attr.aria-label]="profile.name + ' im Kalender anzeigen'"
+                      [(ngModel)]="profile.visibleInCalendar"
+                      (ngModelChange)="profileSettingsMessage = ''">
+                    <span>Im Kalender anzeigen</span>
+                  </label>
+                }
+                @if (!profile.is_active) {
+                  <span>Familienmitglied inaktiv</span>
+                  <button type="button" class="profile-settings-cancel"
+                    [attr.aria-label]="profile.name + ' als Familienmitglied aktivieren'"
+                    (click)="reactivateFamilyProfile(profile)">
+                    Familienmitglied aktivieren
+                  </button>
+                }
               </div>
             }
           </fieldset>
@@ -114,6 +126,9 @@
           </div>
         }
       </section>
+    }
+    @if (account.role === 'admin' || account.role === 'adult') {
+      <app-patchwork-settings></app-patchwork-settings>
     }
     <p class="account-row"><span>Rolle</span><strong>{{ accountRoleLabel }}</strong></p>
     <p class="account-row">

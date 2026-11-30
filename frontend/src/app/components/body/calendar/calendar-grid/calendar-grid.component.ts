@@ -14,6 +14,7 @@ import {
 } from '@swbpapk_acmtemu/grid-calendar';
 import { FamilyTask, PlanDefinition } from '../../../../services/api.service';
 import { CalendarService, TimeBlock, User } from '../../../../services/calendar.service';
+import { PatchworkCalendar, PatchworkService } from '../../../../services/patchwork.service';
 import { BlockEditorComponent } from '../block-editor/block-editor.component';
 import { TaskCommentsDialogComponent } from './task-comments-dialog/task-comments-dialog.component';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -37,6 +38,10 @@ import { Subscription } from 'rxjs';
 export class CalendarGridComponent implements OnInit, OnDestroy {
   public calendarService = inject(CalendarService);
   private cdr = inject(ChangeDetectorRef);
+  private readonly patchwork = inject(PatchworkService);
+  private sharedCalendars: PatchworkCalendar[] = [];
+  private readonly sharedResourceIds = new Map<string, number>();
+  private readonly sharedEventIds = new Map<string, number>();
 
   public activeUsersSignal = toSignal(this.calendarService.users$, { initialValue: [] as User[] });
   public currentBlocksSignal = toSignal(this.calendarService.blocks$, { initialValue: [] as TimeBlock[] });
@@ -151,6 +156,22 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
       }),
     );
     this.blockSubscription.add(
+      this.calendarService.hiddenCalendarProfiles$.subscribe((ids) => {
+        this.hiddenUserIds = Object.fromEntries(ids.map((id) => [id, true]));
+        (window as any).hiddenUserIdsCache = this.hiddenUserIds;
+        this.updateVisibleUserIds();
+        this.syncCalendarEvents();
+        this.cdr.markForCheck();
+      }),
+    );
+    this.blockSubscription.add(
+      this.patchwork.calendars$.subscribe((calendars) => {
+        this.sharedCalendars = calendars.filter((calendar) => calendar.visible);
+        this.syncCalendarEvents();
+        this.cdr.markForCheck();
+      }),
+    );
+    this.blockSubscription.add(
       this.calendarService.savedPlansState$.subscribe(() => this.syncCalendarEvents()),
     );
     this.blockSubscription.add(
@@ -169,11 +190,28 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
   }
 
   public get calendarResources(): CalendarResource[] {
-    return this.getVisibleUsers().map((user) => ({
+    const own = this.getVisibleUsers().map((user) => ({
       id: user.id,
       name: user.name,
       color: user.color_code,
     }));
+    return [...own, ...this.sharedCalendars.flatMap((calendar) => calendar.profiles.map((profile) => ({
+      id: this.sharedResourceId(calendar.id, profile.id),
+      name: `${profile.name} (${calendar.family_name})`,
+      color: profile.color_code,
+    })))];
+  }
+
+  private sharedResourceId(shareId: number, profileId: number): number {
+    const key = `${shareId}:${profileId}`;
+    if (!this.sharedResourceIds.has(key)) this.sharedResourceIds.set(key, -(this.sharedResourceIds.size + 1));
+    return this.sharedResourceIds.get(key)!;
+  }
+
+  private sharedEventId(shareId: number, blockId: number, date: string): number {
+    const key = `${shareId}:${blockId}:${date}`;
+    if (!this.sharedEventIds.has(key)) this.sharedEventIds.set(key, Number.MAX_SAFE_INTEGER - this.sharedEventIds.size);
+    return this.sharedEventIds.get(key)!;
   }
 
   public get calendarTasks(): CalendarTask[] {
@@ -443,14 +481,33 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
           }),
       );
 
-    this.calendarEvents = [...events, ...pendingDrafts];
+    const sharedEvents = this.sharedCalendars.flatMap((calendar) => {
+      const users = new Map(calendar.profiles.map((profile) => [profile.id, profile]));
+      const plans = new Map(calendar.plans.map((plan) => [plan.id, plan]));
+      return calendar.blocks.flatMap((block) =>
+        this.visibleDates().filter((date) =>
+          this.getDayName(date) === block.day_of_week
+          && !this.isExcludedPlanDate(block, date, users, plans, calendar.holidays),
+        ).map((date) => ({
+          id: this.sharedEventId(calendar.id, block.id, this.toDateKey(date)),
+          title: block.title,
+          start: this.toCalendarDateTime(date, block.start_time),
+          end: this.toCalendarDateTime(date, block.end_time, block.end_time === '00:00' && block.start_time !== '00:00'),
+          resourceId: this.sharedResourceId(calendar.id, block.user_id),
+          color: block.color ?? users.get(block.user_id)?.color_code,
+          locked: true,
+          meta: { shared: true },
+        })),
+      );
+    });
+    this.calendarEvents = [...events, ...sharedEvents, ...pendingDrafts];
   }
 
   private isExcludedPlanDate(
-    block: TimeBlock,
+    block: Pick<TimeBlock, 'user_id' | 'plan_assignment_id'>,
     date: Date,
-    usersById: Map<number, User>,
-    plansById: Map<number, PlanDefinition>,
+    usersById: Map<number, Pick<User, 'state_code' | 'assigned_plan_id'>>,
+    plansById: Map<number, Pick<PlanDefinition, 'exclude_school_holidays' | 'exclude_public_holidays'>>,
     holidays: Array<{ state_code: string; holiday_type: 'school' | 'public'; start_date: string; end_date: string }>,
   ): boolean {
     if (block.plan_assignment_id == null) return false;
@@ -475,6 +532,10 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
   }
 
   private persistCalendarEvent(event: CalendarEvent): void {
+    if (event.meta?.['shared'] === true || (event.resourceId != null && event.resourceId < 0)) {
+      this.syncCalendarEvents();
+      return;
+    }
     const block = this.findTimeBlockForEvent(event);
     if (block && this.isBlockReadOnly(block)) {
       this.syncCalendarEvents();
@@ -516,6 +577,8 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
   }
 
   private findTimeBlockForEvent(event: CalendarEvent): TimeBlock | undefined {
+    if (event.meta?.['shared'] === true || (event.resourceId != null && event.resourceId < 0)
+        || [...this.sharedEventIds.values()].includes(event.id)) return undefined;
     const blockId = event.meta?.['blockId'];
     const databaseId = typeof blockId === 'number' ? blockId : Math.floor(event.id / 10);
     return this.currentBlocksSignal().find((block) => block.id === databaseId);

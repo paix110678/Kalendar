@@ -12,6 +12,7 @@ import { ApiService, SystemTableData } from '../../../../../services/api.service
 import { ToastService } from '../../../../../services/toast.service';
 import { User } from '../../../../../services/calendar.service';
 import { AdminEditorActions } from '../../action-footer/action-footer.component';
+import { PatchworkSettingsComponent } from '../../../account-profile/patchwork-settings.component';
 
 export interface AccountTreeData {
   accounts: AuthAccount[];
@@ -24,7 +25,7 @@ export interface AccountTreeData {
 @Component({
   selector: 'app-account-management',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PatchworkSettingsComponent],
   templateUrl: './account-management.component.html',
   styleUrl: './account-management.component.css',
 })
@@ -90,7 +91,7 @@ export class AccountManagementComponent implements OnInit, OnChanges {
       ].filter((profileId): profileId is number => profileId !== null),
     );
     return this.familyProfiles.filter(
-      (profile) => profile.is_active && !linkedProfileIds.has(profile.id),
+      (profile) => profile.is_active && ['child_10', 'child_14'].includes(profile.role) && !linkedProfileIds.has(profile.id),
     );
   }
 

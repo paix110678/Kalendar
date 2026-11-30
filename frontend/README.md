@@ -6,7 +6,7 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.3.7`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.0`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
 
 ## Schule, Sport und Einkauf
 
@@ -23,6 +23,16 @@ Die Einstellungsstruktur ist unter `components/body/config/` in die vier Bereich
 Der Color Picker bietet Standardfarben, gespeicherte eigene Farben und den direkten Aufruf des nativen Farbwählers über „Custom“.
 
 Wetterstandorte werden in den Einstellungen ausschließlich über die Postleitzahl angelegt; Ort und Koordinaten werden ermittelt und nur lesbar angezeigt. Die Auswahl des Wetterstandorts erfolgt pro Konto in den Kontodetails im Kopfbereich.
+
+In den Kontodetails können Administratoren für ihr eigenes Konto festlegen, welche Familienmitglieder standardmäßig im Kalender angezeigt werden. Das verändert weder den Status eines Familienmitglieds noch dessen Konto. Das Auge im Kalenderkopf ändert die Sichtbarkeit vorübergehend. Bereits deaktivierte Familienmitglieder müssen ausdrücklich wieder aktiviert werden; ein zugehöriges deaktiviertes Konto wird separat unter **Einstellungen → Konten** aktiviert.
+
+### Patchwork-Freigaben
+
+Erwachsene finden die Freigaben in ihren Kontodetails und unter **Einstellungen → Konten**. Dort wählen sie Familienmitglieder und die E-Mail-Adresse eines Erwachsenen aus und vergeben Lese- oder Bearbeitungsrechte für Kalendertermine. Besteht noch kein Konto, erhält die Person eine E-Mail zur Registrierung einer eigenen Familie. Die Einladung ist sieben Tage gültig und kann widerrufen werden. Nach E-Mail-Bestätigung und Anmeldung erscheint die Freigabe in ihren Kontodetails. Bereits registrierte Erwachsene finden die Anfrage direkt dort. Alle aktiven Erwachsenen der freigebenden Familie müssen zustimmen; danach kann die eingeladene Person die angezeigten Familienmitglieder prüfen und die Freigabe annehmen. Beide Seiten können sie widerrufen. Neue aktive Erwachsene setzen die Freigabe bis zu ihrer Zustimmung aus.
+
+Angenommene Kalender erscheinen gemeinsam mit dem eigenen Kalender. Ihre Anzeige lässt sich pro Freigabe ausblenden, ohne den Zugriff zu ändern. Bearbeitbare fremde Kalendertermine werden in den Patchwork-Freigaben angelegt oder geändert; im Kalender selbst bleiben sie gesperrt. Es werden nur Eventarten angeboten, die bereits in sichtbaren Terminen freigegebener Familienmitglieder verwendet werden. Gibt es noch keine, muss die freigebende Familie zunächst einen solchen Termin anlegen. Änderungen und Widerrufe anderer Konten werden beim nächsten Abruf innerhalb von etwa zehn Sekunden übernommen.
+
+Eine Patchwork-Freigabe betrifft nur den Kalender; Schule, Sport, Einkauf, Rezepte und Einstellungen bleiben getrennt. Kinder und Jugendliche können weiterhin über die separate Familieneinladung ein Konto in ihrer Familie erhalten. Erwachsene und Gäste werden stattdessen über Patchwork eingeladen; ältere, noch nicht angenommene Erwachsenen- oder Gasteinladungen müssen neu als Patchwork-Freigabe erstellt werden. Bei einer Kalender-Wiederherstellung werden ausgehende Freigaben und offene Patchwork-Einladungen widerrufen und müssen erneut eingerichtet werden.
 
 Das verschachtelte Komponentenlayout ist in [COMPONENTS.mmd](src/app/components/COMPONENTS.mmd) dargestellt.
 Der Frontend-Testlauf ist mit Vitest konfiguriert; die GitHub-Actions-Pipeline führt Frontend-Tests, Frontend-Build und Backend-Tests vor einem Deployment aus. Compose prüft die Backend- und Frontend-Healthchecks; bei fehlgeschlagenem Start oder Healthcheck werden die vorherigen Images wieder aktiviert.
@@ -87,7 +97,7 @@ Angular CLI does not come with an end-to-end testing framework by default. You c
 
 ## Anmeldung und öffentlicher Betrieb
 
-Die API verlangt eine Anmeldung. Für die erste Familie wird die erste Registrierung zum Admin; weitere Registrierungen legen eigene, getrennte Familienkalender an. Familienadmins laden zusätzliche Profile über **Einstellungen → Konten** ein.
+Die API verlangt eine Anmeldung. Für die erste Familie wird die erste Registrierung zum Admin; weitere Registrierungen legen eigene, getrennte Familienkalender an. Familienadmins laden Kinder und Jugendliche über **Einstellungen → Konten** ein; für Erwachsene und Gäste verwenden sie die Patchwork-Freigaben.
 
 Vor der Freigabe müssen im Backend mindestens `KALENDAR_PUBLIC_URL` mit der extern erreichbaren HTTPS-Adresse sowie `KALENDAR_SMTP_HOST` und `KALENDAR_SMTP_FROM` konfiguriert werden. Optional sind `KALENDAR_SMTP_PORT` (Standard `587`), `KALENDAR_SMTP_USER` und `KALENDAR_SMTP_PASSWORD`. Port `465` verwendet implizites TLS; andere Ports starten TLS vor dem Versand. Geheimnisse gehören in die Deployment-Umgebung, nicht in den Quellcode.
 

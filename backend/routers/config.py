@@ -40,6 +40,10 @@ class HeaderPreferencesUpdate(BaseModel):
     show_weather: bool
 
 
+class CalendarVisibilityUpdate(BaseModel):
+    hidden_profile_ids: list[int] = Field(max_length=1000)
+
+
 class WeatherLocationCreate(BaseModel):
     weather_plz: str = Field(..., min_length=5, max_length=5, pattern=r"^\d{5}$")
 
@@ -619,6 +623,54 @@ def get_header_preferences():
         "show_view_mode": bool(cfg["header_show_view_mode"]),
         "show_weather": bool(cfg["header_show_weather"]),
     }
+
+
+@router.get("/calendar-visibility")
+def get_calendar_visibility(actor: AccountContext = Depends(require_authenticated)):
+    calendar_conn = database.get_db_connection()
+    try:
+        existing_ids = {row["id"] for row in calendar_conn.execute("SELECT id FROM users")}
+    finally:
+        calendar_conn.close()
+    conn = auth_database.get_auth_connection()
+    try:
+        rows = conn.execute(
+            "SELECT profile_id FROM account_hidden_calendar_profiles WHERE account_id = ? ORDER BY profile_id",
+            (actor.id,),
+        ).fetchall()
+        return {"hidden_profile_ids": [row["profile_id"] for row in rows if row["profile_id"] in existing_ids]}
+    finally:
+        conn.close()
+
+
+@router.put("/calendar-visibility", dependencies=[Depends(require_roles("admin"))])
+def update_calendar_visibility(
+    payload: CalendarVisibilityUpdate, actor: AccountContext = Depends(require_authenticated)
+):
+    hidden_ids = set(payload.hidden_profile_ids)
+    if any(profile_id < 1 for profile_id in hidden_ids):
+        raise HTTPException(status_code=422, detail="Ungültiges Familienmitglied.")
+    calendar_conn = database.get_db_connection()
+    try:
+        existing_ids = {row["id"] for row in calendar_conn.execute("SELECT id FROM users")}
+    finally:
+        calendar_conn.close()
+    if not hidden_ids.issubset(existing_ids):
+        raise HTTPException(status_code=422, detail="Familienmitglied nicht gefunden.")
+    conn = auth_database.get_auth_connection()
+    try:
+        conn.execute("DELETE FROM account_hidden_calendar_profiles WHERE account_id = ?", (actor.id,))
+        conn.executemany(
+            "INSERT INTO account_hidden_calendar_profiles (account_id, profile_id) VALUES (?, ?)",
+            [(actor.id, profile_id) for profile_id in sorted(hidden_ids)],
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return {"hidden_profile_ids": sorted(hidden_ids)}
 
 
 @router.put("/header-preferences", dependencies=[Depends(require_roles("admin"))])

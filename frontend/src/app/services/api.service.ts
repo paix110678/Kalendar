@@ -236,6 +236,10 @@ export interface HeaderPreferences {
   show_weather: boolean;
 }
 
+export interface CalendarVisibility {
+  hidden_profile_ids: number[];
+}
+
 export interface PlatformStatistics {
   calendar_count: number;
   calendars_created_last_30_days: number;
@@ -296,7 +300,7 @@ export class ApiService {
   }
   addUser(name: string, role: string, color: string): Observable<any> { return this.http.post(this.apiBase + '/users', { name, role, color_code: color }); }
   updateUser(id: number, name: string, role: string, color: string): Observable<any> { return this.http.put(this.apiBase + '/users/' + id, { name, role, color_code: color }); }
-  updateUserProfile(id: number, profile: Pick<User, 'name' | 'role' | 'color_code' | 'current_points' | 'status_school' | 'status_sport' | 'state_code' | 'is_active'>): Observable<UpdateUserProfileResult> {
+  updateUserProfile(id: number, profile: Pick<User, 'name' | 'role' | 'color_code' | 'current_points' | 'status_school' | 'status_sport' | 'state_code'> & Partial<Pick<User, 'is_active'>>): Observable<UpdateUserProfileResult> {
     return this.http.put<UpdateUserProfileResult>(`${this.apiBase}/users/${id}/profile`, profile);
   }
   applyPlan(userId: number, planId: number, title: string, subjects: PlanSubject[], resolutions: PlanConflictResolution[] = []): Observable<ApplyPlanResult> {
@@ -511,6 +515,14 @@ export class ApiService {
 
   getHeaderPreferences(): Observable<HeaderPreferences> {
     return this.http.get<HeaderPreferences>(`${this.apiBase}/config/header-preferences`);
+  }
+  getCalendarVisibility(): Observable<CalendarVisibility> {
+    return this.http.get<CalendarVisibility>(`${this.apiBase}/config/calendar-visibility`);
+  }
+  updateCalendarVisibility(hiddenProfileIds: number[]): Observable<CalendarVisibility> {
+    return this.http.put<CalendarVisibility>(`${this.apiBase}/config/calendar-visibility`, {
+      hidden_profile_ids: hiddenProfileIds,
+    });
   }
   updateHeaderPreferences(preferences: HeaderPreferences): Observable<HeaderPreferences> {
     return this.http.put<HeaderPreferences>(`${this.apiBase}/config/header-preferences`, preferences);

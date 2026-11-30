@@ -33,6 +33,11 @@ while visible and reloads shared data when the revision changes. This is a
 change signal, not a per-client event queue, so clients that reconnect simply
 reload the current family data.
 
+The default visibility of family profiles in the calendar is stored per login
+account in the authentication database. Changing it does not activate or
+deactivate a profile or account. It is an appearance preference, not an access
+restriction.
+
 Error reports are stored in the central `auth.sqlite3` database so reports
 about the application are not tied to an individual family's calendar. On
 startup, reports from older family databases are moved into the central
@@ -44,6 +49,39 @@ assignment, event types, and task participation. Tasks assigned only to the
 deleted profile are removed; shared tasks, plans, categories, and other
 profiles remain. The signed-in platform-admin account and the last platform
 admin cannot be removed this way.
+
+## Patchwork calendar sharing
+
+Adults can share selected active family profiles with a verified adult account
+in another family, either read-only or with permission to add, change and
+delete ordinary weekly calendar entries. Every active adult account in the
+source family must approve, and the recipient must accept after approval.
+Adding another active adult suspends access until they approve as well. Either
+side can revoke the share. The recipient can hide a share in their calendar
+without changing access. The family databases remain separate; sharing does
+not transfer account membership or grant access to school, sport, shopping,
+recipes or settings. Plan-generated, person-event-type and locked entries
+cannot be changed through the share.
+
+Only event categories used in visible entries of shared active profiles are
+available to the recipient. If none are available, the source family must first
+create such an entry before the recipient can add one. Restoring a family's
+calendar backup revokes its outgoing shares because restored profile IDs can
+refer to different people. Shares and approvals are stored in the central auth
+database, which is not part of a calendar-only backup.
+
+If the invited adult has no account yet, an email invites them to register a
+separate family. The invitation expires after seven days and can be revoked;
+after the recipient verifies their email and signs in, it becomes a share
+request, subject to the same approvals and acceptance. Existing verified
+adult accounts receive the request in the application. New adult or guest accounts
+cannot be created via the older same-family invitation flow, including old
+unaccepted adult or guest invitations. Child and teen accounts can still be
+invited into their own family through that separate flow.
+The application does not model parent-child relationships, so consent from
+all active adult accounts in the source family is required rather than
+inferring individual guardianship. Existing within-family permissions are
+unchanged.
 
 ## Running tests
 

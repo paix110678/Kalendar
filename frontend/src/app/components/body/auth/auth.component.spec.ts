@@ -73,4 +73,13 @@ describe('AuthComponent', () => {
       password: 'a sufficiently long password',
     });
   });
+
+  it('öffnet über einen Patchwork-Einladungslink die Registrierung', () => {
+    window.history.replaceState({}, '', '/?flow=register');
+    const invited = TestBed.createComponent(AuthComponent);
+    invited.detectChanges();
+    expect(invited.componentInstance.mode).toBe('register');
+    invited.destroy();
+    window.history.replaceState({}, '', '/');
+  });
 });
