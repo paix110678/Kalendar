@@ -20,6 +20,19 @@ describe('UpdatePromptComponent', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('checks for updates every two minutes', () => {
+    const fixture = TestBed.createComponent(UpdatePromptComponent);
+    fixture.detectChanges();
+    const checkForUpdate = vi.mocked(TestBed.inject(SwUpdate).checkForUpdate);
+
+    vi.advanceTimersByTime(119_999);
+    expect(checkForUpdate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(checkForUpdate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(120_000);
+    expect(checkForUpdate).toHaveBeenCalledTimes(2);
+  });
+
   it('shows a countdown when a new version is ready and can be cancelled', () => {
     const fixture = TestBed.createComponent(UpdatePromptComponent);
     fixture.detectChanges();

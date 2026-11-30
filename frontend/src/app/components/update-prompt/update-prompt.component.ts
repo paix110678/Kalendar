@@ -3,7 +3,7 @@ import { SwUpdate, VersionReadyEvent } from '@angular/service-worker';
 import { Subscription, filter, interval } from 'rxjs';
 
 export const UPDATE_COUNTDOWN_SECONDS = 5;
-export const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+export const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 1000;
 
 @Component({
   selector: 'app-update-prompt',

@@ -8,6 +8,11 @@ import { RewardDashboardComponent } from './body/rewards/reward-dashboard/reward
 import { AuthComponent } from './body/auth/auth.component';
 import { AuthService } from '../services/auth.service';
 import { GlobalToastComponent } from './shared/global-toast/global-toast.component';
+import { SideMenuComponent, SideMenuPage } from './side-menu/side-menu.component';
+import { NotesComponent } from './body/notes/notes.component';
+import { ShoppingListComponent } from './body/shopping-list/shopping-list.component';
+import { RecipesComponent } from './body/recipes/recipes.component';
+import { SchoolComponent } from './body/school/school.component';
 
 @Component({
   selector: 'app-calendar-shell',
@@ -21,6 +26,11 @@ import { GlobalToastComponent } from './shared/global-toast/global-toast.compone
     RewardDashboardComponent,
     AuthComponent,
     GlobalToastComponent,
+    SideMenuComponent,
+    NotesComponent,
+    ShoppingListComponent,
+    RecipesComponent,
+    SchoolComponent,
   ],
   templateUrl: './calendar-shell.component.html',
   styleUrls: [
@@ -38,6 +48,7 @@ export class CalendarShellComponent {
   public showAdminPage = false;
   public showAccountProfile = false;
   public showErrorReport = false;
+  public activeMenuPage: SideMenuPage | null = null;
   public isCapturingScreenshot = false;
   public screenshotDataUrl: string | null = null;
   public screenshotError = '';
@@ -45,7 +56,16 @@ export class CalendarShellComponent {
   public openAdminPage(): void {
     this.showErrorReport = false;
     this.showAccountProfile = false;
+    this.activeMenuPage = null;
     this.showAdminPage = true;
+  }
+
+  public openMenuPage(page: SideMenuPage, calendarGrid: CalendarGridComponent): void {
+    this.showErrorReport = false;
+    this.showAccountProfile = false;
+    this.showAdminPage = false;
+    calendarGrid.showRewardPage = false;
+    this.activeMenuPage = page;
   }
 
   public toggleAccountProfile(): void {
@@ -77,6 +97,7 @@ export class CalendarShellComponent {
     }
     this.showAdminPage = false;
     calendarGrid.showRewardPage = false;
+    this.activeMenuPage = null;
   }
 
   public async openErrorReport(): Promise<void> {

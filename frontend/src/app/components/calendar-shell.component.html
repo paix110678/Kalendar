@@ -5,7 +5,7 @@
         @defer (on immediate) {
           <app-calendar-header
             class="dashboard-frame-capsule"
-            [showHeaderBack]="showErrorReport || showAdminPage || calendarGrid.showRewardPage || showAccountProfile"
+            [showHeaderBack]="showErrorReport || showAdminPage || calendarGrid.showRewardPage || showAccountProfile || !!activeMenuPage"
             [isCapturingScreenshot]="isCapturingScreenshot"
             [accountProfileOpen]="showAccountProfile"
             [activeUsers]="calendarGrid.activeUsersSignal()"
@@ -18,25 +18,30 @@
                   ? 'Einstellungen'
                   : calendarGrid.showRewardPage && calendarGrid.selectedUser
                     ? 'Belohnungen für ' + calendarGrid.selectedUser.name
-                    : null"
+                    : activeMenuPage"
             (viewModeChanged)="calendarGrid.changeViewMode($event)"
             (userVisibilityToggled)="calendarGrid.toggleUserVisibility($event.userId, $event.event)"
-            (rewardDashboardOpened)="showAccountProfile = false; calendarGrid.openRewardDashboardForUser($event)"
+            (rewardDashboardOpened)="showAccountProfile = false; activeMenuPage = null; calendarGrid.openRewardDashboardForUser($event)"
             (adminPageOpened)="calendarGrid.showRewardPage = false; openAdminPage()"
             (errorReportRequested)="openErrorReport()"
             (accountProfileToggled)="toggleAccountProfile()"
             (headerBack)="onHeaderBack(calendarGrid)">
           </app-calendar-header>
 
+          <app-side-menu
+            [activePage]="activeMenuPage"
+            (pageSelected)="openMenuPage($event, calendarGrid)">
+          </app-side-menu>
+
           <app-calendar-body
-            class="main-content dashboard-frame-capsule"
+            class="main-content main-content-with-menu dashboard-frame-capsule"
             [showErrorReport]="showErrorReport"
             [showAccountProfile]="showAccountProfile"
             [screenshotDataUrl]="screenshotDataUrl"
             [screenshotError]="screenshotError"
             (errorReportClosed)="showErrorReport = false"
             (accountProfileClosed)="showAccountProfile = false">
-            <div class="calendar-body" [class.calendar-body-hidden]="showAdminPage || calendarGrid.showRewardPage">
+            <div class="calendar-body" [class.calendar-body-hidden]="showAdminPage || calendarGrid.showRewardPage || !!activeMenuPage">
               <app-calendar-grid #calendarGrid></app-calendar-grid>
             </div>
 
@@ -65,6 +70,13 @@
                 <div role="status">Belohnungen werden geladen …</div>
               } @error {
                 <div role="alert">Die Belohnungen konnten nicht geladen werden.</div>
+              }
+            } @else {
+              @switch (activeMenuPage) {
+                @case ('Notizen') { <app-notes></app-notes> }
+                @case ('Einkaufsliste') { <app-shopping-list></app-shopping-list> }
+                @case ('Rezepte') { <app-recipes></app-recipes> }
+                @case ('Schule') { <app-school></app-school> }
               }
             }
           </app-calendar-body>

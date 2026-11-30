@@ -34,6 +34,7 @@ from routers import (
     error_reports,
     platform,
     sync,
+    notes,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -123,6 +124,22 @@ PUBLIC_AUTH_ENDPOINTS = {
     ("POST", "/api/auth/accept-invitation"),
 }
 
+# Custom exception handler for validation errors
+from fastapi.exceptions import RequestValidationError
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request, exc):
+    print(f"[VALIDATION ERROR] Path: {request.url.path}")
+    print(f"[VALIDATION ERROR] Method: {request.method}")
+    print(f"[VALIDATION ERROR] Errors: {exc.errors()}")
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": exc.errors(),
+            "body": await request.body(),
+        },
+    )
+
 
 @app.middleware("http")
 async def authenticate_api_requests(request, call_next):
@@ -207,6 +224,7 @@ app.include_router(family_tasks.router)
 app.include_router(error_reports.router)
 app.include_router(platform.router)
 app.include_router(sync.router)
+app.include_router(notes.router)
 
 @app.get("/")
 def read_root():

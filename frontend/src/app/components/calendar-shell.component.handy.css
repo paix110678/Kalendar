@@ -2,5 +2,16 @@
   .dashboard-center-column {
     padding: 6px !important;
     gap: 6px !important;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .main-content.main-content-with-menu {
+    grid-column: 1;
+  }
+
+  app-side-menu {
+    grid-column: 1;
+    grid-row: 3;
   }
 }

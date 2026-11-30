@@ -18,8 +18,9 @@
 }
 
 .dashboard-center-column {
-  display: flex !important;
-  flex-direction: column !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  grid-template-rows: auto minmax(0, 1fr);
   width: 100% !important;
   max-width: 100% !important;
   margin: 0 auto !important;
@@ -42,6 +43,8 @@
 }
 
 app-calendar-header.dashboard-frame-capsule {
+  grid-column: 1 / -1;
+  grid-row: 1;
   height: 146px !important;
   padding: 0 !important;
   margin: 0 !important;
@@ -50,6 +53,8 @@ app-calendar-header.dashboard-frame-capsule {
 
 /* REPARIERT: Padding auf 0px gesetzt, damit die Rahmenlinie des Grids deckungsgleich an der Headerlinie anliegt! */
 .main-content.dashboard-frame-capsule {
+  grid-column: 1 / -1;
+  grid-row: 2;
   flex: 1 !important;
   display: flex !important;
   flex-direction: column !important;
@@ -57,6 +62,19 @@ app-calendar-header.dashboard-frame-capsule {
   padding: 0px !important; /* REPARIERT: Eliminiert die Verschiebung an den Kanten */
   margin: 0 !important;
   gap: 0px !important;          
+}
+
+.main-content.main-content-with-menu {
+  grid-column: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+app-side-menu {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
 }
 
 .calendar-body {
@@ -71,7 +89,11 @@ app-calendar-header.dashboard-frame-capsule {
 }
 
 app-config,
-app-reward-dashboard {
+app-reward-dashboard,
+app-notes,
+app-shopping-list,
+app-recipes,
+app-school {
   display: flex;
   flex: 1;
   min-width: 0;

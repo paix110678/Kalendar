@@ -131,6 +131,44 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     expect(fixture.nativeElement.textContent).toContain('Einstellungen geöffnet');
   });
 
+  it('öffnet jeden Menübereich und kehrt zum Kalender zurück', async () => {
+    for (const [label, selector] of [
+      ['Notizen', 'app-notes'],
+      ['Einkaufsliste', 'app-shopping-list'],
+      ['Rezepte', 'app-recipes'],
+      ['Schule', 'app-school'],
+    ]) {
+      click(label);
+      expect(fixture.nativeElement.querySelector(selector)).not.toBeNull();
+      expect(fixture.nativeElement.querySelector(`button[aria-label="${label}"]`).getAttribute('aria-current')).toBe('page');
+      expect(fixture.nativeElement.querySelector('.header-title').textContent).toContain(label);
+      expect(fixture.nativeElement.querySelector('.calendar-body').classList.contains('calendar-body-hidden')).toBe(true);
+    }
+
+    click('Zurück');
+    expect(fixture.nativeElement.querySelector('app-school')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.calendar-body').classList.contains('calendar-body-hidden')).toBe(false);
+  });
+
+  it('wechselt aus den Einstellungen in einen Menübereich', async () => {
+    fixture.componentInstance.openAdminPage();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    click('Notizen');
+
+    expect(fixture.componentInstance.showAdminPage).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-notes')).not.toBeNull();
+  });
+
+  it('zeigt das Menü nicht ohne Anmeldung', () => {
+    state.next({ status: 'ready', account: null, error: null });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-side-menu')).toBeNull();
+  });
+
   it('zeigt Zurück und kehrt zur vorherigen Seite zurück', async () => {
     fixture.componentInstance.showAdminPage = true;
     fixture.detectChanges();

@@ -1,0 +1,82 @@
+<div class="notes-container">
+  <header class="notes-header">
+    <h1>Notizen</h1>
+    <button type="button" class="btn-add-note" (click)="openDialog()" aria-label="Notiz hinzufügen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    </button>
+  </header>
+
+  <div class="notes-board">
+    @if (isLoading()) {
+      <div class="loading-state">Notizen werden geladen...</div>
+    } @else if (notes().length === 0) {
+      <div class="empty-state">Noch keine Notizen. Klicke auf <strong>+</strong> um eine neue Notiz zu erstellen.</div>
+    } @else {
+      @for (note of notes(); track note.id) {
+        <article [class]="'note ' + getPriorityClass(note.priority)" [title]="note.content">
+          <header class="note-header">
+            <h2>{{ note.title }}</h2>
+            <button type="button" class="btn-delete" (click)="deleteNote(note.id)" aria-label="Notiz löschen">×</button>
+          </header>
+          <p class="note-content">{{ note.content }}</p>
+          @if (note.reminder_date) {
+            <footer class="note-footer">⏰ {{ note.reminder_date | date: 'short' }}</footer>
+          }
+        </article>
+      }
+    }
+  </div>
+
+  @if (showDialog()) {
+    <div class="modal-overlay" (click)="closeDialog()">
+      <dialog class="modal-dialog" (click)="$event.stopPropagation()" open>
+        <header class="modal-header">
+          <h2>Neue Notiz</h2>
+          <button type="button" class="btn-close" (click)="closeDialog()" aria-label="Schließen">×</button>
+        </header>
+
+        <form [formGroup]="form" (ngSubmit)="saveNote()">
+          <div class="form-group">
+            <label for="title">Titel *</label>
+            <input type="text" id="title" formControlName="title" placeholder="Notiztitel" required />
+            @if (form.get('title')?.errors?.['required']) {
+              <span class="error">Titel erforderlich</span>
+            }
+          </div>
+
+          <div class="form-group">
+            <label for="content">Inhalt *</label>
+            <textarea id="content" formControlName="content" placeholder="Notiz Inhalt" rows="4" required></textarea>
+            @if (form.get('content')?.errors?.['required']) {
+              <span class="error">Inhalt erforderlich</span>
+            }
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="priority">Priorität *</label>
+              <select id="priority" formControlName="priority" required>
+                <option [value]="1">Niedrig</option>
+                <option [value]="2" selected>Mittel</option>
+                <option [value]="3">Hoch</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="reminder">Erinnerung</label>
+              <input type="datetime-local" id="reminder" formControlName="reminder_date" />
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn-secondary" (click)="closeDialog()">Abbrechen</button>
+            <button type="submit" class="btn-primary" [disabled]="!form.valid">Speichern</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  }
+</div>
