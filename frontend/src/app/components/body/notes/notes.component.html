@@ -16,14 +16,29 @@
       <div class="empty-state">Noch keine Notizen. Klicke auf <strong>+</strong> um eine neue Notiz zu erstellen.</div>
     } @else {
       @for (note of notes(); track note.id) {
-        <article [class]="'note ' + getPriorityClass(note.priority)" [title]="note.content">
+        <article
+          [class]="'note ' + getPriorityClass(note.priority)"
+          [class.expanded]="expandedNoteId() === note.id">
           <header class="note-header">
-            <h2>{{ note.title }}</h2>
-            <button type="button" class="btn-delete" (click)="deleteNote(note.id)" aria-label="Notiz löschen">×</button>
+            <button
+              type="button"
+              class="note-summary"
+              [attr.aria-expanded]="expandedNoteId() === note.id"
+              [attr.aria-controls]="expandedNoteId() === note.id ? 'note-details-' + note.id : null"
+              (click)="toggleNote(note.id)">
+              <h2>{{ note.title }}</h2>
+              @if (note.reminder_date) {
+                <time class="note-reminder" [attr.datetime]="note.reminder_date">
+                  ⏰ {{ note.reminder_date | date: 'short' }}
+                </time>
+              }
+            </button>
           </header>
-          <p class="note-content">{{ note.content }}</p>
-          @if (note.reminder_date) {
-            <footer class="note-footer">⏰ {{ note.reminder_date | date: 'short' }}</footer>
+          @if (expandedNoteId() === note.id) {
+            <div class="note-details" [id]="'note-details-' + note.id">
+              <p class="note-content">{{ note.content }}</p>
+              <button type="button" class="btn-delete" (click)="deleteNote(note.id)" aria-label="Notiz löschen">×</button>
+            </div>
           }
         </article>
       }

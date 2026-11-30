@@ -65,15 +65,16 @@
 
 .notes-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
   flex: 1;
-  align-content: center;
-  justify-items: center;
-  padding: 40px 24px;
+  align-content: start;
+  justify-items: stretch;
+  padding: 24px;
   overflow-y: auto;
   width: 100%;
   height: 100%;
+  box-sizing: border-box;
 }
 
 .note {
@@ -86,7 +87,10 @@
   flex-direction: column;
   transition: all 0.2s ease;
   position: relative;
-  cursor: pointer;
+  width: 100%;
+  min-height: 104px;
+  box-sizing: border-box;
+  cursor: default;
   font-family: 'Brush Script MT', 'Lucida Handwriting', cursive;
   font-size: 14px;
   line-height: 1.6;
@@ -104,10 +108,6 @@
   transform: rotate(-2deg);
 }
 
-.note:active {
-  cursor: grabbing;
-}
-
 /* Priorität: 1 = niedrig (klein, außen), 2 = mittel, 3 = hoch (groß, Mitte) */
 .note.priority-1 {
   font-size: 11px;
@@ -115,9 +115,6 @@
   transform: rotate(-3deg) scale(0.85) skewX(-1deg) skewY(1deg);
   opacity: 0.75;
   background: #fff9e6;
-  position: absolute;
-  left: 5%;
-  top: 10%;
   box-shadow: 
     1px 2px 4px rgba(0, 0, 0, 0.1),
     -1px -1px 2px rgba(0, 0, 0, 0.05),
@@ -154,16 +151,51 @@
   transform: translateY(-3px) rotate(0deg) skewX(0) skewY(0);
 }
 
+.note.expanded {
+  z-index: 1;
+  min-height: 220px;
+  transform: none;
+  opacity: 1;
+}
+
+.note.expanded:hover {
+  transform: none;
+}
+
 /* Pinnnadel - entfernt */
 
 .note-header {
   display: flex;
-  justify-content: space-between;
+  align-items: stretch;
+  position: relative;
+}
+
+.note-summary {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  margin-bottom: 6px;
-  position: relative;
-  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.note-summary:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 4px;
+}
+
+.note-reminder {
+  font-size: 11px;
+  color: #0369a1;
+  opacity: 0.85;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-style: normal;
 }
 
 .note h2 {
@@ -199,11 +231,21 @@
   transform: scale(1.2);
 }
 
+.note-details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+
 .note-content {
   margin: 0;
   line-height: 1.5;
   word-break: break-word;
   flex: 1;
+  width: 100%;
+  white-space: pre-wrap;
   font-size: 12px;
   opacity: 0.9;
   font-family: 'Brush Script MT', 'Lucida Handwriting', cursive;
@@ -211,13 +253,9 @@
   font-style: italic;
 }
 
-.note-footer {
-  font-size: 10px;
-  color: #0369a1;
-  margin-top: 6px;
-  opacity: 0.7;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  font-style: normal;
+.note-details .btn-delete {
+  align-self: flex-end;
+  margin-top: 8px;
 }
 
 .empty-state {
@@ -385,5 +423,11 @@ form {
 
 .btn-secondary:hover {
   background: #d1d5db;
+}
+
+@media (min-width: 760px) {
+  .note.expanded {
+    grid-column: span 2;
+  }
 }
 

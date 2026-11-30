@@ -43,6 +43,14 @@ def delete_user_profile_data(conn, user_id, schema="main"):
     if schema not in {"main", "calendar"}:
         raise ValueError("Invalid calendar database schema")
 
+    conn.execute(
+        f"DELETE FROM {schema}.school_reports WHERE user_id = ?",
+        (user_id,),
+    )
+    conn.execute(
+        f"DELETE FROM {schema}.sport_profile_items WHERE user_id = ?",
+        (user_id,),
+    )
     exclusive_task_ids = [
         row["task_id"]
         for row in conn.execute(
@@ -226,6 +234,59 @@ def _init_db_connection(conn):
     cursor.execute("""
         CREATE INDEX IF NOT EXISTS idx_family_task_comments_task_created
         ON family_task_comments(task_id, created_at, id)
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS shopping_list_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            quantity REAL NOT NULL,
+            unit TEXT NOT NULL,
+            checked INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS recipes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            instructions TEXT NOT NULL,
+            ingredients_json TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS school_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            encrypted_data TEXT NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sport_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_id TEXT NOT NULL,
+            account_id INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('entry', 'goal')),
+            encrypted_data TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_sport_items_account_kind
+        ON sport_items(family_id, account_id, kind)
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sport_profile_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            family_id TEXT NOT NULL,
+            user_id INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('entry', 'goal')),
+            encrypted_data TEXT NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_sport_profile_items_user_kind
+        ON sport_profile_items(family_id, user_id, kind)
     """)
 
     cursor.execute("""
@@ -846,6 +907,8 @@ def _install_family_data_revision_triggers(cursor):
         "family_tasks",
         "family_task_series",
         "family_task_comments",
+        "shopping_list_items",
+        "recipes",
         "task_participants",
         "task_event_type_migrations",
         "time_blocks",

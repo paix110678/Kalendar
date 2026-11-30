@@ -1,4 +1,111 @@
-<main>
-  <h1>Rezepte</h1>
-  <p>Dieser Bereich ist noch nicht verfügbar.</p>
+<main class="recipes">
+  <header class="recipes-header">
+    <div><h1>Rezepte</h1><p>Ideen für eure Familienküche</p></div>
+    @if (!editing) {
+      <button type="button" class="add-button" (click)="newRecipe()" [disabled]="loading || busy" aria-label="Rezept hinzufügen">+</button>
+    }
+  </header>
+
+  <div class="recipes-content">
+    <p class="hint">Rezepte und Einkaufsliste sind für die Familie gemeinsam sichtbar.</p>
+    @if (error) {
+      <div class="error" role="alert">
+        <p>{{ error }}</p>
+        @if (!editing) { <button type="button" class="secondary" (click)="loadRecipes()" [disabled]="busy">Rezepte neu laden</button> }
+      </div>
+    }
+    @if (message) { <p class="notice" role="status">{{ message }}</p> }
+
+    @if (editing; as draft) {
+      <section class="editor" aria-labelledby="recipe-editor-title">
+        <h2 id="recipe-editor-title">{{ editingId === null ? 'Neues Rezept' : 'Rezept bearbeiten' }}</h2>
+        <label>Rezeptname
+          <input [(ngModel)]="draft.title" maxlength="100" placeholder="Zum Beispiel Gemüsesuppe" [disabled]="busy">
+        </label>
+        <label class="photo-button">Rezeptfoto einlesen
+          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+        </label>
+        <p class="hint">Das Foto wird auf deinem Server eingelesen und nicht gespeichert. Bitte prüfe den erkannten Text und alle Vorschläge.</p>
+        @if (recognizedText) {
+          <label>Erkannter Text
+            <textarea [(ngModel)]="recognizedText" maxlength="30000" rows="6" [disabled]="busy"></textarea>
+          </label>
+          <p class="hint">Der erkannte Text wird nur gespeichert, wenn du ihn in das Rezept übernimmst.</p>
+          <button type="button" class="secondary" (click)="useRecognizedText()" [disabled]="busy">Text in Zubereitung übernehmen</button>
+        }
+        <div class="section-heading">
+          <h3>Zutaten</h3>
+          <button type="button" class="secondary" (click)="addIngredient()" [disabled]="busy || draft.ingredients.length >= 50">Zutat hinzufügen</button>
+        </div>
+        @if (ingredientSuggestions.length > 0) {
+          <div class="suggestions">
+            <p>Erkannte Vorschläge: @for (item of ingredientSuggestions; track $index) {
+              <span>{{ formatQuantity(item.quantity) }} {{ item.unit }} {{ item.name }}{{ $last ? '' : ', ' }}</span>
+            }</p>
+            <button type="button" class="secondary" (click)="addSuggestions()" [disabled]="busy || draft.ingredients.length >= 50">Vorschläge übernehmen</button>
+          </div>
+        }
+        <datalist id="recipe-food-suggestions">
+          @for (food of foods; track food.name) { <option [value]="food.name"></option> }
+        </datalist>
+        <datalist id="recipe-unit-suggestions">
+          @for (unit of units; track unit) { <option [value]="unit"></option> }
+        </datalist>
+        @for (ingredient of draft.ingredients; track $index; let index = $index) {
+          <div class="ingredient-fields">
+            <label>Lebensmittel
+              <input [(ngModel)]="ingredient.name" (ngModelChange)="onIngredientNameChange(ingredient)" list="recipe-food-suggestions" maxlength="100" placeholder="Zum Beispiel Milch" [disabled]="busy">
+            </label>
+            <label>Menge<input type="number" min="0.01" max="9999" step="any" [(ngModel)]="ingredient.quantity" [disabled]="busy"></label>
+            <label>Einheit
+              <input [(ngModel)]="ingredient.unit" list="recipe-unit-suggestions" maxlength="20" [disabled]="busy">
+            </label>
+            <button type="button" class="remove" (click)="removeIngredient(index)" [disabled]="busy" [attr.aria-label]="'Zutat ' + (index + 1) + ' entfernen'">Entfernen</button>
+          </div>
+        }
+        <label>Zubereitung
+          <textarea [(ngModel)]="draft.instructions" maxlength="30000" rows="8" placeholder="Wie wird das Rezept zubereitet?" [disabled]="busy"></textarea>
+        </label>
+        <div class="actions">
+          <button type="button" class="secondary" (click)="editing = null; recognizedText = ''" [disabled]="busy">Abbrechen</button>
+          <button type="button" class="primary" (click)="saveRecipe()" [disabled]="busy">Speichern</button>
+        </div>
+      </section>
+    } @else if (loading) {
+      <p class="hint" role="status">Rezepte werden geladen …</p>
+    } @else if (!recipes.length && !error) {
+      <p class="hint">Noch kein Rezept vorhanden. Über <strong>+</strong> könnt ihr eines hinzufügen.</p>
+    } @else {
+      <div class="recipe-list">
+        @for (recipe of recipes; track recipe.id) {
+          <article class="card">
+            <button type="button" class="recipe-title" (click)="toggleRecipe(recipe)" [disabled]="busy" [attr.aria-expanded]="openId === recipe.id">
+              <span>{{ recipe.title }}</span><span aria-hidden="true">{{ openId === recipe.id ? '−' : '+' }}</span>
+            </button>
+            @if (openId === recipe.id) {
+              <div class="recipe-details">
+                <h3>Zutaten</h3>
+                @if (recipe.ingredients.length) {
+                  <p class="hint">Wähle die Zutaten für die Einkaufsliste. Sie werden als neue Artikel hinzugefügt.</p>
+                  <ul class="ingredient-list">
+                    @for (item of recipe.ingredients; track $index; let index = $index) {
+                      <li><label class="ingredient-check"><input type="checkbox" [checked]="selectedIngredients.has(index)" (change)="toggleIngredient(index, $event)" [disabled]="busy"><span>{{ formatQuantity(item.quantity) }} {{ item.unit }} {{ item.name }}</span></label></li>
+                    }
+                  </ul>
+                  <button type="button" class="primary" (click)="addToShoppingList(recipe)" [disabled]="busy || !selectedIngredients.size">Auswahl zur Einkaufsliste</button>
+                } @else { <p class="hint">Noch keine Zutaten eingetragen.</p> }
+                <h3>Zubereitung</h3>
+                @if (recipe.instructions) { <p class="instructions">{{ recipe.instructions }}</p> }
+                @else { <p class="hint">Noch keine Zubereitung eingetragen.</p> }
+                <div class="actions">
+                  <button type="button" class="secondary" (click)="editRecipe(recipe)" [disabled]="busy">Bearbeiten</button>
+                  <button type="button" class="remove" (click)="deleteRecipe(recipe)" [disabled]="busy">Löschen</button>
+                </div>
+              </div>
+            }
+          </article>
+        }
+      </div>
+    }
+  </div>
 </main>

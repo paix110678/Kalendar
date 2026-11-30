@@ -1283,19 +1283,30 @@ def delete_account(
 ):
     if account_id == actor.id:
         raise HTTPException(status_code=400, detail="Das eigene Konto kann nicht gelöscht werden.")
+    if not actor.db_file.is_file():
+        raise HTTPException(status_code=503, detail="Der Familienkalender konnte nicht gefunden werden.")
     conn = auth_database.get_auth_connection()
     try:
+        conn.execute("ATTACH DATABASE ? AS calendar", (str(actor.db_file),))
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute(
+            "SELECT 1 FROM accounts WHERE id = ? AND family_id = ?",
+            (account_id, actor.family_id),
+        ).fetchone():
+            raise HTTPException(status_code=404, detail="Konto nicht gefunden.")
+        conn.execute("DELETE FROM calendar.sport_items WHERE account_id = ?", (account_id,))
         conn.execute(
             "DELETE FROM invitations WHERE created_by = ?",
             (account_id,),
         )
-        cursor = conn.execute(
+        conn.execute(
             "DELETE FROM accounts WHERE id = ? AND family_id = ?",
             (account_id, actor.family_id),
         )
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Konto nicht gefunden.")
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

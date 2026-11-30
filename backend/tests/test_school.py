@@ -1,0 +1,180 @@
+import asyncio
+import io
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import database
+import ocr
+from routers import school
+from security import AccountContext
+
+
+def actor(db_path: Path, role: str, profile_id: int | None):
+    return AccountContext(
+        id=1, family_id="family", email="test@example.invalid", display_name="Test",
+        role=role, profile_id=profile_id, is_platform_admin=False, db_file=db_path,
+    )
+
+
+def test_reports_are_encrypted_and_restricted_to_parents_and_the_child(tmp_path, monkeypatch):
+    db_path = tmp_path / "school.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.execute("INSERT INTO users (id, name, role) VALUES (11, 'Sam', 'child_14')")
+        conn.commit()
+        conn.close()
+        parent = actor(db_path, "adult", None)
+        child = actor(db_path, "child", 10)
+        payload = school.SchoolReportPayload(
+            title="Halbjahr", recognized_text="Zeugnistext",
+            subjects=[school.SchoolSubject(name="Deutsch", grade="2", goal="Mehr lesen")],
+        )
+        report = school.create_report(10, payload, parent)
+        assert school.list_reports(10, child) == [report]
+
+        conn = database.get_db_connection()
+        stored = conn.execute("SELECT encrypted_data FROM school_reports").fetchone()[0]
+        conn.close()
+        assert "Deutsch" not in stored and "Zeugnistext" not in stored and "Mehr lesen" not in stored
+
+        for unauthorized in (actor(db_path, "child", 11), actor(db_path, "teen", 11), actor(db_path, "guest", 10)):
+            with pytest.raises(HTTPException) as error:
+                school.list_reports(10, unauthorized)
+            assert error.value.status_code == 404
+            with pytest.raises(HTTPException):
+                school.update_report(10, report["id"], payload, unauthorized)
+            with pytest.raises(HTTPException):
+                school.delete_report(10, report["id"], unauthorized)
+
+        updated = school.update_report(
+            10, report["id"],
+            school.SchoolReportPayload(title="Halbjahr", subjects=[
+                school.SchoolSubject(name="Deutsch", grade="2", goal="Täglich lesen")
+            ]), child,
+        )
+        assert school.list_reports(10, parent) == [updated]
+        school.delete_report(10, report["id"], child)
+        assert school.list_reports(10, parent) == []
+
+
+def test_missing_key_fails_closed(tmp_path, monkeypatch):
+    db_path = tmp_path / "school-key.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.delenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", raising=False)
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.commit()
+        conn.close()
+        with pytest.raises(HTTPException) as error:
+            school.create_report(10, school.SchoolReportPayload(title="Zeugnis"), actor(db_path, "adult", None))
+        assert error.value.status_code == 503
+
+
+def test_removing_profile_also_removes_its_school_data(tmp_path, monkeypatch):
+    db_path = tmp_path / "school-delete.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.commit()
+        conn.close()
+        school.create_report(10, school.SchoolReportPayload(title="Zeugnis"), actor(db_path, "adult", None))
+        conn = database.get_db_connection()
+        try:
+            database.delete_user_profile_data(conn, 10)
+            conn.commit()
+            assert conn.execute("SELECT COUNT(*) FROM school_reports").fetchone()[0] == 0
+        finally:
+            conn.close()
+
+
+def test_recognition_uses_local_process_and_requires_authorized_profile(tmp_path, monkeypatch):
+    db_path = tmp_path / "school-photo.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    image = io.BytesIO()
+    Image.new("RGB", (10, 10), "white").save(image, format="PNG")
+
+    class Request:
+        async def stream(self):
+            yield image.getvalue()
+
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stdout="Deutsch 2".encode())
+
+    monkeypatch.setattr(ocr.subprocess, "run", run)
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.commit()
+        conn.close()
+        assert asyncio.run(school.recognize_report(10, Request(), actor(db_path, "child", 10))) == {
+            "text": "Deutsch 2",
+        }
+        assert calls[0][0] == ["tesseract", "stdin", "stdout", "-l", "deu"]
+        assert calls[0][1]["input"] == image.getvalue()
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(school.recognize_report(10, Request(), actor(db_path, "guest", 10)))
+        assert error.value.status_code == 404
+        assert len(calls) == 1
+
+        def missing_tesseract(*args, **kwargs):
+            raise FileNotFoundError()
+
+        monkeypatch.setattr(ocr.subprocess, "run", missing_tesseract)
+        with pytest.raises(HTTPException) as missing:
+            asyncio.run(school.recognize_report(10, Request(), actor(db_path, "child", 10)))
+        assert missing.value.status_code == 503
+        assert "nicht installiert" in missing.value.detail
+
+
+def test_http_access_and_validation_do_not_leak_report_data(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "school-http.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("NOTES_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    import main
+
+    conn = database.get_db_connection(db_path)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+    conn.execute("INSERT INTO users (id, name, role) VALUES (11, 'Sam', 'child_14')")
+    conn.commit()
+    conn.close()
+    active_actor = [actor(db_path, "adult", None)]
+    monkeypatch.setattr(main, "load_session", lambda token: (active_actor[0], "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+
+    response = client.post(
+        "/api/school/profiles/10/reports",
+        headers={"X-CSRF-Token": "test"},
+        json={"title": "Zeugnis", "recognized_text": "Privater Zeugnistext", "subjects": []},
+    )
+    assert response.status_code == 201
+    active_actor[0] = actor(db_path, "child", 11)
+    assert client.get("/api/school/profiles/10/reports").status_code == 404
+    active_actor[0] = actor(db_path, "child", 10)
+    assert client.get("/api/school/profiles/10/reports").json()[0]["title"] == "Zeugnis"
+
+    invalid = client.post(
+        "/api/school/profiles/10/reports",
+        headers={"X-CSRF-Token": "test"},
+        json={"title": "", "recognized_text": "Privater Zeugnistext", "subjects": []},
+    )
+    assert invalid.status_code == 422
+    assert "Privater Zeugnistext" not in invalid.text
+    assert "Privater Zeugnistext" not in capsys.readouterr().out

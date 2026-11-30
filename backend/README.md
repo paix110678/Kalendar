@@ -54,3 +54,53 @@ directory:
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+
+## Recipes and shopping
+
+Recipes are stored in the family database and visible to all authenticated
+accounts in that family, like the shopping list. Selected recipe ingredients
+are added as new, unchecked shopping-list entries; they are not merged with
+existing entries. The selection is checked against the current recipe before
+being added in one transaction. Recipe photos use the local OCR described
+below; recognized text and ingredient suggestions must be reviewed and
+explicitly transferred to the recipe.
+
+Shopping-list marks are saved immediately and can be reversed. Saving the list
+removes only the selected entries that are still marked on the server; entries
+restored in the meantime remain in the list.
+
+## School reports and sport data
+
+School reports, sport entries and their goals are encrypted before they are stored. Set
+`KALENDAR_SCHOOL_ENCRYPTION_KEY` to a persistent Fernet key in the backend
+environment before using this feature. Generate one once with
+`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+and store it securely outside the repository. Docker Compose passes this
+environment variable to the backend. For the GitHub Actions deployment, set the
+same persistent key as the repository secret `KALENDAR_SCHOOL_ENCRYPTION_KEY`
+before deploying; without it school and sport data cannot be accessed or saved.
+
+Keep a separate secure backup of the key: database backups contain encrypted
+data but not the key. Losing or changing the key makes existing reports
+unreadable; restoring a backup on another installation requires the same key.
+Server operators who can access the key and database can decrypt the data.
+The API limits access to family administrators/adults and the child or teen
+account linked to the report's child profile; guests cannot access it.
+Adult sport entries belong to an account. Administrators and adults in the same family
+can also view and edit entries of child profiles, even without a child account,
+but not those of other adult accounts. A linked child or teen account can
+access its own profile. Existing child-account sport data moves to its linked
+profile when that profile is opened. Guests cannot use the sport area. Deleting
+a child profile removes its sport data; deleting an account removes its
+account-owned sport data. Family backups include the encrypted entries.
+
+OCR runs locally with Tesseract and the German language data (`deu`). The
+backend Docker image installs both. For a non-Docker setup install Tesseract
+with German language data and make `tesseract` available on the backend's
+PATH. Photos are processed in memory and are not intentionally saved. The
+included frontend proxy disables request and response buffering for school, sport,
+and recipe requests; any additional reverse proxy must also be configured not to write
+these requests or responses to disk. Sport screenshots from different providers are read as
+plain text; simple value suggestions must be explicitly accepted and checked,
+and other values can be transferred manually. No provider account is connected
+and no medical interpretation is performed.

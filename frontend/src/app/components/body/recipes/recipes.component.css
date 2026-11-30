@@ -1,5 +1,46 @@
-:host {
-  display: block;
-  overflow: auto;
-  padding: 24px;
+:host { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.recipes { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: #fefdf8; color: #30343b; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+.recipes-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid #e0d5c8; }
+h1, h2, h3, p { margin: 0; }
+.recipes-header h1 { font-size: 19px; }
+.recipes-header p { margin-top: 3px; color: #747b83; font-size: 12px; }
+.add-button { border: 0; background: transparent; color: #22a06b; font-size: 30px; cursor: pointer; }
+.recipes-content { min-height: 0; overflow: auto; padding: 20px; }
+.hint { margin: 0 0 14px; color: #64748b; font-size: 14px; line-height: 1.5; }
+.error { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; color: #b42318; }
+.notice { margin-bottom: 14px; color: #21744f; }
+.recipe-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 14px; }
+.card, .editor { padding: 16px; border: 1px solid #e1d8c8; border-radius: 12px; background: white; }
+.recipe-title { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; font-size: 18px; font-weight: 600; cursor: pointer; }
+.recipe-details { padding-top: 16px; overflow-wrap: anywhere; }
+.recipe-details h3 { margin: 16px 0 8px; font-size: 16px; }
+.recipe-details h3:first-child { margin-top: 0; }
+.instructions { white-space: pre-wrap; line-height: 1.5; }
+.ingredient-list { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.ingredient-check { flex-direction: row; align-items: center; font-weight: normal; }
+.ingredient-check input { width: auto; }
+.editor { display: flex; flex-direction: column; gap: 14px; max-width: 850px; }
+.editor h2 { font-size: 18px; }
+.editor .hint { margin: 0; }
+.section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.section-heading h3 { font-size: 16px; }
+.suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; background: #f0f7f3; font-size: 14px; }
+.ingredient-fields { display: grid; grid-template-columns: 2fr 1fr 1fr auto; align-items: end; gap: 10px; }
+label { display: flex; flex-direction: column; gap: 5px; font-size: 14px; font-weight: 600; }
+input, select, textarea { box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid #cbd2db; border-radius: 6px; background: #fff; color: #253247; font: inherit; }
+textarea { resize: vertical; font-weight: 400; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
+.photo-button, .primary, .secondary, .remove { align-self: flex-start; padding: 9px 14px; border: 0; border-radius: 7px; font: inherit; font-size: 14px; cursor: pointer; }
+.photo-button, .primary { background: #25835d; color: white; }
+.photo-button { position: relative; overflow: hidden; }
+.photo-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.photo-button:focus-within { outline: 2px solid #3879ba; outline-offset: 2px; }
+.secondary { background: #edf0f3; color: #38475a; }
+.remove { background: transparent; color: #a13d34; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+@media (max-width: 480px) {
+  .recipes-content { padding: 14px; }
+  .recipes-header { padding: 10px 14px; }
+  .ingredient-fields { grid-template-columns: 1fr; }
 }

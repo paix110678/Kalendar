@@ -7,10 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir -r requirements.txt \
     && mkdir -p /data
 
-COPY main.py database.py auth_database.py security.py backup_service.py ./
+COPY main.py database.py auth_database.py security.py backup_service.py ocr.py private_data.py ./
 COPY routers ./routers
 
 EXPOSE 8000

@@ -82,7 +82,8 @@
               "browsers": ["ChromiumHeadless"],
               "include": [
                 "src/app/components/calendar-shell.screenshot.browser.spec.ts",
-                "src/app/components/body/config/tree/admin-navigation-tree.layout.browser.spec.ts"
+                "src/app/components/body/config/tree/admin-navigation-tree.layout.browser.spec.ts",
+                "src/app/components/body/shopping-list/shopping-list.component.browser.spec.ts"
               ],
               "exclude": []
             }

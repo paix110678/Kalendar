@@ -1,0 +1,49 @@
+:host { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.sport { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: #fefdf8; color: #30343b; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+.sport-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid #e0d5c8; }
+h1, h2, h3, p { margin: 0; }
+.sport-header h1 { font-size: 19px; }
+.sport-header p { margin-top: 3px; color: #747b83; font-size: 12px; }
+.add-button { border: 0; background: transparent; color: #22a06b; font-size: 30px; cursor: pointer; }
+.sport-content { min-height: 0; overflow: auto; padding: 20px; }
+.sport-content > section { margin-bottom: 22px; }
+.person-select { max-width: 320px; }
+.hint { margin: 12px 0 16px; color: #64748b; font-size: 14px; line-height: 1.5; }
+.error { margin-bottom: 16px; color: #b42318; }
+.section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+h2 { font-size: 18px; }
+h3 { font-size: 16px; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+.metric-card, .card, .editor { padding: 16px; border: 1px solid #e1d8c8; border-radius: 12px; background: #fff; }
+.metric-card { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.metric-card span { color: #64748b; font-size: 14px; }
+.card { margin-top: 10px; overflow-wrap: anywhere; }
+.card h3 span { color: #64748b; font-weight: normal; }
+.card h3 .achieved { color: #25835d; }
+.card ul { margin-bottom: 0; padding-left: 20px; }
+.description { margin-top: 8px; white-space: pre-wrap; }
+.editor { display: flex; flex-direction: column; gap: 14px; max-width: 850px; }
+.editor .hint, .editor .section-heading { margin: 0; }
+.suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; background: #f0f7f3; font-size: 14px; }
+label { display: flex; flex-direction: column; gap: 5px; font-size: 14px; font-weight: 600; }
+input, select, textarea { box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid #cbd2db; border-radius: 6px; background: #fff; color: #253247; font: inherit; }
+textarea { resize: vertical; font-weight: 400; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
+.fields { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+.metric-fields { display: grid; grid-template-columns: 2fr 1fr 1fr auto; align-items: end; gap: 10px; }
+.checkbox { flex-direction: row; align-items: center; }
+.checkbox input { width: auto; }
+.photo-button, .primary, .secondary, .remove { align-self: flex-start; padding: 9px 14px; border: 0; border-radius: 7px; font: inherit; font-size: 14px; cursor: pointer; }
+.photo-button, .primary { background: #25835d; color: white; }
+.photo-button { position: relative; overflow: hidden; }
+.photo-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.photo-button:focus-within { outline: 2px solid #3879ba; outline-offset: 2px; }
+.secondary { background: #edf0f3; color: #38475a; }
+.remove { background: transparent; color: #a13d34; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+@media (max-width: 480px) {
+  .sport-content { padding: 14px; }
+  .sport-header { padding: 10px 14px; }
+  .fields, .metric-fields { grid-template-columns: 1fr; }
+}

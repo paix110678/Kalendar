@@ -20,6 +20,7 @@ export class NotesComponent implements OnInit {
 
   notes = signal<Note[]>([]);
   showDialog = signal(false);
+  expandedNoteId = signal<number | null>(null);
   form!: FormGroup;
   isLoading = signal(false);
 
@@ -108,6 +109,9 @@ export class NotesComponent implements OnInit {
     this.notesService.deleteNote(noteId).subscribe({
       next: () => {
         this.notes.update((n) => n.filter((note) => note.id !== noteId));
+        if (this.expandedNoteId() === noteId) {
+          this.expandedNoteId.set(null);
+        }
         this.toastService.show(true, 'Notiz gelöscht');
       },
       error: (err) => {
@@ -119,5 +123,9 @@ export class NotesComponent implements OnInit {
 
   getPriorityClass(priority: number): string {
     return `priority-${priority}`;
+  }
+
+  toggleNote(noteId: number): void {
+    this.expandedNoteId.update((expandedId) => expandedId === noteId ? null : noteId);
   }
 }

@@ -169,6 +169,15 @@ export interface ProfileWeatherData {
   low_temp: string;
 }
 
+export interface ShoppingListItem {
+  id: number;
+  name: string;
+  quantity: number;
+  unit: string;
+  checked: boolean;
+  created_at: string;
+}
+
 export interface Holiday {
   state_code: string;
   year: number;
@@ -524,5 +533,20 @@ export class ApiService {
     return this.http.put<ProfileWeatherData>(`${this.apiBase}/config/profile-weather`, {
       location_id: locationId,
     });
+  }
+  getShoppingList(): Observable<ShoppingListItem[]> {
+    return this.http.get<ShoppingListItem[]>(`${this.apiBase}/shopping-list`);
+  }
+  addShoppingListItem(item: Pick<ShoppingListItem, 'name' | 'quantity' | 'unit'>): Observable<ShoppingListItem> {
+    return this.http.post<ShoppingListItem>(`${this.apiBase}/shopping-list`, item);
+  }
+  setShoppingListItemChecked(itemId: number, checked: boolean): Observable<ShoppingListItem> {
+    return this.http.put<ShoppingListItem>(`${this.apiBase}/shopping-list/${itemId}/checked`, { checked });
+  }
+  saveShoppingList(ids: number[]): Observable<{ removed: number; items: ShoppingListItem[] }> {
+    return this.http.post<{ removed: number; items: ShoppingListItem[] }>(`${this.apiBase}/shopping-list/save`, { ids });
+  }
+  deleteShoppingListItem(itemId: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiBase}/shopping-list/${itemId}`);
   }
 }

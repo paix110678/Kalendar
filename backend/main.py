@@ -35,6 +35,10 @@ from routers import (
     platform,
     sync,
     notes,
+    shopping_list,
+    recipes,
+    school,
+    sport,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -83,6 +87,9 @@ async def lifespan(_: FastAPI):
     logger.info("Familien-Kalender API wird gestartet.")
     database.init_db()
     auth_database.init_auth_db()
+    for family_db_path in auth_database.list_family_db_paths():
+        if family_db_path.is_file():
+            database.init_db(family_db_path)
     backup_migration_failures = backup_service.migrate_backup_files()
     if backup_migration_failures:
         logger.error(
@@ -129,6 +136,8 @@ from fastapi.exceptions import RequestValidationError
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
+    if request.url.path == "/api/recipes" or request.url.path.startswith(("/api/school/", "/api/sport/", "/api/recipes/")):
+        return JSONResponse(status_code=422, content={"detail": "Ungültige Eingabe."})
     print(f"[VALIDATION ERROR] Path: {request.url.path}")
     print(f"[VALIDATION ERROR] Method: {request.method}")
     print(f"[VALIDATION ERROR] Errors: {exc.errors()}")
@@ -225,6 +234,10 @@ app.include_router(error_reports.router)
 app.include_router(platform.router)
 app.include_router(sync.router)
 app.include_router(notes.router)
+app.include_router(shopping_list.router)
+app.include_router(recipes.router)
+app.include_router(school.router)
+app.include_router(sport.router)
 
 @app.get("/")
 def read_root():

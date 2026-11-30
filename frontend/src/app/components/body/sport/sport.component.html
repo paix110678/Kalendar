@@ -1,0 +1,115 @@
+<main class="sport">
+  <header class="sport-header">
+    <div><h1>Sport</h1><p>Werte, Ziele und Verlauf</p></div>
+    @if (selectedPerson !== null && !draft && !goalDraft) {
+      <button type="button" class="add-button" (click)="newEntry()" [disabled]="loading || busy" aria-label="Sportwert hinzufügen">+</button>
+    }
+  </header>
+  <div class="sport-content">
+    @if (people.length) {
+      <label class="person-select">Familienmitglied
+        <select [ngModel]="selectedPerson" (ngModelChange)="selectPerson($event)" [disabled]="busy">
+          @for (person of people; track person.type + ':' + person.id) {
+            <option [ngValue]="person">{{ person.type === 'account' ? 'Mein Konto · ' : '' }}{{ person.name }}</option>
+          }
+        </select>
+      </label>
+    }
+    <p class="hint">Erwachsene Familienkonten und das zugehörige Kinderkonto haben Zugriff auf die Sportdaten des Kindes. Die eigenen Sportdaten bleiben persönlich.</p>
+    @if (error) { <p class="error" role="alert">{{ error }}</p> }
+    @if (loading) {
+      <p class="hint" role="status">Sportdaten werden geladen …</p>
+    } @else if (selectedPerson === null) {
+      @if (!error) { <p class="hint">Für dieses Konto sind keine Sportdaten verfügbar.</p> }
+    } @else {
+      @if (draft; as entry) {
+        <section class="editor" aria-labelledby="entry-title">
+          <h2 id="entry-title">{{ entryId === null ? 'Neuer Verlaufseintrag' : 'Verlaufseintrag bearbeiten' }}</h2>
+          <div class="fields">
+            <label>Datum<input type="date" [(ngModel)]="entry.date" [disabled]="busy"></label>
+            <label>Quelle (freiwillig)<input [(ngModel)]="entry.source" maxlength="100" placeholder="Zum Beispiel Garmin oder Fitbit" [disabled]="busy"></label>
+          </div>
+          <label class="photo-button">Screenshot oder Foto einlesen
+            <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
+          </label>
+          <p class="hint">Die Texterkennung läuft auf deinem Server. Das Bild wird nicht gespeichert. Prüfe den Text und alle Vorschläge; fehlende Werte kannst du selbst übertragen.</p>
+          <label>Erkannter Text<textarea [(ngModel)]="entry.recognized_text" maxlength="30000" rows="5" [disabled]="busy" placeholder="Hier erscheint der Text aus dem Bild."></textarea></label>
+          @if (suggestions.length > 0) {
+            <div class="suggestions">
+              <p>Erkannte Vorschläge: @for (metric of suggestions; track $index) {
+                <span>{{ metric.name }}: {{ metric.value | number:'1.0-10' }} {{ metric.unit }}{{ $last ? '' : ', ' }}</span>
+              }</p>
+              <button type="button" class="secondary" (click)="addSuggestions()" [disabled]="busy || entry.metrics.length >= 50">Vorschläge übernehmen</button>
+            </div>
+          }
+          <div class="section-heading"><h3>Werte</h3><button type="button" class="secondary" (click)="addMetric()" [disabled]="busy || entry.metrics.length >= 50">Wert hinzufügen</button></div>
+          @for (metric of entry.metrics; track $index; let index = $index) {
+            <div class="metric-fields">
+              <label>Bezeichnung<input [(ngModel)]="metric.name" maxlength="100" placeholder="Zum Beispiel Schritte" [disabled]="busy"></label>
+              <label>Wert<input type="number" step="any" [(ngModel)]="metric.value" [disabled]="busy"></label>
+              <label>Einheit<input [(ngModel)]="metric.unit" maxlength="30" placeholder="Zum Beispiel km" [disabled]="busy"></label>
+              <button type="button" class="remove" (click)="removeMetric(index)" [disabled]="busy" [attr.aria-label]="'Wert ' + (index + 1) + ' entfernen'">Entfernen</button>
+            </div>
+          }
+          <div class="actions">
+            <button type="button" class="secondary" (click)="draft = null" [disabled]="busy">Abbrechen</button>
+            <button type="button" class="primary" (click)="saveEntry()" [disabled]="busy">Speichern</button>
+          </div>
+        </section>
+      } @else if (goalDraft; as goal) {
+        <section class="editor" aria-labelledby="goal-title">
+          <h2 id="goal-title">{{ goalId === null ? 'Neues Ziel' : 'Ziel bearbeiten' }}</h2>
+          <label>Ziel<input [(ngModel)]="goal.title" maxlength="100" placeholder="Zum Beispiel regelmäßig spazieren gehen" [disabled]="busy"></label>
+          <label>Beschreibung (freiwillig)<textarea [(ngModel)]="goal.description" maxlength="2000" rows="3" [disabled]="busy"></textarea></label>
+          <label class="checkbox"><input type="checkbox" [(ngModel)]="goal.achieved" [disabled]="busy"> Ziel erreicht</label>
+          <div class="actions">
+            <button type="button" class="secondary" (click)="goalDraft = null" [disabled]="busy">Abbrechen</button>
+            <button type="button" class="primary" (click)="saveGoal()" [disabled]="busy">Speichern</button>
+          </div>
+        </section>
+      } @else {
+        <section aria-labelledby="latest-title">
+          <div class="section-heading"><h2 id="latest-title">Letzte Werte</h2><button type="button" class="secondary" (click)="newEntry()" [disabled]="busy">Wert hinzufügen</button></div>
+          @if (latestMetrics.length === 0) { <p class="hint">Noch keine Werte eingetragen.</p> }
+          <div class="metrics">
+            @for (metric of latestMetrics; track $index) {
+              <div class="metric-card"><span>{{ metric.name }}</span><strong>{{ metric.value | number:'1.0-10' }} {{ metric.unit }}</strong><span>{{ metric.date | date:'dd.MM.yyyy':'UTC' }}</span></div>
+            }
+          </div>
+        </section>
+        <section aria-labelledby="goals-title">
+          <div class="section-heading"><h2 id="goals-title">Ziele</h2><button type="button" class="secondary" (click)="newGoal()" [disabled]="busy">Ziel hinzufügen</button></div>
+          @if (goals.length === 0) { <p class="hint">Noch keine Ziele eingetragen.</p> }
+          @for (goal of goals; track goal.id) {
+            <article class="card">
+              <h3>{{ goal.title }} @if (goal.achieved) { <span class="achieved">· Erreicht</span> }</h3>
+              @if (goal.description) { <p class="description">{{ goal.description }}</p> }
+              <div class="actions">
+                <button type="button" class="secondary" (click)="editGoal(goal)" [disabled]="busy">Bearbeiten</button>
+                <button type="button" class="remove" (click)="deleteGoal(goal)" [disabled]="busy">Löschen</button>
+              </div>
+            </article>
+          }
+        </section>
+        <section aria-labelledby="history-title">
+          <h2 id="history-title">Verlauf</h2>
+          @if (timeline.length === 0) { <p class="hint">Noch keine Verlaufseinträge vorhanden.</p> }
+          @for (entry of timeline; track entry.id) {
+            <article class="card">
+              <h3>{{ entry.date | date:'dd.MM.yyyy':'UTC' }} @if (entry.source) { <span>· {{ entry.source }}</span> }</h3>
+              <ul>
+                @for (metric of entry.metrics; track $index) {
+                  <li>{{ metric.name }}: <strong>{{ metric.value | number:'1.0-10' }} {{ metric.unit }}</strong></li>
+                }
+              </ul>
+              <div class="actions">
+                <button type="button" class="secondary" (click)="editEntry(entry)" [disabled]="busy">Bearbeiten</button>
+                <button type="button" class="remove" (click)="deleteEntry(entry)" [disabled]="busy">Löschen</button>
+              </div>
+            </article>
+          }
+        </section>
+      }
+    }
+  </div>
+</main>

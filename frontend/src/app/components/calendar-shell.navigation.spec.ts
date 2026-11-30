@@ -4,6 +4,8 @@ import { BehaviorSubject, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AuthAccount, AuthService, AuthState } from '../services/auth.service';
 import { CalendarService } from '../services/calendar.service';
+import { RecipesService } from '../services/recipes.service';
+import { SportService } from '../services/sport.service';
 import { ToastService } from '../services/toast.service';
 import { AuthComponent } from './body/auth/auth.component';
 import { CalendarBodyComponent } from './body/calendar-body.component';
@@ -83,10 +85,13 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
           useValue: {
             users$: of([]),
             profileWeather$: of(null),
+            refreshProfileWeather: () => of({ weather_plz: '', weather_city: '' }),
             headerPreferences$: of({ show_users: false, show_view_mode: false, show_weather: false }),
           },
         },
         { provide: ToastService, useValue: {} },
+        { provide: SportService, useValue: { people: () => of([]) } },
+        { provide: RecipesService, useValue: { list: () => of([]) } },
       ],
       deferBlockBehavior: DeferBlockBehavior.Playthrough,
     })
@@ -137,6 +142,7 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
       ['Einkaufsliste', 'app-shopping-list'],
       ['Rezepte', 'app-recipes'],
       ['Schule', 'app-school'],
+      ['Sport', 'app-sport'],
     ]) {
       click(label);
       expect(fixture.nativeElement.querySelector(selector)).not.toBeNull();
@@ -146,7 +152,7 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     }
 
     click('Zurück');
-    expect(fixture.nativeElement.querySelector('app-school')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-sport')).toBeNull();
     expect(fixture.nativeElement.querySelector('.calendar-body').classList.contains('calendar-body-hidden')).toBe(false);
   });
 

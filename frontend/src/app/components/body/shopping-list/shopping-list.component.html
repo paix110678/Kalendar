@@ -1,4 +1,123 @@
-<main>
-  <h1>Einkaufsliste</h1>
-  <p>Dieser Bereich ist noch nicht verfügbar.</p>
+<main class="shopping-list">
+  <header class="shopping-header">
+    <div>
+      <h1>Einkaufsliste</h1>
+      <p>{{ remainingItemCount }} Artikel offen</p>
+    </div>
+    <button type="button" class="btn-add-item" (click)="openAddDialog()" [disabled]="isCommitting" aria-label="Artikel hinzufügen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    </button>
+  </header>
+
+  <div class="list-controls">
+    <span>Doppelklick oder Doppeltipp streicht einen Artikel. Mit Enter geht es auch.</span>
+    <button type="button" class="btn-primary" (click)="saveList()" [disabled]="!canSaveList">
+      {{ isCommitting ? 'Wird gespeichert …' : 'Speichern' }}
+    </button>
+  </div>
+  <section class="shopping-paper" aria-label="Artikel auf der Einkaufsliste">
+    @if (isLoading) {
+      <p class="list-message" role="status">Einkaufsliste wird geladen …</p>
+    } @else if (items.length === 0) {
+      <p class="list-message">Deine Liste ist noch leer. Tippe auf <strong>+</strong>, um etwas einzutragen.</p>
+    } @else {
+      <ul class="shopping-items">
+        @for (item of items; track item.id) {
+          <li class="shopping-row" [class.checked]="item.checked">
+            <button
+              type="button"
+              class="item-toggle"
+              [disabled]="isItemBusy(item.id)"
+              [attr.aria-pressed]="item.checked"
+              [attr.aria-label]="item.name + (item.checked ? ' wieder auf die Liste setzen' : ' durchstreichen')"
+              (dblclick)="toggleChecked(item)"
+              (click)="$event.detail === 0 && toggleChecked(item)">
+              <span class="item-name">{{ item.name }}</span>
+              <span class="item-quantity">{{ formatQuantity(item.quantity) }} {{ item.unit }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <footer class="shopping-footer">
+    @if (weatherPlz) {
+      <span>Angebotsregion: {{ weatherCity ? weatherCity + ' · ' : '' }}{{ weatherPlz }}</span>
+    } @else {
+      <span>Wetter-Postleitzahl ist im Profil noch nicht hinterlegt.</span>
+    }
+    <span class="offer-note">Angebotsvorschläge folgen in einem späteren Schritt.</span>
+  </footer>
 </main>
+
+@if (showAddDialog) {
+  <div class="modal-overlay" (click)="closeAddDialog()" (keydown.escape)="closeAddDialog()">
+    <section
+      class="modal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-item-title"
+      (click)="$event.stopPropagation()">
+      <header class="modal-header">
+        <h2 id="add-item-title">Artikel hinzufügen</h2>
+        <button type="button" class="btn-close" (click)="closeAddDialog()" aria-label="Schließen">×</button>
+      </header>
+
+      <form (ngSubmit)="addItem()">
+        <label class="form-field" for="shopping-item-name">
+          <span>Lebensmittel</span>
+          <input
+            id="shopping-item-name"
+            name="itemName"
+            type="text"
+            list="shopping-suggestions"
+            autocomplete="off"
+            maxlength="100"
+            [(ngModel)]="itemName"
+            (ngModelChange)="onItemNameChange()"
+            placeholder="Zum Beispiel Milch"
+            required>
+          <datalist id="shopping-suggestions">
+            @for (suggestion of suggestions; track suggestion.name) {
+              <option [value]="suggestion.name"></option>
+            }
+          </datalist>
+        </label>
+
+        <div class="quantity-fields">
+          <label class="form-field" for="shopping-item-quantity">
+            <span>Anzahl</span>
+            <input
+              id="shopping-item-quantity"
+              name="quantity"
+              type="number"
+              min="0.01"
+              max="9999"
+              step="any"
+              [(ngModel)]="quantity"
+              required>
+          </label>
+          <label class="form-field" for="shopping-item-unit">
+            <span>Einheit</span>
+            <select id="shopping-item-unit" name="unit" [(ngModel)]="unit">
+              @for (itemUnit of units; track itemUnit) {
+                <option [value]="itemUnit">{{ itemUnit }}</option>
+              }
+            </select>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" (click)="closeAddDialog()">Abbrechen</button>
+          <button type="submit" class="btn-primary" [disabled]="isSaving || !itemName.trim() || !quantity || quantity <= 0 || quantity > 9999">
+            {{ isSaving ? 'Wird hinzugefügt …' : 'Hinzufügen' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+}

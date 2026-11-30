@@ -1,0 +1,49 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+
+export interface SchoolSubject {
+  name: string;
+  grade: string;
+  goal: string;
+}
+
+export interface SchoolReport {
+  id: number;
+  title: string;
+  recognized_text: string;
+  subjects: SchoolSubject[];
+}
+
+export type SchoolReportPayload = Omit<SchoolReport, 'id'>;
+
+@Injectable({ providedIn: 'root' })
+export class SchoolService {
+  private readonly http = inject(HttpClient);
+  private readonly apiBase = window.location.port === '4200'
+    ? `${window.location.protocol}//${window.location.hostname}:8000/api/school`
+    : '/api/school';
+
+  listReports(userId: number): Observable<SchoolReport[]> {
+    return this.http.get<SchoolReport[]>(`${this.apiBase}/profiles/${userId}/reports`);
+  }
+
+  recognize(userId: number, image: File): Observable<{ text: string }> {
+    return this.http.post<{ text: string }>(
+      `${this.apiBase}/profiles/${userId}/recognize`, image,
+      { headers: { 'Content-Type': image.type || 'application/octet-stream' } },
+    );
+  }
+
+  createReport(userId: number, report: SchoolReportPayload): Observable<SchoolReport> {
+    return this.http.post<SchoolReport>(`${this.apiBase}/profiles/${userId}/reports`, report);
+  }
+
+  updateReport(userId: number, reportId: number, report: SchoolReportPayload): Observable<SchoolReport> {
+    return this.http.put<SchoolReport>(`${this.apiBase}/profiles/${userId}/reports/${reportId}`, report);
+  }
+
+  deleteReport(userId: number, reportId: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiBase}/profiles/${userId}/reports/${reportId}`);
+  }
+}

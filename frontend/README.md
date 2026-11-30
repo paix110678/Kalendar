@@ -4,9 +4,15 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 ## Kalender-Grid und Versionsnummer
 
-Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.3` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
+Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.3.5`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Version wird nicht separat in `package.json` gepflegt.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.3.7`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Schule, Sport und Einkauf
+
+Erwachsene Familienkonten können in Schule und Sport ein Kind auswählen. Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Zeugnisse, Sportwerte und Ziele werden verschlüsselt gespeichert; Einrichtung und Sicherung des Schlüssels sind in der [Backend-Dokumentation](../backend/README.md#school-reports-and-sport-data) beschrieben.
+
+Rezepte und Einkaufsliste sind innerhalb der Familie gemeinsam. Zutaten lassen sich aus Rezepten auf die Einkaufsliste übernehmen. Ein Doppelklick oder Doppeltipp streicht einen Artikel beziehungsweise stellt ihn wieder her; erst **Speichern** entfernt gestrichene Artikel. Die Markierung wird bereits vorher gespeichert. Automatische Angebotsvorschläge sind noch nicht angebunden; die Vorprüfung steht in [ANGEBOTE.md](../ANGEBOTE.md).
 
 ## Komponenten und Einstellungen
 

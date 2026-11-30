@@ -13,6 +13,7 @@ import { NotesComponent } from './body/notes/notes.component';
 import { ShoppingListComponent } from './body/shopping-list/shopping-list.component';
 import { RecipesComponent } from './body/recipes/recipes.component';
 import { SchoolComponent } from './body/school/school.component';
+import { SportComponent } from './body/sport/sport.component';
 
 @Component({
   selector: 'app-calendar-shell',
@@ -31,6 +32,7 @@ import { SchoolComponent } from './body/school/school.component';
     ShoppingListComponent,
     RecipesComponent,
     SchoolComponent,
+    SportComponent,
   ],
   templateUrl: './calendar-shell.component.html',
   styleUrls: [

@@ -175,6 +175,7 @@ def delete_platform_account(
             "DELETE FROM invitations WHERE created_by = ? OR (family_id = ? AND email = ? COLLATE NOCASE)",
             (account_id, family_account["family_id"], family_account["email"]),
         )
+        conn.execute("DELETE FROM calendar.sport_items WHERE account_id = ?", (account_id,))
         conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
         conn.commit()
         conn.execute("DETACH DATABASE calendar")
