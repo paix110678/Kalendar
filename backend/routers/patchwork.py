@@ -249,6 +249,7 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
             (actor.family_id, actor.id),
         ).fetchall()
         result = []
+        active_profiles_by_family: dict[str, dict[int, str]] = {}
         for row in rows:
             outgoing = row["source_family_id"] == actor.family_id
             approved = bool(_approved(conn, row["id"], row["source_family_id"]))
@@ -268,25 +269,31 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
                     )
                 ]
             if not outgoing and approved:
-                family = conn.execute(
-                    "SELECT db_key FROM families WHERE id = ?", (row["source_family_id"],)
-                ).fetchone()
-                path = auth_database.get_family_db_path(family["db_key"])
-                if not path.is_file():
-                    profile_names_available = False
-                else:
-                    try:
-                        calendar = database.get_db_connection(path)
-                        try:
-                            names = {profile["id"]: profile["name"] for profile in calendar.execute(
-                                "SELECT id, name FROM users WHERE is_active = 1"
-                            )}
-                            active_profile_ids = [profile_id for profile_id in profile_ids if profile_id in names]
-                            profile_names = [names[profile_id] for profile_id in active_profile_ids]
-                        finally:
-                            calendar.close()
-                    except (OSError, sqlite3.Error):
+                family_id = row["source_family_id"]
+                names = active_profiles_by_family.get(family_id)
+                if names is None:
+                    family = conn.execute(
+                        "SELECT db_key FROM families WHERE id = ?", (family_id,)
+                    ).fetchone()
+                    path = auth_database.get_family_db_path(family["db_key"])
+                    if not path.is_file():
                         profile_names_available = False
+                    else:
+                        try:
+                            calendar = database.get_db_connection(path)
+                            try:
+                                names = {profile["id"]: profile["name"] for profile in calendar.execute(
+                                    "SELECT id, name FROM users WHERE is_active = 1"
+                                )}
+                            finally:
+                                calendar.close()
+                            active_profiles_by_family[family_id] = names
+                        except (OSError, sqlite3.Error):
+                            names = None
+                            profile_names_available = False
+                if names is not None:
+                    active_profile_ids = [profile_id for profile_id in profile_ids if profile_id in names]
+                    profile_names = [names[profile_id] for profile_id in active_profile_ids]
                 if not profile_names_available:
                     logger.warning("Familienmitglieder für Freigabe %s konnten nicht geladen werden.", row["id"])
             result.append({

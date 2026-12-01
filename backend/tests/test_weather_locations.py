@@ -95,6 +95,131 @@ def test_weather_location_migration_removes_legacy_provider_columns_without_name
     assert "api_key" not in columns
 
 
+def test_weather_location_migration_preserves_existing_intermediate_table():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE weather_locations (
+                id INTEGER PRIMARY KEY, name TEXT, weather_city TEXT, weather_plz TEXT,
+                weather_latitude REAL, weather_longitude REAL, is_active INTEGER
+            );
+            INSERT INTO weather_locations VALUES (7, 'Alt', 'Berlin', '10115', 52.5, 13.4, 1);
+            CREATE TABLE weather_locations_new (value TEXT);
+            INSERT INTO weather_locations_new VALUES ('vorhanden');
+            """
+        )
+
+        database._migrate_weather_locations(conn.cursor())
+        database._migrate_weather_locations(conn.cursor())
+
+        assert conn.execute("SELECT value FROM weather_locations_new").fetchone()[0] == "vorhanden"
+        assert tuple(conn.execute("SELECT id, weather_city FROM weather_locations").fetchone()) == (7, "Berlin")
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("keep_first", [True, False])
+def test_weather_location_migration_preserves_autoincrement_sequence(keep_first):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE weather_locations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, weather_city TEXT, weather_plz TEXT,
+                weather_latitude REAL, weather_longitude REAL, is_active INTEGER
+            );
+            INSERT INTO weather_locations VALUES (7, 'Alt', 'Berlin', '10115', 52.5, 13.4, 1);
+            INSERT INTO weather_locations VALUES (100, 'Gelöscht', 'Bremen', '28195', 53.1, 8.8, 0);
+            DELETE FROM weather_locations WHERE id = 100;
+            """
+        )
+        if not keep_first:
+            conn.execute("DELETE FROM weather_locations WHERE id = 7")
+            conn.commit()
+
+        database._migrate_weather_locations(conn.cursor())
+        conn.execute(
+            "INSERT INTO weather_locations (weather_city, weather_plz) VALUES ('Bonn', '53111')"
+        )
+        assert conn.execute("SELECT id FROM weather_locations WHERE weather_city = 'Bonn'").fetchone()[0] == 101
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("outer_transaction", [True, False])
+@pytest.mark.parametrize("failure_stage", ["copy", "rename", "sequence"])
+def test_weather_location_migration_rolls_back_without_aborting_outer_transaction(
+    outer_transaction, failure_stage
+):
+    class FailingCursor(sqlite3.Cursor):
+        def execute(self, sql, parameters=()):
+            sql = sql.lstrip()
+            if (
+                (failure_stage == "copy" and sql.startswith('INSERT INTO "weather_locations_migration_'))
+                or (failure_stage == "rename" and sql.startswith("ALTER TABLE"))
+                or (failure_stage == "sequence" and sql.startswith("UPDATE sqlite_sequence"))
+            ):
+                raise sqlite3.OperationalError("simulated migration failure")
+            return super().execute(sql, parameters)
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE weather_locations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, weather_city TEXT, weather_plz TEXT,
+                weather_latitude REAL, weather_longitude REAL, is_active INTEGER
+            );
+            INSERT INTO weather_locations VALUES (7, 'Alt', 'Berlin', '10115', 52.5, 13.4, 1);
+            CREATE TABLE unrelated (value INTEGER);
+            """
+        )
+        if outer_transaction:
+            conn.execute("BEGIN")
+            conn.execute("INSERT INTO unrelated VALUES (42)")
+
+        with pytest.raises(sqlite3.OperationalError, match="simulated migration failure"):
+            database._migrate_weather_locations(conn.cursor(factory=FailingCursor))
+
+        assert conn.in_transaction == outer_transaction
+        if outer_transaction:
+            assert conn.execute("SELECT value FROM unrelated").fetchone()[0] == 42
+        assert tuple(conn.execute("SELECT id, name FROM weather_locations").fetchone()) == (7, "Alt")
+        assert not conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'weather_locations_%'"
+        ).fetchall()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("outer_transaction", [True, False])
+def test_weather_location_migration_remains_uncommitted(outer_transaction):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE weather_locations (
+                id INTEGER PRIMARY KEY, name TEXT, weather_city TEXT, weather_plz TEXT,
+                weather_latitude REAL, weather_longitude REAL, is_active INTEGER
+            );
+            INSERT INTO weather_locations VALUES (7, 'Alt', 'Berlin', '10115', 52.5, 13.4, 1);
+            """
+        )
+        if outer_transaction:
+            conn.execute("BEGIN")
+        database._migrate_weather_locations(conn.cursor())
+        assert conn.in_transaction
+        conn.rollback()
+        assert tuple(conn.execute("SELECT id, name FROM weather_locations").fetchone()) == (7, "Alt")
+    finally:
+        conn.close()
+
+
 def test_account_weather_location_column_is_migrated(tmp_path, monkeypatch):
     calendar_path = tmp_path / "calendar.sqlite3"
     auth_path = tmp_path / "auth.sqlite3"

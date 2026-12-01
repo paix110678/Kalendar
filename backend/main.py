@@ -91,11 +91,11 @@ async def lifespan(_: FastAPI):
     for family_db_path in auth_database.list_family_db_paths():
         if family_db_path.is_file():
             database.init_db(family_db_path)
-    backup_migration_failures = backup_service.migrate_backup_files()
-    if backup_migration_failures:
+    backup_validation_failures = backup_service.validate_backup_files()
+    if backup_validation_failures:
         logger.error(
-            "%s Datenbankbackup(s) konnten nicht auf das aktuelle Schema migriert werden.",
-            len(backup_migration_failures),
+            "%s Datenbankbackup(s) konnten nicht für die Wiederherstellung geprüft werden.",
+            len(backup_validation_failures),
         )
     weather_task = asyncio.create_task(hourly_weather_cron_task())
     reset_log_cleanup_task = asyncio.create_task(weekly_password_reset_log_cleanup_task())

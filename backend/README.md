@@ -106,38 +106,75 @@ removed from the display and reported without hiding other calendars. If the
 share list itself cannot be verified, all shared calendars are cleared.
 Changes and revocations become visible after the next successful refresh;
 network delays or errors can extend this interval. The backend checks
-authorization on every shared-calendar request.
+authorization on every shared-calendar request. Within a single share-list
+request, active profiles for the same source family are read once and reused
+for its other shares; failures are not cached, and the next request reads
+the family again. Authorization and database locks remain unchanged.
 
 ## Database initialization and migration
 
 At startup the backend initializes the default calendar database, the auth
 database, and existing family databases. Creating a family initializes its
-own calendar database. Calendar initialization includes idempotent schema
-checks and data migrations, but currently has multiple commits and is not one
-atomic migration. Auth initialization has its own schema checks and migrations.
+own calendar database. Each calendar initialization runs its legacy checks,
+data migrations and versioned migrations in one SQLite transaction. It uses
+`BEGIN IMMEDIATE`, serializing concurrent initializations and potentially
+delaying other writers. Auth initialization has its own schema checks and
+migrations; there is no transaction spanning auth and calendar databases.
+
+New calendar schema changes use an ordered migration registry and the
+`kalendar_schema_migrations` table, rather than interpreting SQLite
+`user_version` as a schema version. The first migration adds an index for
+notes by family member. Each pending migration and its recorded version run
+in a single transaction; unknown versions, incompatible metadata or an
+unexpected index definition stop initialization before the legacy initializer
+changes the database. Existing calendars and old backups without the table
+are initialized through the existing legacy checks before the new migration.
+New backups include the migration table; startup validation does not rewrite
+old backups. The legacy checks and conversions are not individually
+versioned, but run in the same transaction as the versioned migrations.
 
 Calendar backups contain their schema and SQLite `user_version`. Restoration
 reconstructs a temporary database, initializes and checks it, creates a
 recovery backup, then replaces the live calendar database. Startup also
-migrates existing backup files through temporary databases and may replace
-those files. Initialization only updates task-linked event types and calendar
-entries when their values differ, avoiding spurious revision changes and
-rewrites of otherwise unchanged backups. Tests cover a legacy backup without
-the current profile columns, encrypted notes, recovery backups, repeated
-migration and unreadable backup files. Introducing versioned migrations
-requires preserving these paths and testing additional older databases and
-backup restoration first.
+checks existing backup files by reconstructing them in temporary databases;
+it no longer rewrites the original backups. Restoration applies initialization
+to the temporary database instead, so downloading a backup retains its
+original contents and schema. Initialization only updates task-linked event
+types and calendar entries when their values differ, avoiding spurious
+revision changes. The legacy weather-location table
+rebuild runs within a savepoint, preserves its AUTOINCREMENT sequence and
+does not reuse or delete an existing intermediate table. If it fails, that
+step rolls back without committing or rolling back an enclosing transaction;
+calendar initialization rolls back the enclosing transaction if it fails.
+The existing migration still
+removes the legacy `name`, `weather_service` and `api_key` columns.
+Tests cover a legacy backup without the current profile columns, encrypted
+notes, recovery backups, repeated
+migration and unreadable backup files. Future versioned migrations must
+continue to preserve these paths and be tested against older databases and
+backup restoration.
 
-Backup migration writes an updated backup through an exclusively created
-temporary file before replacing the original. It does not reuse or delete
-pre-existing `.json.migrating` files. If replacement fails, the original
-backup remains available and the failure is reported. Tests also cover
-preserving nonzero `user_version` and `application_id` values in constructed
-legacy backups; this does not establish compatibility with every historical
+Backup creation and uploads write through an exclusively created temporary
+file. If replacement fails, an existing target remains available and the
+failure is reported. Startup validation does not reuse or delete pre-existing
+`.json.migrating` files; failures are reported without changing the original
+backups. Tests also cover preserving nonzero `user_version` and
+`application_id` values in constructed
+legacy backups. The backup code copies these values from the source database
+and reapplies them on restore; they are not a reliable schema-version map by
+themselves. This does not establish compatibility with every historical
 schema. Additional tests use selected plan, profile, assignment and calendar
 table definitions from commits `e0119c2` and `e590b93` with synthetic data,
 including repeat initialization and backup restoration. They are partial
 historical schemas, not copies of actual deployments.
+
+An additional isolated audit ran the complete historical `database.py`
+initializers from `e0119c2`, `e590b93`, `332d12d` and `a913fb7`, then the
+current initializer twice. Each resulting database passed integrity and
+foreign-key checks; JSON backups made from those historical schemas restored
+successfully into separate temporary databases. These are code-generated
+historical schemas with synthetic profiles, not actual archived databases or
+production backups.
 
 If restoring the previous calendar database fails after a replacement error,
 the backend retains its temporary `.database-*.sqlite3` recovery snapshot
@@ -218,9 +255,24 @@ Back up this key securely outside the calendar database: a calendar backup
 does not include it. Do not remove, replace or regenerate an existing key
 without first decrypting and re-encrypting the notes and verifying a restore.
 An invalid or unreadable key now stops initialization instead of silently
-generating a replacement. A key file is currently tracked in the repository;
-ignoring the filename does not untrack it or remove it from Git history.
-Its safe rotation and removal are tracked in [VERBESSERUNGEN.md](../VERBESSERUNGEN.md).
+generating a replacement. Version 1.4.2 removes the repository's previously
+tracked `.notes_key` from the Git index; the key remains in Git history. Before
+updating an existing checkout to a commit that removes it, securely back up
+its key: Git may delete the previously tracked file during the update even
+though the filename is now ignored. Keep it for any databases or backups that
+still need it. A new checkout without a key will generate a new one and cannot
+read existing notes encrypted with the old key.
+
+The Dockerfile copies an explicit list of backend files and does not copy
+this key file. The backend `.dockerignore` also excludes `.notes_key` from
+the Docker build context, along with `.db` and `.sqlite3` database files and
+their SQLite sidecars, including in subdirectories. Docker Compose stores the
+default database at `/data/kalender.db` in the persistent `backend-data` volume, so without
+`NOTES_ENCRYPTION_KEY` the running container reads or creates
+`/data/.notes_key`. Do not assume the tracked repository file is the key used
+by a deployed container; verify the active configuration and volume on the
+deployment host before rotating it. Track safe removal of the repository key
+in [VERBESSERUNGEN.md](../VERBESSERUNGEN.md).
 
 For a staged key transition, this version can read one previous key via
 `NOTES_PREVIOUS_ENCRYPTION_KEY` while writing new and edited notes with
@@ -234,9 +286,14 @@ old key against those copies and retain it securely; database backups do not
 contain keys. Then configure both environment variables together and restart
 all backend instances in a controlled maintenance window. Never place keys in
 the repository, command-line arguments, logs, or issue reports. This Compose
-configuration and its deployment workflow do not pass these variables: an
-operator must explicitly provide them to the backend container through a
-secure deployment configuration. Setting host variables alone has no effect.
+configuration passes these variables to the backend container. The deployment
+workflow reads them from GitHub Actions secrets; configure them as repository
+or organization secrets before a key transition. Unset secrets are passed as
+empty values, so the backend continues to use `.notes_key`. Setting host
+variables alone has no effect. Before deployment, verify that any existing
+`NOTES_ENCRYPTION_KEY` secret matches the key currently in use: a set secret
+takes precedence over the key file in the volume. Do not disclose the key
+while checking.
 
 Existing data and old backups remain encrypted with the previous key until
 explicitly migrated; removing it prematurely makes them unreadable. A backup
@@ -246,7 +303,7 @@ configuration supports only one previous key. Rolling back to an older
 application image that lacks this support can also make new or old notes
 unreadable; plan and test coordinated key, database, and application recovery.
 This compatibility mechanism does not itself rotate stored data or authorize
-removing the tracked key.
+deleting keys still needed by existing databases or backups.
 
 `rotate_notes_copy.py` prepares a separate SQLite or JSON backup copy whose notes
 use the new key. Run it from the backend source directory in an isolated environment with

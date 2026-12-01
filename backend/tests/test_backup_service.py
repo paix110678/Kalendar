@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sqlite3
 from datetime import datetime, timezone
@@ -8,6 +9,7 @@ import backup_service
 import database
 import pytest
 from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
 
 
 def _insert_profile(conn, profile_id, name, role):
@@ -215,20 +217,20 @@ def test_restore_legacy_backup_preserves_notes_and_recovery_backup(tmp_path, mon
     recovered_users = next(table for table in recovery["tables"] if table["name"] == "users")
     assert any("Vorher" in row for row in recovered_users["rows"])
 
-    assert backup_service.migrate_backup_files() == []
+    assert backup_service.validate_backup_files() == []
     uploaded_path = backup_service.download_backup(result["restored_backup_id"])
-    migrated_bytes = uploaded_path.read_bytes()
-    migrated = backup_service._load_backup(uploaded_path)
-    migrated_notes = next(table for table in migrated["tables"] if table["name"] == "notes")
-    assert cipher.decrypt(migrated_notes["rows"][0][migrated_notes["columns"].index("content")].encode()) == b"Inhalt"
-    assert migrated["database"]["user_version"] == user_version
-    assert migrated["database"]["application_id"] == 1262570545
-    assert backup_service.migrate_backup_files() == []
-    assert uploaded_path.read_bytes() == migrated_bytes
+    uploaded_bytes = uploaded_path.read_bytes()
+    uploaded = backup_service._load_backup(uploaded_path)
+    uploaded_notes = next(table for table in uploaded["tables"] if table["name"] == "notes")
+    assert cipher.decrypt(uploaded_notes["rows"][0][uploaded_notes["columns"].index("content")].encode()) == b"Inhalt"
+    assert uploaded["database"]["user_version"] == user_version
+    assert uploaded["database"]["application_id"] == 1262570545
+    assert backup_service.validate_backup_files() == []
+    assert uploaded_path.read_bytes() == uploaded_bytes
 
 
 @pytest.mark.parametrize("user_version", [0, 23, 2147483647])
-def test_migrating_unchanged_backup_does_not_rewrite_it(tmp_path, monkeypatch, user_version):
+def test_validating_unchanged_backup_does_not_rewrite_it(tmp_path, monkeypatch, user_version):
     monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
     monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
     database.init_db()
@@ -279,18 +281,18 @@ def test_migrating_unchanged_backup_does_not_rewrite_it(tmp_path, monkeypatch, u
     backup_id = backup_service.create_backup()["id"]
     path = backup_service.download_backup(backup_id)
     original = path.read_bytes()
-    assert backup_service.migrate_backup_files() == []
+    assert backup_service.validate_backup_files() == []
     assert path.read_bytes() == original
-    assert backup_service.migrate_backup_files() == []
+    assert backup_service.validate_backup_files() == []
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize("replace_fails", [False, True])
-def test_backup_migration_preserves_existing_migrating_file_and_failed_original(tmp_path, monkeypatch, replace_fails):
+@pytest.mark.parametrize("validation_fails", [False, True])
+def test_backup_validation_preserves_existing_files_on_failure(tmp_path, monkeypatch, validation_fails):
     live = tmp_path / "calendar.sqlite3"
     monkeypatch.setattr(database, "DB_FILE", str(live))
     monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
-    monkeypatch.setattr(backup_service, "_migration_errors", {})
+    monkeypatch.setattr(backup_service, "_backup_validation_errors", {})
     database.init_db()
     legacy = sqlite3.connect(tmp_path / "legacy.sqlite3")
     legacy.row_factory = sqlite3.Row
@@ -313,35 +315,108 @@ def test_backup_migration_preserves_existing_migrating_file_and_failed_original(
     existing = path.with_suffix(".json.migrating")
     existing.write_bytes(b"existing intermediate data")
 
-    if replace_fails:
-        original_replace = backup_service.os.replace
+    if validation_fails:
+        original_sync = backup_service._sync_schema_from_database
 
-        def fail_final_replace(source, destination):
-            if Path(destination) == path:
-                raise PermissionError("simulated replacement failure")
-            return original_replace(source, destination)
+        def fail_schema_sync(source, destination):
+            raise sqlite3.OperationalError("simulated validation failure")
 
-        monkeypatch.setattr(backup_service.os, "replace", fail_final_replace)
-    failures = backup_service.migrate_backup_files()
+        monkeypatch.setattr(backup_service, "_sync_schema_from_database", fail_schema_sync)
+    failures = backup_service.validate_backup_files()
     assert existing.read_bytes() == b"existing intermediate data"
-    if replace_fails:
+    assert path.read_bytes() == original
+    if validation_fails:
         assert [failure["file"] for failure in failures] == ["legacy.json"]
-        assert path.read_bytes() == original
-        monkeypatch.setattr(backup_service.os, "replace", original_replace)
-        assert backup_service.migrate_backup_files() == []
+        assert [error["file"] for error in backup_service.list_backups()[1]] == ["legacy.json"]
+        monkeypatch.setattr(backup_service, "_sync_schema_from_database", original_sync)
+        assert backup_service.validate_backup_files() == []
+        assert backup_service.list_backups()[1] == []
     else:
         assert failures == []
-    migrated = backup_service._load_backup(path)
-    users = next(table for table in migrated["tables"] if table["name"] == "users")
-    assert "is_active" in users["columns"]
+    assert path.read_bytes() == original
     assert existing.read_bytes() == b"existing intermediate data"
     assert not list(backup_dir.glob(".backup-*.json.tmp"))
 
 
-def test_backup_migration_keeps_unreadable_file_and_continues(tmp_path, monkeypatch):
+def test_backup_write_preserves_existing_file_if_replace_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
+    database.init_db()
+    backup_id = backup_service.create_backup()["id"]
+    path = backup_service.download_backup(backup_id)
+    original = path.read_bytes()
+    payload = backup_service._load_backup(path)
+
+    def fail_replace(source, destination):
+        raise PermissionError("simulated replacement failure")
+
+    monkeypatch.setattr(backup_service.os, "replace", fail_replace)
+    with pytest.raises(PermissionError, match="simulated replacement failure"):
+        backup_service._write_backup(payload, path)
+
+    assert path.read_bytes() == original
+    assert not list(path.parent.glob(".backup-*.json.tmp"))
+
+
+def test_checking_legacy_backup_does_not_rewrite_it_and_it_can_be_restored(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
     monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
-    monkeypatch.setattr(backup_service, "_migration_errors", {})
+    monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    monkeypatch.setattr(backup_service, "_backup_validation_errors", {})
+    database.init_db()
+    legacy = sqlite3.connect(tmp_path / "legacy.sqlite3")
+    legacy.row_factory = sqlite3.Row
+    try:
+        legacy.executescript(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
+                current_points INTEGER DEFAULT 0, status_school TEXT DEFAULT 'GREEN',
+                status_sport TEXT DEFAULT 'BASE', color_code TEXT DEFAULT '#228be6'
+            );
+            INSERT INTO users (id, name, role) VALUES (7, 'Alt', 'adult');
+            CREATE TABLE weather_locations (
+                id INTEGER PRIMARY KEY, name TEXT, weather_city TEXT, weather_plz TEXT,
+                weather_service TEXT, api_key TEXT, weather_latitude REAL,
+                weather_longitude REAL, is_active INTEGER
+            );
+            INSERT INTO weather_locations VALUES
+                (3, 'Alt', 'Berlin', '10115', 'weather_api', 'test-key', 52.5, 13.4, 1);
+            """
+        )
+        payload = backup_service._serialize_connection(legacy, datetime.now(timezone.utc).isoformat())
+    finally:
+        legacy.close()
+    backup_dir = backup_service.get_backup_directory()
+    backup_dir.mkdir(parents=True)
+    path = backup_service.get_backup_path("legacy")
+    backup_service._write_backup(payload, path)
+    original = path.read_bytes()
+
+    monkeypatch.setenv("NOTES_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("NOTES_PREVIOUS_ENCRYPTION_KEY", raising=False)
+    import main
+
+    async def idle_weather():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main, "hourly_weather_cron_task", idle_weather)
+    with TestClient(main.app):
+        assert path.read_bytes() == original
+    assert backup_service.validate_backup_files() == []
+    assert path.read_bytes() == original
+    assert backup_service.validate_backup_files() == []
+    assert path.read_bytes() == original
+
+    backup_service.restore_backup("legacy")
+    with sqlite3.connect(database.DB_FILE) as restored:
+        assert restored.execute("SELECT id, weather_city FROM weather_locations").fetchone() == (3, "Berlin")
+    assert path.read_bytes() == original
+
+
+def test_backup_validation_keeps_unreadable_file_and_continues(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(backup_service, "_backup_validation_errors", {})
     database.init_db()
     valid_id = backup_service.create_backup()["id"]
     valid_path = backup_service.download_backup(valid_id)
@@ -350,7 +425,7 @@ def test_backup_migration_keeps_unreadable_file_and_continues(tmp_path, monkeypa
     broken_bytes = b"{invalid json"
     broken_path.write_bytes(broken_bytes)
 
-    failures = backup_service.migrate_backup_files()
+    failures = backup_service.validate_backup_files()
 
     assert [failure["file"] for failure in failures] == ["broken.json"]
     assert broken_path.read_bytes() == broken_bytes

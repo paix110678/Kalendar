@@ -324,6 +324,72 @@ def test_unavailable_family_does_not_hide_other_shares(patchwork_families):
     assert error.value.status_code == 503
 
 
+def test_share_list_reads_each_source_family_once_per_request(patchwork_families, monkeypatch):
+    family_a, owner, other_parent, recipient = patchwork_families
+    with database.use_database_file(family_a):
+        first = patchwork.create_share(
+            patchwork.ShareCreate(email="three@example.invalid", profile_ids=[101], permission="read"), owner
+        )["id"]
+        second = patchwork.create_share(
+            patchwork.ShareCreate(email="three@example.invalid", profile_ids=[102], permission="read"), owner
+        )["id"]
+    for share_id in (first, second):
+        patchwork.approve_share(share_id, other_parent)
+        patchwork.accept_share(share_id, recipient)
+
+    original = database.get_db_connection
+    calls = []
+
+    def counted(path=None):
+        calls.append(path)
+        return original(path)
+
+    monkeypatch.setattr(database, "get_db_connection", counted)
+    shares = {share["id"]: share for share in patchwork.list_shares(recipient)}
+    assert len(calls) == 1
+    assert shares[first]["profile_names"] == ["Kind A"]
+    assert shares[second]["profile_names"] == ["Privat"]
+
+    conn = original(family_a)
+    conn.execute("UPDATE users SET is_active = 0 WHERE id = 102")
+    conn.commit()
+    conn.close()
+    shares = {share["id"]: share for share in patchwork.list_shares(recipient)}
+    assert len(calls) == 2
+    assert shares[first]["active_profile_ids"] == [101]
+    assert shares[second]["active_profile_ids"] == []
+
+
+def test_share_list_retries_after_a_transient_family_read_failure(patchwork_families, monkeypatch):
+    family_a, owner, other_parent, recipient = patchwork_families
+    with database.use_database_file(family_a):
+        share_ids = [
+            patchwork.create_share(
+                patchwork.ShareCreate(email="three@example.invalid", profile_ids=[profile_id], permission="read"),
+                owner,
+            )["id"]
+            for profile_id in (101, 102)
+        ]
+    for share_id in share_ids:
+        patchwork.approve_share(share_id, other_parent)
+        patchwork.accept_share(share_id, recipient)
+
+    original = database.get_db_connection
+    calls = 0
+
+    def fail_once(path=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("simulated temporary failure")
+        return original(path)
+
+    monkeypatch.setattr(database, "get_db_connection", fail_once)
+    shares = patchwork.list_shares(recipient)
+    assert calls == 2
+    assert sorted(share["profile_names_available"] for share in shares) == [False, True]
+
+
 def test_unshared_categories_and_blocks_are_not_disclosed_or_writable(patchwork_families):
     family_a, owner, other_parent, recipient = patchwork_families
     conn = database.get_db_connection(family_a)

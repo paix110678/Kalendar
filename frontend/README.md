@@ -6,7 +6,14 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.1`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.2`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.2
+
+- Datenbankinitialisierung und versionierte Migrationen laufen je Kalenderdatenbank in einer gemeinsamen Transaktion. Bestehende Backups werden beim Start geprüft, aber nicht mehr umgeschrieben.
+- Die Patchwork-Freigabeliste vermeidet wiederholte Zugriffe auf dieselbe Quellfamilie; die Berechtigungsprüfungen bleiben erhalten.
+- Notizschlüssel und lokale Datenbanken werden aus Docker-Buildkontexten ausgeschlossen. Der bisher versionierte Schlüssel bleibt in der Git-Vergangenheit und muss für alte Daten sicher aufbewahrt werden.
+- Fehler bei der Hintergrundsuche nach Updates werden protokolliert. Eine kritische Meldung für eine Entwicklungsabhängigkeit wurde behoben.
 
 ## Schule, Sport und Einkauf
 

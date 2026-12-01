@@ -26,7 +26,7 @@ AUTH_TABLES = {
     "auth_rate_limits",
 }
 SQLITE_OBJECT_ORDER = {"table": 0, "view": 1, "index": 2, "trigger": 3}
-_migration_errors: dict[str, str] = {}
+_backup_validation_errors: dict[str, str] = {}
 
 
 class InvalidBackupError(ValueError):
@@ -655,8 +655,8 @@ def list_backups() -> tuple[list[dict], list[dict]]:
         if not BACKUP_ID_PATTERN.fullmatch(path.stem):
             errors.append({"file": path.name, "error": "Ungültiger Dateiname."})
             continue
-        if path.stem in _migration_errors:
-            errors.append({"file": path.name, "error": _migration_errors[path.stem]})
+        if path.stem in _backup_validation_errors:
+            errors.append({"file": path.name, "error": _backup_validation_errors[path.stem]})
             continue
         try:
             payload = _load_backup(path)
@@ -722,7 +722,10 @@ def _restore_validated_payload(payload: dict, backup_id: str) -> dict:
     staged_db_path = _new_temporary_database(live_db_path.parent)
     try:
         _restore_payload(payload, staged_db_path)
-        database.init_db(str(staged_db_path))
+        try:
+            database.init_db(str(staged_db_path))
+        except database.SchemaMigrationError as error:
+            raise InvalidBackupError(str(error)) from error
         _sync_schema_from_database(live_db_path, staged_db_path)
         conn = sqlite3.connect(staged_db_path)
         conn.row_factory = sqlite3.Row
@@ -749,13 +752,13 @@ def _restore_validated_payload(payload: dict, backup_id: str) -> dict:
         staged_db_path.unlink(missing_ok=True)
 
 
-def migrate_backup_files() -> list[dict]:
+def validate_backup_files() -> list[dict]:
     backup_directory = get_backup_directory()
     if not backup_directory.exists():
         return []
 
     failures = []
-    _migration_errors.clear()
+    _backup_validation_errors.clear()
     for path in sorted(backup_directory.glob("*.json")):
         if not BACKUP_ID_PATTERN.fullmatch(path.stem):
             continue
@@ -769,21 +772,18 @@ def migrate_backup_files() -> list[dict]:
             conn = sqlite3.connect(staged_db_path)
             conn.row_factory = sqlite3.Row
             try:
-                migrated_payload = _serialize_connection(
+                _serialize_connection(
                     conn,
                     payload.get("created_at") or datetime.now(timezone.utc).isoformat(),
                 )
             finally:
                 conn.close()
 
-            if migrated_payload != payload:
-                _write_backup(migrated_payload, path)
-                logger.info("Migrated database backup %s to the current schema", path.name)
-            _migration_errors.pop(path.stem, None)
+            _backup_validation_errors.pop(path.stem, None)
         except (InvalidBackupError, OSError, sqlite3.Error, ValueError, TypeError) as error:
-            logger.exception("Could not migrate database backup %s", path.name)
+            logger.exception("Could not validate database backup %s", path.name)
             failures.append({"file": path.name, "error": str(error)})
-            _migration_errors[path.stem] = str(error)
+            _backup_validation_errors[path.stem] = str(error)
         finally:
             staged_db_path.unlink(missing_ok=True)
     return failures

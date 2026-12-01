@@ -106,7 +106,9 @@ export class UpdatePromptComponent implements OnInit, OnDestroy {
   }
 
   private checkForUpdate(): void {
-    this.swUpdate.checkForUpdate().catch(() => undefined);
+    this.swUpdate.checkForUpdate().catch((error: unknown) => {
+      console.warn('Prüfung auf App-Updates fehlgeschlagen:', error);
+    });
   }
 
   private readonly onVisibilityChange = (): void => {

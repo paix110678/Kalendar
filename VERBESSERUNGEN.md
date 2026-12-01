@@ -11,7 +11,11 @@ Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 - [x] Einen optionalen Übergang mit neuem und bisherigem Schlüssel implementieren; neue Notizen verwenden den neuen Schlüssel. Alte sowie gemischte Testbackups wurden wiederhergestellt.
 - [x] Umverschlüsselung einer separaten SQLite-Kopie mit alten und neuen Testschlüsseln, Fehlerfällen und anschließender Wiederherstellung prüfen; das Original bleibt unverändert.
 - [x] Ebenso eine separate JSON-Backupkopie umverschlüsseln und mit isolierten Daten wiederherstellen; alte Backups ohne Notizen und Fehlerfälle berücksichtigen.
-- [ ] Den bestehenden Notizschlüssel und seine Sicherung prüfen. Anschließend einen sicheren Schlüsselwechsel mit Umverschlüsselung aller betroffenen Notizen und Wiederherstellungstest durchführen; den bisherigen Schlüssel erst danach aus der Versionsverwaltung entfernen. Die Git-Vergangenheit enthält ihn weiterhin; `.gitignore` schützt bereits verfolgte Dateien nicht.
+- [x] Die Notizschlüssel über GitHub-Actions-Secrets und Docker Compose an den Backend-Container weiterreichen; ohne konfigurierte Secrets bleibt der bisherige Schlüsselpfad aktiv.
+- [x] Die lokale `.notes_key`-Datei aus dem Docker-Buildkontext ausschließen.
+- [x] Lokale `.db`- und `.sqlite3`-Datenbanken einschließlich SQLite-Sidecars auch in Unterordnern aus dem Backend-Buildkontext ausschließen; dies mit synthetischen Dateien und Docker prüfen.
+- [x] Die offengelegte Schlüsseldatei mit Version 1.4.2 aus dem Git-Index entfernen; die lokale Datei bleibt erhalten. Vor dem Aktualisieren anderer Klone deren Schlüssel sichern, da Git dort die bisher verfolgte Datei löschen kann.
+- [x] Die bekannte aktive Installation und ihre verfügbaren Sicherungen prüfen: Laut Betreiber ist dies der einzige aktive Kalender; seine zwei Datenbanken und sieben geprüften Backups enthalten keine Notizen. Der aktive Schlüssel unterscheidet sich vom offengelegten Repository-Schlüssel; allein wegen dieses Vorfalls ist daher kein Wechsel des aktiven Schlüssels erforderlich. Sicherungsschlüssel aufbewahren; die Git-Vergangenheit enthält den offengelegten Schlüssel weiterhin.
 - [x] Zugriffsgrenzen, Verschlüsselung, Initialisierung und Fehlerfälle testen.
 
 ## 2. Fehlerantworten vereinheitlichen
@@ -26,7 +30,7 @@ Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 - [x] Kontogebundene API-Anfragen beim erkannten Sitzungswechsel abbrechen; offene Seiten und Screenshots zurücksetzen. Sitzungsprüfungen dürfen eine spätere Anmeldung nicht überschreiben.
 - [x] An- und Abmeldung zwischen Tabs derselben Anwendung signalisieren; bei einer anderen Sitzung Anfragen abbrechen und die Anmeldung erneut prüfen. Eine serverseitige Kontoprüfung verhindert, dass die aktuelle Oberfläche Anfragen versehentlich für ein anderes Konto ausführt.
 - [x] Einlesen von Backupdateien und mehrstufiges Speichern von Familienmitgliedern gegen verspätete Fortsetzungen nach Kontowechsel oder Verlassen der Seite absichern. Ein nach Wiederherstellung geplanter Neustart wird beim Kontowechsel abgebrochen.
-- [ ] Weitere nicht über die API laufende asynchrone Vorgänge prüfen. Ein Abbruch nach Versand kann eine bereits serverseitig ausgeführte Änderung nicht rückgängig machen.
+- [x] Weitere nicht über die API laufende asynchrone Vorgänge prüfen; aktive Timer, Animationen, Dateioperationen und Screenshot-Aufnahmen auf Bereinigung und Sitzungsgrenzen prüfen. Fehler der Hintergrund-Updateprüfung werden protokolliert. Die derzeit nicht eingebundene ältere Sidebar-Komponente bleibt außerhalb des aktiven Ablaufs. Ein Abbruch nach Versand kann eine bereits serverseitig ausgeführte Änderung nicht rückgängig machen.
 
 Zusätzlich wurden verspätete Aktionen nach Verlassen der Einstellungen,
 lange Berührungen, das Punkte-Dashboard, asynchron zugestellte Planantworten
@@ -45,7 +49,7 @@ bisherige API und profitieren nicht von dieser zusätzlichen Prüfung.
 ## 4. Patchwork-Abruf verbessern
 
 - [x] Freigaben unabhängig voneinander laden und Fehler verständlich anzeigen, statt bei einem Fehler alle Kalender auszublenden. Eine nicht erreichbare Familiendatenbank verhindert nicht mehr die gesamte Freigabeliste.
-- [ ] Anzahl und Häufigkeit der Anfragen sowie Datenbanksperren messen und bei Bedarf reduzieren.
+- [x] Anzahl und Häufigkeit der Anfragen sowie Datenbanksperren lokal messen und unnötige Zugriffe reduzieren: Eine Freigabeliste liest aktive Mitglieder derselben Quellfamilie nur einmal je Anfrage. Fehler werden nicht zwischengespeichert; Berechtigungsprüfungen und Sperren bleiben bestehen.
 - [x] Bei einem aktualisierten Freigabestand widerrufene Kalender und geänderte Mitglieder oder Berechtigungen aus der Anzeige entfernen; fehlgeschlagene Abrufe nicht aus dem Cache anzeigen.
 - [x] Abrufe in ausgeblendeten Tabs pausieren, laufende Abrufe abbrechen und angezeigte Freigaben leeren; beim Zurückkehren sofort erneut prüfen.
 - [ ] Verzögerung bis zur nächsten Aktualisierung und Datenbanksperren unter Last messen; weiterhin jede serverseitige Anfrage auf aktuelle Berechtigungen prüfen.
@@ -80,6 +84,38 @@ Das sind Einzelmessungen auf diesem Rechner, keine Produktionslasttests.
 Die Sperren bleiben vorerst erhalten: Eine Änderung muss die
 Berechtigungsprüfung während gleichzeitiger Widerrufe weiterhin absichern.
 
+Zusätzliche lokale HTTP-Lastprobe mit Uvicorn auf `127.0.0.1`, echten
+HTTP-Anfragen und einer künstlichen Freigabe mit einem Kalendertermin:
+Jeder Client führte 20 Zyklen ohne Pause aus; ein Zyklus umfasst den Abruf
+der Freigabeliste und anschließend des freigegebenen Kalenders. Eine echte
+Testsitzung wurde verwendet; der reguläre Server-Lebenszyklus und externe
+Dienste waren ausgeschaltet. Das 95. Perzentil ist der nächsthöhere
+Rangwert.
+
+| Parallele Clients | Zyklen | Median | 95. Perzentil | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 20 | 10,7 ms | 12,4 ms | 18,1 ms |
+| 4 | 80 | 46,3 ms | 161,2 ms | 340,6 ms |
+| 8 | 160 | 57,3 ms | 481,9 ms | 1305,4 ms |
+| 4 mit 30 Änderungen | 80 | 27,3 ms | 257,3 ms | 807,2 ms |
+
+Die 30 gleichzeitigen Änderungen am künstlichen Familienmitglied benötigten
+im Median 4,4 ms, im 95. Perzentil 62,7 ms und maximal 72,7 ms. Alle
+Anfragen und Änderungen waren erfolgreich. Dies ist eine Einzelmessung auf
+einem Rechner mit wenigen Testdaten und maximaler Abrufrate, keine Messung
+der realen Nutzung oder des Produktivservers. Die Spitzen zeigen weiteren
+Untersuchungsbedarf, belegen aber für sich allein keine bestimmte Ursache.
+
+Der Betreiber führte zusätzlich eine kurze Probe auf dem Produktivserver mit
+dem laufenden Backend-Code und getrennten temporären Datenbanken aus. Zwei
+parallele Clients führten jeweils zehn Zyklen mit 200 ms Pause durch; ein
+Zyklus rief die Freigabeliste und den geteilten Kalender direkt im Backend
+ab. Die 20 Zyklen dauerten im Median 18,1 ms und höchstens 37,6 ms. Die
+Probe verwendete ausschließlich künstliche Daten, kein HTTP und keine
+produktiven Datenbanksperren. Sie misst daher weder den Netzwerkweg noch
+die Auswirkungen auf echte Freigaben oder die noch nicht bereitgestellten
+Änderungen.
+
 Ein gezielter Nebenläufigkeitstest widerruft eine Freigabe zwischen der
 ersten Berechtigungsprüfung und dem Sperren der Datenbanken. Die erneute
 Prüfung verweigert anschließend den Kalenderabruf. Ein weiterer Test prüft
@@ -98,37 +134,103 @@ weiter verzögern; ausgeblendete Tabs prüfen beim Zurückkehren erneut.
 - [x] Einen älteren Backupstand mit fehlenden Profilspalten, verschlüsselten Notizen und Wiederherstellungsbackup testen; wiederholte Migration und den Erhalt fehlerhafter Backup-Dateien prüfen.
 - [x] Unveränderte Fächer und Kalendertermine bei der Initialisierung nicht erneut schreiben, damit der Änderungszähler und unveränderte Backups stabil bleiben.
 - [x] Fehler beim Ersetzen der Datenbank, beim Commit und bei der Rücksicherung mit isolierten Datenbanken testen. Scheitert die Rücksicherung, bleibt die alte Datenbank als temporäre Wiederherstellungskopie erhalten und ihr Pfad wird kritisch protokolliert.
-- [x] Bei Backupmigration keine vorhandenen `.json.migrating`-Dateien überschreiben oder löschen; bei fehlgeschlagenem Ersetzen bleibt das Original erhalten und ein erneuter Versuch ist möglich.
+- [x] Backups beim Start nur in temporären Datenbanken prüfen, statt ihre Dateien umzuschreiben; vorhandene `.json.migrating`-Dateien bleiben ebenfalls erhalten. Bei Prüffehlern bleibt das Original verfügbar und ein erneuter Versuch ist möglich.
+- [x] Den Umbau alter Wetterstandorte mit einem Savepoint absichern: vorhandene Zwischentabellen und die bisherige ID-Folge bleiben erhalten; bei Fehlern wird nur dieser Schritt zurückgerollt.
 - [x] Konstruierte ältere und aktuelle Backups mit unterschiedlichen `user_version`-Werten sowie `application_id` auf wiederholte Initialisierung und Wiederherstellung prüfen.
 - [x] Ausgewählte historische Stundenplan-Tabellen nach den Projektständen `e0119c2` und `e590b93` mit Testdaten für Zuordnungen, Kalendertermine und tagesspezifische Zeiten initialisieren und als Backup wiederherstellen.
-- [ ] Versionierte, wiederholbare Migrationen schrittweise einführen, ohne vorhandene Familiendaten oder Backups zu verändern.
-- [ ] Aktualisierung älterer Datenbanken und Wiederherstellung mit Tests abdecken.
+- [x] Versionierte, wiederholbare Migrationen schrittweise einführen, ohne vorhandene Familiendaten oder Backups zu verändern: Der erste Schritt ergänzt einen Notizindex und protokolliert seinen Stand atomar in der Familiendatenbank.
+- [x] Die bisherige Initialisierung und die versionierten Schritte je Kalenderdatenbank in einer Transaktion ausführen; Fehler beim Umbau, bei der versionierten Migration und beim Commit sowie parallele Initialisierungen testen.
+- [x] Aktualisierung älterer Datenbanken und Wiederherstellung mit Tests abdecken; vollständige Initialisierer aus vier historischen Commits wurden isoliert ausgeführt und ihre JSON-Backups wiederhergestellt.
 
-Vor der Umstellung beachten: Die bestehende Initialisierung enthält mehrere
-Commits und ist nicht insgesamt atomar. Backups speichern `user_version`, und
-die heutige Backup-Migration kann bestehende Backup-Dateien ersetzen. Eine
-Versionsnummer darf deshalb nicht ohne kompatiblen Übergang und getestete
-Wiederherstellung eingeführt werden.
+Die Kalenderinitialisierung verwendet je Datenbank eine gemeinsame
+Transaktion für die bisherigen und die versionierten Schritte. Gleichzeitige
+Initialisierungen werden über `BEGIN IMMEDIATE` serialisiert; Schreibzugriffe
+können währenddessen warten. Konto- und Familiendatenbanken werden nicht
+gemeinsam transaktional initialisiert. Neue Migrationsschritte verwenden eine
+eigene Migrationstabelle; sie deuten den in Backups gespeicherten
+`user_version` nicht als Schemaversion.
+Die frühere automatische Backup-Migration konnte bestehende Backup-Dateien
+ersetzen; jetzt werden sie beim Start nur anhand temporärer Datenbanken geprüft.
 Die bisherige Prüfung deckt einen konstruierten älteren Schemazustand mit
 mehreren Versionswerten, ausgewählte historische Tabellen und Fehler beim
 Ersetzen ab, nicht sämtliche historischen Datenbankversionen oder alle
 möglichen Ausfälle. Die Initialisierungscodes der Stände `e0119c2`,
 `e590b93`, `332d12d` und `a913fb7` setzen weder `user_version` noch
-`application_id`. Daraus lassen sich jedoch keine Werte für alle tatsächlich
-vorhandenen oder importierten Datenbanken ableiten.
+`application_id` als Schema-Version. Der Backupcode übernimmt vorhandene
+Werte und setzt sie beim Wiederherstellen wieder; ein Wert ungleich null
+ordnet daher nicht zuverlässig ein Schema zu. Daraus lassen sich keine Werte
+für alle tatsächlich vorhandenen oder importierten Datenbanken ableiten.
 
-Für den sicheren Abschluss: historische Schema- und `user_version`-Stände
-erfassen, einen kompatiblen Versionsübergang samt atomaren Einzelschritten
-entwickeln und mit Kopien echter historischer Sicherungen testen. Erst nach
-nachgewiesener Wiederherstellung darf ein Übergang produktive Dateien ändern.
+Der erste versionierte Schritt ergänzt den Notizindex und trägt seine Version
+in derselben Transaktion ein. Unbekannte oder inkonsistente Migrationsstände
+werden vor der bisherigen Initialisierung abgelehnt. Neue Backups enthalten
+den Migrationsstand; alte Backups ohne Tabelle werden beim Wiederherstellen
+initialisiert, ohne ihre Quelldatei zu verändern. Die älteren Prüfungen und
+Umbauten bleiben im bestehenden Initialisierer und sind nicht einzeln
+versioniert. Die Proben decken nicht alle historischen Schemata oder
+Ausfallzustände ab.
 
-Für den Schlüsselwechsel: alle betroffenen Familiendatenbanken und
-Backupstände sowie den tatsächlich verwendeten Schlüssel ermitteln, sichere
-Kopien erstellen, einen rücksetzbaren Umverschlüsselungsprozess testen und
-alte Backups samt Schlüsselaufbewahrung berücksichtigen. Der produktive
-Wechsel und das Entfernen des versionierten Schlüssels bleiben bis dahin offen.
-Der versionierte Schlüssel ist als offengelegt zu behandeln; das Entfernen
-aus dem aktuellen Stand allein bereinigt nicht die Git-Vergangenheit.
+Isolierte Prüfung der vollständigen historischen Initialisierer aus
+`e0119c2`, `e590b93`, `332d12d` und `a913fb7`: Jeweils die damalige
+`database.py` erzeugte eine temporäre Datenbank; die aktuelle Initialisierung
+wurde zweimal ausgeführt und ein JSON-Backup in eine getrennte temporäre
+Datenbank wiederhergestellt. Alle vier Fälle bestanden Integritäts- und
+Fremdschlüsselprüfungen. Die Profile waren synthetisch; echte historische
+Sicherungen wurden nicht verwendet.
+
+Zusätzliche lokale Wiederherstellungsprobe mit sieben heruntergeladenen
+Kalender-Backups vom November und Dezember 2026: Jedes Backup wurde über den
+Backend-Wiederherstellungsdienst in eine separate temporäre Datenbank
+eingespielt. Mit einem künstlichen Konto wurden Profilverknüpfung und
+Rücksicherung des künstlichen Ausgangszustands geprüft. Die wiederhergestellten
+Datenbanken bestanden Integritäts- und Fremdschlüsselprüfungen; die IDs der
+Familienmitglieder und Kalenderblöcke blieben erhalten. Die Originaldateien
+blieben unverändert. Es wurden weder echte Kontodaten noch der produktive
+Wiederherstellungsweg über die Oberfläche geprüft; die Probe belegt nicht,
+dass sämtliche Inhalte oder alle historischen Schemastände abgedeckt sind.
+
+Ein weiterer Vergleich nach Wiederherstellung derselben sieben Backups prüfte
+alle ursprünglichen Tabellenzeilen in den jeweils weiterhin vorhandenen
+Backup-Spalten. Diese Zeilen stimmten überein; Integritäts- und
+Fremdschlüsselprüfungen bestanden erneut. Bei drei älteren Backups entfernt
+die bestehende Wetterstandort-Migration jedoch die früheren Spalten `name`,
+`weather_service` und `api_key`. Deren Werte wurden nicht als erhalten
+gewertet; die Original-Backups blieben unverändert. Die Prüfung umfasst
+keine echten Kontoverknüpfungen und keinen Vergleich aller Schemaobjekte.
+Dieser bestehende Datenverlust bei der Initialisierung ist bei der Einführung
+versionierter Migrationen ausdrücklich zu berücksichtigen.
+Der Umbau der Wetterstandorte wurde inzwischen für sich atomar gemacht und
+mit Fehlern beim Kopieren, Umbenennen und Wiederherstellen der ID-Folge sowie
+innerhalb und außerhalb einer bestehenden Transaktion getestet. Die sieben
+lokalen Backups wurden danach erneut isoliert wiederhergestellt und
+initialisiert; die gemeinsamen Inhalte, die Standort-ID-Folge und die
+Originaldateien wurden geprüft. Die drei alten Spalten werden weiterhin wie
+bisher entfernt. Die seitdem eingeführte gemeinsame Transaktion schützt auch
+diesen Umbau bei späteren Initialisierungsfehlern.
+
+Die Startprüfung schreibt vorhandene Backups nicht mehr um. Auch ältere
+Backups bleiben beim Herunterladen unverändert; die Anpassung erfolgt erst
+an der temporären Datenbank bei der Wiederherstellung. Prüffehler werden
+weiterhin angezeigt. Bereits früher umgeschriebene Backups werden dadurch
+nicht rückwirkend wiederhergestellt. Sieben lokale Backupkopien wurden
+zweimal geprüft und anschließend isoliert wiederhergestellt; die Kopien und
+Originaldateien blieben unverändert. Die bereits beschriebenen drei alten
+Wetterstandort-Spalten werden bei der Wiederherstellung weiterhin entfernt.
+
+Für einen später gegebenenfalls nötigen Schlüsselwechsel müssen alle
+betroffenen Familiendatenbanken und Backupstände sowie der eingesetzte
+Schlüssel erneut geprüft werden. Der aktive Produktionsschlüssel wurde nicht
+geändert. Version 1.4.2 entfernt die Schlüsseldatei aus dem Git-Index.
+Der bisher versionierte Schlüssel ist als offengelegt zu behandeln; das Entfernen
+aus dem Git-Index allein bereinigt nicht die Git-Vergangenheit. Er ist
+nicht automatisch der Schlüssel der Docker-Bereitstellung: Das Backend-Image
+kopiert diese Datei nicht; ohne gesetztes `NOTES_ENCRYPTION_KEY` verwendet
+der Container `.notes_key` im persistenten `/data`-Volume. Dies wurde für den
+bekannten Deployment-Host geprüft.
+Vor einer Bereitstellung muss geprüft werden, dass ein gegebenenfalls bereits
+gesetztes GitHub-Secret `NOTES_ENCRYPTION_KEY` zum verwendeten Schlüssel passt:
+Ein gesetztes Secret hat Vorrang vor der Schlüsseldatei im Volume. Schlüssel
+dabei nicht offenlegen.
 Die neue Übergangskonfiguration entschlüsselt wahlweise mit einem bisherigen
 Schlüssel, verschlüsselt neu jedoch nur mit dem aktuellen. Sie verändert
 bestehende Notizen und Backups nicht automatisch und ist nicht produktiv
@@ -146,11 +248,25 @@ koordinierten Schreibstopp und verifizierte Wiederherstellung produktiv
 
 ## 7. Abschlussprüfung
 
-- [ ] Backend- und Frontendtests sowie Browserprüfungen und Produktions-Build ausführen.
-- [ ] Dokumentation und offene Einschränkungen aktualisieren.
+- [x] Backend- und Frontendtests sowie Browserprüfungen und Produktions-Build ausführen.
+- [x] Dokumentation und offene Einschränkungen aktualisieren.
 
-Die Abschlussprüfung bezieht sich auf alle Verbesserungen und bleibt bis zu
-deren Umsetzung offen.
+Abschlussstand: 160 Backendtests, 157 Frontendtests und 12 Browsertests
+bestanden; der Produktions-Build war erfolgreich. Bestehende CSS-Budget- und
+Python-Abhängigkeitswarnungen bleiben bestehen. Die Compose-Konfiguration ist
+gültig. Backend- und Frontend-Images wurden auf Linux x86-64 gebaut und
+isoliert gestartet beziehungsweise geprüft. Im Python-3.11-Testcontainer
+bestanden alle 160 Backendtests. Nach der Aktualisierung von `cross-spawn` auf
+7.1.2 meldet `npm audit` keine kritischen, aber zehn mittelschwere Einträge in
+Entwicklungsabhängigkeiten; `npm audit --omit=dev` meldet keine Treffer. Die
+verbleibenden Meldungen betreffen Abhängigkeitsketten mit `glob` und
+`minimatch`; die von npm vorgeschlagene Rückstufung der Angular-CLI auf eine
+ältere Hauptversion wurde nicht durchgeführt. Der Frontend-Docker-Build,
+157 Frontendtests und 12 Browsertests bestanden nach der Aktualisierung.
+Die bestehenden CSS-Budgetwarnungen bleiben bestehen. Eine Messung unter
+realer Serverlast wurde nicht durchgeführt.
+Vor der Bereitstellung ist der oben beschriebene Umgang mit vorhandenen
+Notizschlüsseln zu beachten.
 
 Zwischenprüfung am 1. Dezember 2026: 95 Backendtests, 125 Frontendtests und
 11 Browsertests bestanden; der Produktions-Build war erfolgreich. Bestehende
@@ -176,15 +292,14 @@ bestanden; der Produktions-Build war mit CSS-Budgetwarnungen erfolgreich.
 Zwischenprüfung der Backup-Migration: 99 Backendtests bestanden;
 Python-Abhängigkeitswarnungen bestehen weiterhin.
 
-Aktuelle Zwischenprüfung: 104 Backendtests, 156 Frontendtests und 12
+Frühere Zwischenprüfung: 104 Backendtests, 156 Frontendtests und 12
 Browsertests bestanden; der Produktions-Build war erfolgreich. Bestehende
 CSS-Budget- und Python-Abhängigkeitswarnungen bleiben bestehen. Die
-Abschlussprüfung aller Verbesserungen bleibt wegen der oben genannten
-offenen Voraussetzungen ausstehend.
+damalige Abschlussprüfung blieb wegen noch offener Voraussetzungen ausstehend.
 
 Nach dem Schlüsselübergang: 106 Backendtests bestanden. Die neue
 Konfiguration wurde ausschließlich mit isolierten Testdaten geprüft; der
-produktive Schlüsselwechsel bleibt offen.
+produktive Schlüssel wurde dabei nicht geändert.
 
 Nach dem Kopienwerkzeug: 115 Backendtests bestanden, darunter Tests für
 gemischte Schlüssel, fehlerhafte Notizen, vorhandene Zieldateien und die
@@ -196,8 +311,8 @@ Wiederherstellung wurde mit einer umverschlüsselten Testkopie geprüft;
 Originale und produktive Schlüssel bleiben unverändert.
 
 Nach der Absicherung der Backupmigration: 129 Backendtests bestanden. Die
-Tests verwenden konstruierte Datenbankstände; versionierte Migrationen und
-die Prüfung echter historischer Sicherungen bleiben offen.
+Tests verwendeten konstruierte Datenbankstände; die späteren Prüfungen und
+der erste versionierte Migrationsschritt sind oben beschrieben.
 
 Nach den zusätzlichen historischen Stundenplantests: 131 Backendtests
 bestanden. Die nachgebauten Tabellenausschnitte ersetzen keine Prüfung
@@ -206,4 +321,31 @@ vollständiger historischer Produktivdatenbanken oder Backups.
 Releaseprüfung für Version 1.4.1: 131 Backendtests, 156 Frontendtests und
 12 Browsertests bestanden. Der Produktions-Build mit Version 1.4.1 war
 erfolgreich; bestehende CSS-Budget- und Python-Abhängigkeitswarnungen bleiben.
-Die oben aufgeführten noch offenen Verbesserungen sind nicht abgeschlossen.
+Zu diesem Zeitpunkt waren weitere Verbesserungen noch offen.
+
+Zwischenprüfung der Schlüsselübergabe: 25 Notiz- und Umverschlüsselungstests
+bestanden; `docker-compose config` war erfolgreich. Für einen späteren
+Schlüsselwechsel gelten weiterhin die oben beschriebenen Voraussetzungen.
+
+Zwischenprüfung asynchroner Abläufe: 4 gezielte Update-Prompt-Tests bestanden.
+Fehler bei der Hintergrundsuche nach App-Updates werden nun in der Konsole
+sichtbar protokolliert.
+
+Abschlussprüfungen nach weiterer Fortsetzung am 1. Dezember 2026: 131
+Backendtests, 157 Frontendtests und 12 Browsertests bestanden; der
+Produktions-Build war erfolgreich. Bestehende CSS-Budget- und Python-
+Abhängigkeitswarnungen blieben bestehen. Seitdem wurden die oben beschriebenen
+historischen Initialisierer und lokalen Backupkopien zusätzlich geprüft; eine
+Messung unter realer Serverlast steht weiterhin aus.
+
+Nach der Absicherung der Wetterstandort-Migration bestanden 142 Backendtests.
+Bestehende Python-Abhängigkeitswarnungen bleiben offen.
+
+Nach der Änderung der Backup-Startprüfung bestanden 144 Backendtests.
+
+Nach der transaktionalen Kalenderinitialisierung bestanden 160 Backendtests.
+Fehler bei der bisherigen Migration, bei der versionierten Migration und beim
+Commit ließen die isolierte Ausgangsdatenbank unverändert; ein anschließender
+erneuter Versuch gelang. Zwei parallele Initialisierungen derselben alten
+Datenbank bestanden. Die vier historischen Initialisierer wurden mit
+synthetischen Daten erneut geprüft und ihre Backups isoliert wiederhergestellt.

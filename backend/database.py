@@ -4,11 +4,16 @@ import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from uuid import uuid4
 
 # 1. Standardmäßig liegt die Datenbank im backend-Ordner; Container können den Pfad überschreiben.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.environ.get("KALENDAR_DB_PATH", os.path.join(BASE_DIR, "kalender.db"))
 _active_db_file: ContextVar[str | None] = ContextVar("active_db_file", default=None)
+
+
+class SchemaMigrationError(ValueError):
+    pass
 
 
 def get_active_db_file():
@@ -126,7 +131,15 @@ def delete_user_profile_data(conn, user_id, schema="main"):
 def init_db(db_file=None):
     conn = get_db_connection(db_file)
     try:
+        conn.execute("BEGIN IMMEDIATE")
+        _read_schema_migrations(conn)
         _init_db_connection(conn)
+        _run_schema_migrations(conn)
+        conn.commit()
+        print("✅ System-Datenbank erfolgreich geprüft!")
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -757,8 +770,6 @@ def _init_db_connection(conn):
         SET api_url_zippopotam = 'https://' || 'api.' || 'zippopotam' || '.us/de/'
     """)
     cursor.execute("UPDATE system_config SET weather_service = 'open_meteo' WHERE weather_service = 'manual'")
-    conn.commit()
-
     # NEU: Befüllt die Kategorien-Tabelle mit deinen originalen Familienfarben, falls sie leer ist
     cat_count = cursor.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
     if cat_count == 0:
@@ -771,7 +782,6 @@ def _init_db_connection(conn):
             ('family', 'Familienzeit', '#15aabf', 'Family')
         ]
         cursor.executemany("INSERT INTO categories (value, label, color, default_short) VALUES (?, ?, ?, ?)", default_cats)
-        conn.commit()
 
     school_category = cursor.execute(
         "SELECT id FROM categories WHERE value = 'school' ORDER BY id LIMIT 1"
@@ -806,7 +816,6 @@ def _init_db_connection(conn):
                 "INSERT INTO task_event_type_migrations (event_type_id, task_id) VALUES (?, ?)",
                 (event_type["id"], task_id),
             )
-        conn.commit()
 
     cursor.execute(
         """
@@ -870,8 +879,6 @@ def _init_db_connection(conn):
               ))
         """
     )
-    conn.commit()
-
     config_count = cursor.execute("SELECT COUNT(*) FROM system_config").fetchone()[0]
     if config_count == 0:
         cursor.execute("""
@@ -884,7 +891,6 @@ def _init_db_connection(conn):
                 'https://' || 'api.' || 'zippopotam' || '.us/de/'
             )
         """)
-        conn.commit()
 
     location_count = cursor.execute("SELECT COUNT(*) FROM weather_locations").fetchone()[0]
     if location_count == 0:
@@ -910,16 +916,10 @@ def _init_db_connection(conn):
                     legacy_config["weather_longitude"],
                 ),
             )
-            conn.commit()
 
     cursor.execute("DROP TABLE IF EXISTS holiday_settings")
-    conn.commit()
 
     _install_family_data_revision_triggers(cursor)
-    conn.commit()
-
-    print("✅ System-Datenbank erfolgreich geprüft!")
-
 
 def _install_family_data_revision_triggers(cursor):
     cursor.execute(
@@ -1017,27 +1017,140 @@ def _migrate_weather_locations(cursor):
     if not {"name", "weather_service", "api_key"}.intersection(columns):
         return
 
-    cursor.execute("DROP TABLE IF EXISTS weather_locations_new")
-    cursor.execute(
-        """
-        CREATE TABLE weather_locations_new (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            weather_city TEXT NOT NULL DEFAULT '',
-            weather_plz TEXT NOT NULL DEFAULT '',
-            weather_latitude REAL,
-            weather_longitude REAL,
-            is_active INTEGER NOT NULL DEFAULT 0
+    temporary_table = f"weather_locations_migration_{uuid4().hex}"
+    started_transaction = not cursor.connection.in_transaction
+    if started_transaction:
+        cursor.execute("BEGIN")
+    savepoint_open = False
+    try:
+        cursor.execute("SAVEPOINT weather_locations_migration")
+        savepoint_open = True
+        sequence = None
+        if cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
+        ).fetchone():
+            sequence = cursor.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name = 'weather_locations'"
+            ).fetchone()
+
+        cursor.execute(
+            f"""
+            CREATE TABLE "{temporary_table}" (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                weather_city TEXT NOT NULL DEFAULT '',
+                weather_plz TEXT NOT NULL DEFAULT '',
+                weather_latitude REAL,
+                weather_longitude REAL,
+                is_active INTEGER NOT NULL DEFAULT 0
+            )
+            """
         )
-        """
-    )
-    cursor.execute(
-        """
-        INSERT INTO weather_locations_new (
-            id, weather_city, weather_plz, weather_latitude, weather_longitude, is_active
+        cursor.execute(
+            f"""
+            INSERT INTO "{temporary_table}" (
+                id, weather_city, weather_plz, weather_latitude, weather_longitude, is_active
+            )
+            SELECT id, weather_city, weather_plz, weather_latitude, weather_longitude, is_active
+            FROM weather_locations
+            """
         )
-        SELECT id, weather_city, weather_plz, weather_latitude, weather_longitude, is_active
-        FROM weather_locations
-        """
-    )
-    cursor.execute("DROP TABLE weather_locations")
-    cursor.execute("ALTER TABLE weather_locations_new RENAME TO weather_locations")
+        cursor.execute("DROP TABLE weather_locations")
+        cursor.execute(f'ALTER TABLE "{temporary_table}" RENAME TO weather_locations')
+        if sequence is not None and sequence[0] is not None:
+            cursor.execute(
+                "UPDATE sqlite_sequence SET seq = MAX(COALESCE(seq, 0), ?) WHERE name = 'weather_locations'",
+                (sequence[0],),
+            )
+            if cursor.rowcount == 0:
+                cursor.execute(
+                    "INSERT INTO sqlite_sequence (name, seq) VALUES ('weather_locations', ?)",
+                    (sequence[0],),
+                )
+        cursor.execute("RELEASE SAVEPOINT weather_locations_migration")
+        savepoint_open = False
+    except Exception:
+        if savepoint_open:
+            cursor.execute("ROLLBACK TO SAVEPOINT weather_locations_migration")
+            cursor.execute("RELEASE SAVEPOINT weather_locations_migration")
+        if started_transaction:
+            cursor.connection.rollback()
+        raise
+
+
+def _verify_notes_user_index(conn):
+    index = conn.execute(
+        "SELECT type, tbl_name FROM sqlite_master WHERE name = ? COLLATE NOCASE",
+        ("idx_notes_user_id",),
+    ).fetchone()
+    if index is None or tuple(index) != ("index", "notes"):
+        raise SchemaMigrationError("Migration 1: Notizindex fehlt oder gehört zu einer anderen Tabelle.")
+    indexes = conn.execute('PRAGMA index_list("notes")').fetchall()
+    matching = [row for row in indexes if row[1] == "idx_notes_user_id"]
+    columns = conn.execute('PRAGMA index_info("idx_notes_user_id")').fetchall()
+    if len(matching) != 1 or matching[0][2] or matching[0][4] or [row[2] for row in columns] != ["user_id"]:
+        raise SchemaMigrationError("Migration 1: Notizindex hat eine unerwartete Definition.")
+
+
+def _create_notes_user_index(conn):
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_user_id ON notes (user_id)")
+    _verify_notes_user_index(conn)
+
+
+_SCHEMA_MIGRATIONS = (
+    (1, "notes_user_index", _create_notes_user_index),
+)
+
+
+def _read_schema_migrations(conn):
+    table = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE",
+        ("kalendar_schema_migrations",),
+    ).fetchone()
+    if table is None:
+        return []
+    if table[0] != "table":
+        raise SchemaMigrationError("Die Migrationstabelle hat einen unerwarteten Typ.")
+    columns = [
+        (row[1], row[2].upper(), row[3], row[5], row[6])
+        for row in conn.execute('PRAGMA table_xinfo("kalendar_schema_migrations")')
+    ]
+    if columns != [("version", "INTEGER", 0, 1, 0), ("name", "TEXT", 1, 0, 0)]:
+        raise SchemaMigrationError("Die Migrationstabelle hat ein unerwartetes Schema.")
+    applied = [
+        tuple(row)
+        for row in conn.execute(
+            "SELECT version, name FROM kalendar_schema_migrations ORDER BY version"
+        )
+    ]
+    expected = [(version, name) for version, name, _ in _SCHEMA_MIGRATIONS]
+    if len(applied) > len(expected) or applied != expected[:len(applied)]:
+        raise SchemaMigrationError("Die Datenbank enthält unbekannte oder unvollständige Migrationen.")
+    if applied:
+        _verify_notes_user_index(conn)
+    return applied
+
+
+def _run_schema_migrations(conn):
+    started_transaction = not conn.in_transaction
+    if started_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        applied = _read_schema_migrations(conn)
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS kalendar_schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL
+            )"""
+        )
+        for version, name, migrate in _SCHEMA_MIGRATIONS[len(applied):]:
+            migrate(conn)
+            conn.execute(
+                "INSERT INTO kalendar_schema_migrations (version, name) VALUES (?, ?)",
+                (version, name),
+            )
+        if started_transaction:
+            conn.commit()
+    except Exception:
+        if started_transaction:
+            conn.rollback()
+        raise

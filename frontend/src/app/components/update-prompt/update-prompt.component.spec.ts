@@ -33,6 +33,24 @@ describe('UpdatePromptComponent', () => {
     expect(checkForUpdate).toHaveBeenCalledTimes(2);
   });
 
+  it('reports failed background update checks', async () => {
+    const checkForUpdate = vi.mocked(TestBed.inject(SwUpdate).checkForUpdate);
+    checkForUpdate.mockRejectedValue(new Error('offline'));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fixture = TestBed.createComponent(UpdatePromptComponent);
+    fixture.detectChanges();
+
+    vi.advanceTimersByTime(120_000);
+    await Promise.resolve();
+
+    expect(warning).toHaveBeenCalledWith(
+      'Prüfung auf App-Updates fehlgeschlagen:',
+      expect.any(Error),
+    );
+    fixture.destroy();
+    warning.mockRestore();
+  });
+
   it('shows a countdown when a new version is ready and can be cancelled', () => {
     const fixture = TestBed.createComponent(UpdatePromptComponent);
     fixture.detectChanges();
