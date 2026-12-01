@@ -83,7 +83,9 @@
               "include": [
                 "src/app/components/calendar-shell.screenshot.browser.spec.ts",
                 "src/app/components/body/config/tree/admin-navigation-tree.layout.browser.spec.ts",
-                "src/app/components/body/shopping-list/shopping-list.component.browser.spec.ts"
+                "src/app/components/body/shopping-list/shopping-list.component.browser.spec.ts",
+                "src/app/components/body/config/main/plans/plan-details.component.browser.spec.ts",
+                "src/app/services/cross-tab-session.service.browser.spec.ts"
               ],
               "exclude": []
             }

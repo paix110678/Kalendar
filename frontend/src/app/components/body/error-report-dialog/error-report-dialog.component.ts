@@ -1,10 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, Input, NgZone, OnChanges, Output, SimpleChanges, ViewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, Input, NgZone, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from '../../../services/api.service';
 import { ToastService } from '../../../services/toast.service';
-import { TimeoutError, timeout } from 'rxjs';
+import { Subscription, TimeoutError, timeout } from 'rxjs';
 
 @Component({
   selector: 'app-error-report-dialog',
@@ -13,7 +13,7 @@ import { TimeoutError, timeout } from 'rxjs';
   templateUrl: './error-report-dialog.component.html',
   styleUrl: './error-report-dialog.component.css',
 })
-export class ErrorReportDialogComponent implements AfterViewInit, OnChanges {
+export class ErrorReportDialogComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() screenshotDataUrl: string | null = null;
   @Input() screenshotError = '';
   @Output() closed = new EventEmitter<void>();
@@ -26,6 +26,8 @@ export class ErrorReportDialogComponent implements AfterViewInit, OnChanges {
   errorMessage = '';
   screenshotReady = false;
   private screenshotImage: HTMLImageElement | null = null;
+  private loadingImage: HTMLImageElement | null = null;
+  private submitSubscription?: Subscription;
   private isMasking = false;
   private lastMaskPoint: { x: number; y: number } | null = null;
 
@@ -49,6 +51,11 @@ export class ErrorReportDialogComponent implements AfterViewInit, OnChanges {
     } else if (screenshotChange) {
       this.loadScreenshot();
     }
+  }
+
+  ngOnDestroy(): void {
+    this.clearLoadingImage();
+    this.submitSubscription?.unsubscribe();
   }
 
   private collectDiagnostics(): Record<string, string | number> {
@@ -88,7 +95,7 @@ export class ErrorReportDialogComponent implements AfterViewInit, OnChanges {
 
     this.sending = true;
     this.errorMessage = '';
-    this.apiService.submitErrorReport({
+    this.submitSubscription = this.apiService.submitErrorReport({
       description,
       diagnostics: this.diagnostics,
       screenshot,
@@ -170,22 +177,36 @@ export class ErrorReportDialogComponent implements AfterViewInit, OnChanges {
   }
 
   private loadScreenshot(): void {
+    this.clearLoadingImage();
     this.screenshotReady = false;
     this.screenshotImage = null;
     if (!this.screenshotDataUrl) return;
 
     const image = new Image();
+    this.loadingImage = image;
     image.onload = () => {
+      if (this.loadingImage !== image) return;
+      this.clearLoadingImage();
       this.screenshotImage = image;
       this.drawScreenshot();
       this.changeDetector.markForCheck();
     };
     image.onerror = (error: string | Event) => {
+      if (this.loadingImage !== image) return;
+      this.clearLoadingImage();
       console.error('Screenshot-Vorschau konnte nicht geladen werden:', error);
       this.screenshotError = 'Die Screenshot-Vorschau konnte nicht geladen werden. Du kannst den Bericht ohne Bild senden.';
       this.changeDetector.markForCheck();
     };
     image.src = this.screenshotDataUrl;
+  }
+
+  private clearLoadingImage(): void {
+    if (this.loadingImage) {
+      this.loadingImage.onload = null;
+      this.loadingImage.onerror = null;
+      this.loadingImage = null;
+    }
   }
 
   private drawScreenshot(): void {

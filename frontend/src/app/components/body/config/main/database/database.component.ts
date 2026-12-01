@@ -1,9 +1,11 @@
-import { Component, ElementRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, ViewChild, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, DestroyRef, ElementRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, ViewChild, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntil, timer } from 'rxjs';
 import { ApiService, DatabaseBackup, DatabaseBackupList, DatabaseTableData } from '../../../../../services/api.service';
 import { ToastService } from '../../../../../services/toast.service';
+import { SessionBoundaryService } from '../../../../../services/session-boundary.service';
 import { AdminEditorActions } from '../../action-footer/action-footer.component';
 
 @Component({
@@ -25,6 +27,8 @@ export class DatabaseComponent implements OnInit, OnChanges {
   private apiService = inject(ApiService);
   private cdr = inject(ChangeDetectorRef);
   private readonly toastService = inject(ToastService);
+  private readonly sessionBoundary = inject(SessionBoundaryService);
+  private readonly destroyRef = inject(DestroyRef);
 
   public selectedTableName: string | null = null;
   public currentTableColumns: string[] = [];
@@ -181,7 +185,7 @@ export class DatabaseComponent implements OnInit, OnChanges {
       next: (result) => {
         this.backupMessage = this.restoreResultMessage(result.accounts_unlinked);
         this.cdr.markForCheck();
-        window.setTimeout(() => window.location.reload(), 3000);
+        this.reloadAfterRestore();
       },
       error: (error: unknown) => {
         console.error(`Datenbankbackup ${backup.id} konnte nicht wiederhergestellt werden:`, error);
@@ -201,6 +205,10 @@ export class DatabaseComponent implements OnInit, OnChanges {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    const sessionVersion = this.sessionBoundary.version;
+    const isCurrent = () => !this.destroyRef.destroyed
+      && this.sessionBoundary.hasAccount && this.sessionBoundary.version === sessionVersion;
+    if (!isCurrent()) return;
 
     this.backupError = '';
     this.backupMessage = '';
@@ -223,7 +231,9 @@ export class DatabaseComponent implements OnInit, OnChanges {
     this.backupUploading = true;
     this.publishEditorActions();
     try {
-      const payload: unknown = JSON.parse(await file.text());
+      const text = await file.text();
+      if (!isCurrent()) return;
+      const payload: unknown = JSON.parse(text);
       this.apiService.restoreDatabaseBackupFile(payload).subscribe({
         next: (result) => {
           this.backupUploading = false;
@@ -232,7 +242,7 @@ export class DatabaseComponent implements OnInit, OnChanges {
           this.refreshBackups();
           this.publishEditorActions();
           this.cdr.markForCheck();
-          window.setTimeout(() => window.location.reload(), 3000);
+          this.reloadAfterRestore();
         },
         error: (error: unknown) => {
           console.error('Datenbankbackup aus Datei konnte nicht wiederhergestellt werden:', error);
@@ -243,6 +253,7 @@ export class DatabaseComponent implements OnInit, OnChanges {
         },
       });
     } catch (error) {
+      if (!isCurrent()) return;
       console.error('Datenbankbackup-Datei konnte nicht gelesen werden:', error);
       this.backupUploading = false;
       this.toastService.show(false, 'Die Datei konnte nicht gelesen werden. Bitte wähle ein gültiges JSON-Backup.');
@@ -269,6 +280,10 @@ export class DatabaseComponent implements OnInit, OnChanges {
       ? 'Alle passenden Kontoverknüpfungen wurden übernommen.'
       : `${unlinkedAccounts} Kontoverknüpfung(en) ohne passende Person wurden getrennt; die Personen bleiben erhalten.`;
     return `Familienbackup wiederhergestellt. ${unlinkMessage} Die Anwendung wird neu geladen.`;
+  }
+
+  private reloadAfterRestore(): void {
+    timer(3000).pipe(takeUntil(this.sessionBoundary.changes$)).subscribe(() => window.location.reload());
   }
 
   private focusBackup(backupId: string): void {

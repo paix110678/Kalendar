@@ -7,6 +7,7 @@ import { CalendarService } from '../services/calendar.service';
 import { RecipesService } from '../services/recipes.service';
 import { SportService } from '../services/sport.service';
 import { ToastService } from '../services/toast.service';
+import { CrossTabSessionService } from '../services/cross-tab-session.service';
 import { AuthComponent } from './body/auth/auth.component';
 import { CalendarBodyComponent } from './body/calendar-body.component';
 import { CalendarGridComponent } from './body/calendar/calendar-grid/calendar-grid.component';
@@ -72,14 +73,17 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     is_active: true,
   };
   let state: BehaviorSubject<AuthState>;
+  let storageAvailable: BehaviorSubject<boolean>;
   let fixture: ComponentFixture<CalendarShellComponent>;
 
   beforeEach(async () => {
     state = new BehaviorSubject<AuthState>({ status: 'ready', account, error: null });
+    storageAvailable = new BehaviorSubject(true);
     await TestBed.configureTestingModule({
       imports: [CalendarShellComponent],
       providers: [
         { provide: AuthService, useValue: { state$: state, currentAccount: account } },
+        { provide: CrossTabSessionService, useValue: { storageAvailable$: storageAvailable } },
         {
           provide: CalendarService,
           useValue: {
@@ -173,6 +177,47 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('app-side-menu')).toBeNull();
+  });
+
+  it('warns when tab synchronization is unavailable', () => {
+    storageAvailable.next(false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Kontowechsel in anderen Tabs können nicht automatisch erkannt werden');
+  });
+
+  it('clears private pages and screenshot state on a direct account switch', async () => {
+    click('Rezepte');
+    const oldPage = fixture.nativeElement.querySelector('app-recipes');
+    const oldCalendar = fixture.nativeElement.querySelector('app-calendar-grid');
+    expect(oldPage).not.toBeNull();
+    fixture.componentInstance.screenshotDataUrl = 'data:image/jpeg;base64,private';
+    fixture.componentInstance.showAccountProfile = true;
+    state.next({ status: 'ready', account: { ...account, id: 2, family_id: 'other' }, error: null });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.activeMenuPage).toBeNull();
+    expect(fixture.componentInstance.showAccountProfile).toBe(false);
+    expect(fixture.componentInstance.screenshotDataUrl).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-recipes')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-calendar-grid')).not.toBe(oldCalendar);
+  });
+
+  it('does not open a screenshot started before an account switch', async () => {
+    const capture = fixture.componentInstance.openErrorReport();
+    state.next({ status: 'ready', account: { ...account, id: 2, family_id: 'other' }, error: null });
+    await capture;
+    expect(fixture.componentInstance.showErrorReport).toBe(false);
+    expect(fixture.componentInstance.screenshotDataUrl).toBeNull();
+  });
+
+  it('does not open a screenshot after the shell is destroyed', async () => {
+    const component = fixture.componentInstance;
+    const capture = component.openErrorReport();
+    fixture.destroy();
+    await capture;
+    expect(component.showErrorReport).toBe(false);
+    expect(component.screenshotDataUrl).toBeNull();
   });
 
   it('zeigt Zurück und kehrt zur vorherigen Seite zurück', async () => {

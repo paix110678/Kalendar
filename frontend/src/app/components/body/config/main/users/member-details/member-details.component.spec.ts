@@ -1,9 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiService, PersonEventType, PlanDefinition } from '../../../../../../services/api.service';
 import { CalendarService, User } from '../../../../../../services/calendar.service';
+import { SessionBoundaryService } from '../../../../../../services/session-boundary.service';
 import { MemberDetailsComponent } from './member-details.component';
 
 describe('MemberDetailsComponent', () => {
@@ -76,11 +77,13 @@ describe('MemberDetailsComponent', () => {
     title: plan.name,
     events: [],
   }));
+  const ensureHolidayState = vi.fn();
 
   beforeEach(async () => {
     updateUserProfile.mockClear();
     applyPlan.mockClear();
     getUserPlanAssignment.mockClear();
+    ensureHolidayState.mockReset();
     await TestBed.configureTestingModule({
       imports: [MemberDetailsComponent],
       providers: [
@@ -97,6 +100,7 @@ describe('MemberDetailsComponent', () => {
           useValue: {
             reloadUsers: vi.fn(() => of([user])),
             updateUserProfile,
+            ensureHolidayState,
             applyPlan,
             categories$: of([
               { id: 8, label: 'Schule' },
@@ -108,6 +112,10 @@ describe('MemberDetailsComponent', () => {
       ],
     }).compileComponents();
 
+    TestBed.inject(SessionBoundaryService).setAccount({
+      id: 1, family_id: 'a', profile_id: 1, role: 'adult',
+      email: '', display_name: '', email_verified: true, is_active: true,
+    });
     fixture = TestBed.createComponent(MemberDetailsComponent);
     fixture.componentRef.setInput('user', user);
     fixture.detectChanges();
@@ -310,5 +318,62 @@ describe('MemberDetailsComponent', () => {
         status_sport: user.status_sport,
       }),
     );
+  });
+
+  it('does not save a member after the session changes while preparing holidays', async () => {
+    const boundary = TestBed.inject(SessionBoundaryService);
+    const account = {
+      id: 1, family_id: 'a', profile_id: 1, role: 'adult' as const,
+      email: '', display_name: '', email_verified: true, is_active: true,
+    };
+    boundary.setAccount(account);
+    const holidays = new Subject<unknown>();
+    ensureHolidayState.mockReturnValueOnce(holidays);
+    const component = fixture.componentInstance;
+    component.name = 'Alex Neu';
+    component.stateCode = 'BE';
+    const pending = component.saveChanges();
+    holidays.next({ states: ['BE'], holidays: [] });
+    boundary.setAccount({ ...account, id: 2, family_id: 'b' });
+    boundary.setAccount(account);
+    await pending;
+
+    expect(updateUserProfile).not.toHaveBeenCalled();
+    expect(applyPlan).not.toHaveBeenCalled();
+  });
+
+  it('does not apply a plan after the member page is destroyed during profile saving', async () => {
+    const profileUpdate = new Subject<{ user: User; blocks_changed: boolean }>();
+    updateUserProfile.mockReturnValueOnce(profileUpdate);
+    const component = fixture.componentInstance;
+    component.name = 'Alex Neu';
+    component.selectedPlanId = plan.id;
+    const pending = component.saveChanges();
+    profileUpdate.next({ user, blocks_changed: false });
+    fixture.destroy();
+    await pending;
+
+    expect(updateUserProfile).toHaveBeenCalledOnce();
+    expect(applyPlan).not.toHaveBeenCalled();
+  });
+
+  it('discards a queued plan response when the account changes', () => {
+    vi.useFakeTimers();
+    const boundary = TestBed.inject(SessionBoundaryService);
+    const component = fixture.componentInstance;
+    component.selectedPlanId = plan.id;
+    getUserPlanAssignment.mockClear();
+    try {
+      component.loadPlans();
+      boundary.setAccount({
+        id: 2, family_id: 'b', profile_id: 1, role: 'adult',
+        email: '', display_name: '', email_verified: true, is_active: true,
+      });
+      vi.runAllTimers();
+      expect(getUserPlanAssignment).not.toHaveBeenCalled();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });

@@ -39,6 +39,7 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
   public calendarService = inject(CalendarService);
   private cdr = inject(ChangeDetectorRef);
   private readonly patchwork = inject(PatchworkService);
+  public readonly sharedCalendarError$ = this.patchwork.loadError$;
   private sharedCalendars: PatchworkCalendar[] = [];
   private readonly sharedResourceIds = new Map<string, number>();
   private readonly sharedEventIds = new Map<string, number>();

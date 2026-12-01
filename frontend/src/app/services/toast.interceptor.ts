@@ -1,6 +1,6 @@
 import { HttpContextToken, HttpErrorResponse, HttpEvent, HttpHandlerFn, HttpRequest, HttpResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { Observable, race, throwError, timer } from 'rxjs';
+import { Observable, finalize, race, throwError, timer } from 'rxjs';
 import { catchError, map, switchMap, take, tap } from 'rxjs/operators';
 import { ToastActionOptions, ToastService } from './toast.service';
 
@@ -27,6 +27,7 @@ export function toastInterceptor(
     statusText: 'Aktion abgebrochen',
     error: { code: 'SAVE_CANCELLED' },
   });
+  let settled = false;
 
   return race(
     timer(pending.cancelWindowMs).pipe(map(() => 'elapsed' as const)),
@@ -42,6 +43,7 @@ export function toastInterceptor(
       : next(request)),
     tap((event) => {
       if (!(event instanceof HttpResponse)) return;
+      settled = true;
       toastService.finishAction(
         pending.id,
         !isDelete,
@@ -50,9 +52,13 @@ export function toastInterceptor(
       );
     }),
     catchError((error: unknown) => {
+      settled = true;
       if (error === cancelledError) return throwError(() => error);
       toastService.finishAction(pending.id, false, errorMessage(error));
       return throwError(() => error);
+    }),
+    finalize(() => {
+      if (!settled) toastService.finishAction(pending.id, false, 'Die Aktion wurde unterbrochen.');
     }),
   );
 }

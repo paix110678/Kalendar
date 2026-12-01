@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CalendarService, User } from '../../../services/calendar.service'; // BEHOBEN: Richtigen Service-Pfad importiert
 
@@ -12,7 +12,7 @@ import { CalendarService, User } from '../../../services/calendar.service'; // B
     './user-selector.component.handy.css',
   ]
 })
-export class UserSelectorComponent {
+export class UserSelectorComponent implements OnDestroy {
   @Input() activeUsers: User[] = [];
 
   @Output() userVisibilityToggled = new EventEmitter<{userId: number, event: MouseEvent}>();
@@ -29,6 +29,11 @@ export class UserSelectorComponent {
 
   // KORREKTUR: Injiziert den CalendarService direkt im Konstruktor des Widgets
   constructor(private calendarService: CalendarService) {}
+
+  ngOnDestroy(): void {
+    this.cancelLongPress();
+    if (this.suppressClickTimer !== null) clearTimeout(this.suppressClickTimer);
+  }
 
   public isUserVisible(userId: number): boolean {
     return !((window as any).hiddenUserIdsCache?.[userId]);

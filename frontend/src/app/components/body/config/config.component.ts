@@ -122,6 +122,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
   public editorError = false;
   private pendingNavigationAction: AdminNavigationAction | null = null;
   private pendingNavigationToastId: number | null = null;
+  private openPlanTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly subscriptions = new Subscription();
 
   constructor(
@@ -184,6 +185,10 @@ export class ConfigComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.pendingNavigationToastId !== null) {
+      this.toastService.cancelAction(this.pendingNavigationToastId);
+    }
+    if (this.openPlanTimer !== null) clearTimeout(this.openPlanTimer);
     this.calendarService.setFamilyDataRefreshPaused(false);
     this.subscriptions.unsubscribe();
   }
@@ -332,8 +337,10 @@ export class ConfigComponent implements OnInit, OnDestroy {
     this.activeTab = 'plans';
     this.selectedPlanId = planId;
     this.loadPlanEditorDependencies();
-    setTimeout(() => {
-      if (this.activeTab === 'plans') {
+    if (this.openPlanTimer !== null) clearTimeout(this.openPlanTimer);
+    this.openPlanTimer = setTimeout(() => {
+      this.openPlanTimer = null;
+      if (this.activeTab === 'plans' && this.selectedPlanId === planId) {
         this.mainComponent?.openPlan(planId);
       }
     }, 50);

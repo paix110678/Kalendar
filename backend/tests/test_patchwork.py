@@ -1,5 +1,7 @@
 from pathlib import Path
 import re
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 from fastapi import HTTPException
@@ -83,6 +85,70 @@ def test_share_requires_all_source_adults_and_recipient_and_can_be_revoked(patch
     patchwork.revoke_share(share_id, other_parent)
     with pytest.raises(HTTPException):
         patchwork.get_shared_calendar(share_id, recipient)
+
+
+def test_revocation_between_initial_check_and_lock_denies_calendar(patchwork_families, monkeypatch):
+    family_a, owner, other_parent, recipient = patchwork_families
+    with database.use_database_file(family_a):
+        share_id = patchwork.create_share(
+            patchwork.ShareCreate(email="three@example.invalid", profile_ids=[101], permission="read"), owner
+        )["id"]
+    patchwork.approve_share(share_id, other_parent)
+    patchwork.accept_share(share_id, recipient)
+
+    checked = Event()
+    resume = Event()
+    original_authorized_share = patchwork.authorized_share
+    calls = 0
+
+    def pause_after_first_check(*args, **kwargs):
+        nonlocal calls
+        share = original_authorized_share(*args, **kwargs)
+        calls += 1
+        if calls == 1:
+            checked.set()
+            if not resume.wait(5):
+                raise TimeoutError("calendar request was not resumed")
+        return share
+
+    monkeypatch.setattr(patchwork, "authorized_share", pause_after_first_check)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        request = executor.submit(patchwork.get_shared_calendar, share_id, recipient)
+        try:
+            assert checked.wait(5)
+            patchwork.revoke_share(share_id, owner)
+        finally:
+            resume.set()
+        with pytest.raises(HTTPException) as error:
+            request.result(timeout=5)
+    assert error.value.status_code == 404
+
+
+def test_concurrent_http_calendar_reads(patchwork_families, monkeypatch):
+    family_a, owner, other_parent, recipient = patchwork_families
+    with database.use_database_file(family_a):
+        share_id = patchwork.create_share(
+            patchwork.ShareCreate(email="three@example.invalid", profile_ids=[101], permission="read"), owner
+        )["id"]
+    patchwork.approve_share(share_id, other_parent)
+    patchwork.accept_share(share_id, recipient)
+
+    import main
+    monkeypatch.setattr(main, "load_session", lambda token: (recipient, "csrf"))
+
+    def read_calendars():
+        client = TestClient(main.app, cookies={"kalendar_session": "test"})
+        try:
+            return [client.get(f"/api/patchwork/shares/{share_id}/calendar") for _ in range(3)]
+        finally:
+            client.close()
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(lambda _: read_calendars(), range(4)))
+    for batch in results:
+        for response in batch:
+            assert response.status_code == 200
+            assert [profile["id"] for profile in response.json()["profiles"]] == [101]
 
 
 def test_write_grant_cannot_modify_unshared_profiles_or_locked_blocks(patchwork_families):
@@ -194,8 +260,17 @@ def test_http_share_requires_approval_and_never_uses_recipient_database(patchwor
     assert client.post(f"/api/patchwork/shares/{share_id}/approve", headers=headers).status_code == 200
     active[0] = recipient
     assert client.get("/api/patchwork/shares").json()[0]["profile_names"] == ["Kind A"]
+    assert client.get("/api/patchwork/shares").json()[0]["active_profile_ids"] == [101]
     assert client.post(f"/api/patchwork/shares/{share_id}/accept", headers=headers).status_code == 200
     assert client.get(f"/api/patchwork/shares/{share_id}/calendar").json()["profiles"][0]["id"] == 101
+    conn = database.get_db_connection(family_a)
+    conn.execute("UPDATE users SET is_active = 0 WHERE id = 101")
+    conn.commit()
+    assert client.get("/api/patchwork/shares").json()[0]["active_profile_ids"] == []
+    assert client.get(f"/api/patchwork/shares/{share_id}/calendar").json()["profiles"] == []
+    conn.execute("UPDATE users SET is_active = 1 WHERE id = 101")
+    conn.commit()
+    conn.close()
     assert client.put(f"/api/patchwork/shares/{share_id}/visibility", headers=headers,
                       json={"visible": False}).status_code == 200
     assert client.get("/api/patchwork/shares").json()[0]["visible"] is False
@@ -206,6 +281,47 @@ def test_http_share_requires_approval_and_never_uses_recipient_database(patchwor
     active[0] = recipient
     assert client.delete(f"/api/patchwork/shares/{share_id}", headers=headers).status_code == 204
     assert client.get(f"/api/patchwork/shares/{share_id}/calendar").status_code == 404
+
+
+def test_unavailable_family_does_not_hide_other_shares(patchwork_families):
+    family_a, owner, other_parent, recipient = patchwork_families
+    with database.use_database_file(family_a):
+        broken_id = patchwork.create_share(
+            patchwork.ShareCreate(email="three@example.invalid", profile_ids=[101], permission="read"), owner
+        )["id"]
+    patchwork.approve_share(broken_id, other_parent)
+    patchwork.accept_share(broken_id, recipient)
+
+    family_c = auth_database.get_family_db_path("c" * 32)
+    database.init_db(family_c)
+    conn = database.get_db_connection(family_c)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (201, 'Kind C', 'child_10')")
+    conn.commit()
+    conn.close()
+    conn = auth_database.get_auth_connection()
+    conn.execute("INSERT INTO families (id, name, db_key, created_at) VALUES ('c', 'Familie C', ?, '2026')", ("c" * 32,))
+    conn.execute(
+        """INSERT INTO accounts (id, family_id, email, display_name, password_hash, role, email_verified, created_at)
+           VALUES (4, 'c', 'four@example.invalid', 'Person', 'hash', 'adult', 1, '2026')"""
+    )
+    conn.commit()
+    conn.close()
+    source = AccountContext(4, "c", "four@example.invalid", "Person", "adult", None, False, family_c)
+    with database.use_database_file(family_c):
+        working_id = patchwork.create_share(
+            patchwork.ShareCreate(email="three@example.invalid", profile_ids=[201], permission="read"), source
+        )["id"]
+    patchwork.accept_share(working_id, recipient)
+    family_a.rename(family_a.with_suffix(".offline"))
+
+    shares = {share["id"]: share for share in patchwork.list_shares(recipient)}
+    assert shares[broken_id]["profile_names_available"] is False
+    assert shares[working_id]["profile_names"] == ["Kind C"]
+    assert shares[working_id]["profile_names_available"] is True
+    assert patchwork.get_shared_calendar(working_id, recipient)["profiles"][0]["id"] == 201
+    with pytest.raises(HTTPException) as error:
+        patchwork.get_shared_calendar(broken_id, recipient)
+    assert error.value.status_code == 503
 
 
 def test_unshared_categories_and_blocks_are_not_disclosed_or_writable(patchwork_families):

@@ -12,6 +12,8 @@
   <div class="notes-board">
     @if (isLoading()) {
       <div class="loading-state">Notizen werden geladen...</div>
+    } @else if (loadError(); as error) {
+      <div class="error" role="alert">{{ error }}</div>
     } @else if (notes().length === 0) {
       <div class="empty-state">Noch keine Notizen. Klicke auf <strong>+</strong> um eine neue Notiz zu erstellen.</div>
     } @else {

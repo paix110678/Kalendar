@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { Observable } from 'rxjs';
 
 export interface Note {
   id: number;
@@ -32,23 +32,11 @@ export class NotesService {
   constructor(private http: HttpClient) {}
 
   createNote(note: NotePayload): Observable<Note> {
-    console.log('Creating note via API:', note);
-    return this.http.post<Note>(`${this.apiBase}/notes/create`, note).pipe(
-      tap(
-        (response) => console.log('Note creation response:', response),
-        (error) => console.error('Note creation error:', error)
-      )
-    );
+    return this.http.post<Note>(`${this.apiBase}/notes/create`, note);
   }
 
   getUserNotes(userId: number): Observable<Note[]> {
-    console.log('Fetching notes for user:', userId);
-    return this.http.get<Note[]>(`${this.apiBase}/notes/user/${userId}`).pipe(
-      tap(
-        (response) => console.log('Notes fetched:', response),
-        (error) => console.error('Notes fetch error:', error)
-      )
-    );
+    return this.http.get<Note[]>(`${this.apiBase}/notes/user/${userId}`);
   }
 
   deleteNote(noteId: number): Observable<{ status: string }> {

@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
+import logging
 import os
+import sqlite3
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,6 +14,7 @@ from routers import auth
 from security import AccountContext, consume_rate_limit, require_roles
 
 router = APIRouter(prefix="/api/patchwork", tags=["Patchwork"])
+logger = logging.getLogger(__name__)
 
 
 class ShareCreate(BaseModel):
@@ -255,6 +258,8 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
             ).fetchone() is not None
             profile_ids = []
             profile_names = []
+            active_profile_ids = []
+            profile_names_available = True
             if outgoing or approved:
                 profile_ids = [
                     profile["profile_id"] for profile in conn.execute(
@@ -268,15 +273,22 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
                 ).fetchone()
                 path = auth_database.get_family_db_path(family["db_key"])
                 if not path.is_file():
-                    raise HTTPException(status_code=503, detail="Die freigegebene Familiendatenbank ist nicht verfügbar.")
-                calendar = database.get_db_connection(path)
-                try:
-                    names = {profile["id"]: profile["name"] for profile in calendar.execute(
-                        "SELECT id, name FROM users WHERE is_active = 1"
-                    )}
-                    profile_names = [names[profile_id] for profile_id in profile_ids if profile_id in names]
-                finally:
-                    calendar.close()
+                    profile_names_available = False
+                else:
+                    try:
+                        calendar = database.get_db_connection(path)
+                        try:
+                            names = {profile["id"]: profile["name"] for profile in calendar.execute(
+                                "SELECT id, name FROM users WHERE is_active = 1"
+                            )}
+                            active_profile_ids = [profile_id for profile_id in profile_ids if profile_id in names]
+                            profile_names = [names[profile_id] for profile_id in active_profile_ids]
+                        finally:
+                            calendar.close()
+                    except (OSError, sqlite3.Error):
+                        profile_names_available = False
+                if not profile_names_available:
+                    logger.warning("Familienmitglieder für Freigabe %s konnten nicht geladen werden.", row["id"])
             result.append({
                 "id": row["id"], "outgoing": outgoing, "family_name": row["family_name"],
                 "target_email": row["target_email"] if outgoing else None,
@@ -284,6 +296,8 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
                 "visible": not bool(row["hidden"]),
                 "approved": approved, "own_approval": own_approval, "profile_ids": profile_ids,
                 "profile_names": profile_names,
+                "active_profile_ids": active_profile_ids,
+                "profile_names_available": profile_names_available,
             })
         conn.commit()
         return result

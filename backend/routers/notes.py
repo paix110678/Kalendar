@@ -1,283 +1,156 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
-from pydantic import BaseModel
-from typing import Optional
 from datetime import datetime
-import database
-from security import require_authenticated, AccountContext
-import json
-from cryptography.fernet import Fernet
+import logging
 import os
-import base64
 from pathlib import Path
 
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+
+import database
+from security import AccountContext, require_authenticated
+
 router = APIRouter(prefix="/api/notes", tags=["notes"])
+logger = logging.getLogger(__name__)
+ENCRYPTION_KEY_FILE = Path(database.get_active_db_file()).parent / ".notes_key"
 
-# Encryption key management
-ENCRYPTION_KEY_FILE = os.path.join(os.path.dirname(database.get_active_db_file()), ".notes_key")
-print(f"[NOTES] Encryption key file location: {ENCRYPTION_KEY_FILE}")
 
-def _load_or_create_key():
-    """Load encryption key from file or create a new one"""
-    if os.path.exists(ENCRYPTION_KEY_FILE):
-        print(f"[NOTES] Loading encryption key from {ENCRYPTION_KEY_FILE}")
-        try:
-            with open(ENCRYPTION_KEY_FILE, 'r') as f:
-                key_str = f.read().strip()
-                if key_str:
-                    # Validate that it's a valid Fernet key
-                    Fernet(key_str.encode() if isinstance(key_str, str) else key_str)
-                    print(f"[NOTES] Successfully loaded key from file")
-                    return key_str.encode() if isinstance(key_str, str) else key_str
-        except Exception as e:
-            print(f"[NOTES] Failed to load key from file: {e}")
-    
-    # Generate new key
-    print("[NOTES] Generating new encryption key")
-    new_key = Fernet.generate_key()
-    new_key_str = new_key.decode()
-    
-    # Save it
+def _load_or_create_key() -> bytes:
     try:
-        os.makedirs(os.path.dirname(ENCRYPTION_KEY_FILE), exist_ok=True)
-        with open(ENCRYPTION_KEY_FILE, 'w') as f:
-            f.write(new_key_str)
-        print(f"[NOTES] Saved encryption key to {ENCRYPTION_KEY_FILE}")
-        os.chmod(ENCRYPTION_KEY_FILE, 0o600)  # Make it readable only by owner
-    except Exception as e:
-        print(f"[NOTES] WARNING: Could not save key to file: {e}")
-    
-    return new_key
+        key = ENCRYPTION_KEY_FILE.read_bytes().strip()
+    except FileNotFoundError:
+        ENCRYPTION_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        key = Fernet.generate_key()
+        try:
+            fd = os.open(ENCRYPTION_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            key = ENCRYPTION_KEY_FILE.read_bytes().strip()
+        else:
+            with os.fdopen(fd, "wb") as file:
+                file.write(key)
+    Fernet(key)
+    return key
 
-# Try to load from env first, otherwise use file-based approach
-ENCRYPTION_KEY_STR = os.environ.get("NOTES_ENCRYPTION_KEY", None)
-if ENCRYPTION_KEY_STR:
-    print(f"[NOTES] Using NOTES_ENCRYPTION_KEY from environment")
-    ENCRYPTION_KEY = ENCRYPTION_KEY_STR.encode() if isinstance(ENCRYPTION_KEY_STR, str) else ENCRYPTION_KEY_STR
-else:
-    print(f"[NOTES] NOTES_ENCRYPTION_KEY not in environment, using file-based key")
-    ENCRYPTION_KEY = _load_or_create_key()
 
-try:
-    cipher_suite = Fernet(ENCRYPTION_KEY)
-    print("[NOTES] Cipher suite initialized successfully")
-except Exception as e:
-    print(f"[NOTES] ERROR initializing cipher suite: {e}")
-    print(f"[NOTES] Key type: {type(ENCRYPTION_KEY)}, Key length: {len(ENCRYPTION_KEY) if ENCRYPTION_KEY else 0}")
-    raise
+def _create_cipher_suite() -> MultiFernet:
+    primary_key = os.environ.get("NOTES_ENCRYPTION_KEY")
+    previous_key = os.environ.get("NOTES_PREVIOUS_ENCRYPTION_KEY")
+    if previous_key and not primary_key:
+        raise ValueError("NOTES_PREVIOUS_ENCRYPTION_KEY requires NOTES_ENCRYPTION_KEY.")
+    keys = [Fernet(primary_key.encode() if primary_key else _load_or_create_key())]
+    if previous_key:
+        keys.append(Fernet(previous_key.encode()))
+    return MultiFernet(keys)
+
+
+cipher_suite = _create_cipher_suite()
 
 
 class NotePayload(BaseModel):
     title: str
     content: str
-    priority: int  # 1=low, 2=medium, 3=high
-    reminder_date: Optional[str] = None  # ISO format
-    user_id: int
-
-
-class NoteResponse(BaseModel):
-    id: int
-    title: str
-    content: str
     priority: int
-    reminder_date: Optional[str]
+    reminder_date: str | None = None
     user_id: int
-    created_at: str
-    updated_at: str
 
 
-def _encrypt(text: str) -> str:
+def _require_owner(actor: AccountContext, user_id: int) -> None:
+    if actor.profile_id is None or actor.profile_id != user_id:
+        raise HTTPException(status_code=404, detail="Notiz nicht gefunden.")
+
+
+def _decrypt(value: str, note_id: int) -> str:
     try:
-        encrypted = cipher_suite.encrypt(text.encode())
-        result = encrypted.decode()
-        print(f"[NOTES] Encrypted '{text[:20]}...' -> {result[:30]}...")
-        return result
-    except Exception as e:
-        print(f"[NOTES] ENCRYPTION ERROR: {e}")
-        raise
-
-
-def _decrypt(encrypted_text: str) -> str:
-    try:
-        if isinstance(encrypted_text, str):
-            encrypted_text = encrypted_text.encode()
-        decrypted = cipher_suite.decrypt(encrypted_text)
-        result = decrypted.decode()
-        print(f"[NOTES] Decrypted {str(encrypted_text)[:30]}... -> '{result[:20]}...'")
-        return result
-    except Exception as e:
-        print(f"[NOTES] DECRYPTION ERROR for '{encrypted_text[:50] if encrypted_text else 'None'}...': {e}")
-        import traceback
-        traceback.print_exc()
-        raise
-
-
-def _init_notes_table():
-    conn = database.get_db_connection()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS notes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            title TEXT NOT NULL,
-            content TEXT NOT NULL,
-            priority INTEGER NOT NULL DEFAULT 1,
-            reminder_date TEXT,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (user_id) REFERENCES users(id)
-        )
-    """)
-    conn.commit()
-    conn.close()
-
-
-@router.on_event("startup")
-async def startup_event():
-    _init_notes_table()
+        return cipher_suite.decrypt(value.encode()).decode()
+    except (InvalidToken, UnicodeDecodeError, UnicodeEncodeError) as error:
+        logger.error("Notiz %s konnte nicht entschlüsselt werden.", note_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Eine Notiz konnte nicht entschlüsselt werden. Bitte prüfe den Verschlüsselungsschlüssel.",
+        ) from error
 
 
 @router.post("/create", status_code=status.HTTP_201_CREATED)
 async def create_note(note: NotePayload, actor: AccountContext = Depends(require_authenticated)):
-    print(f"[NOTES] Create note request received")
-    print(f"[NOTES] Title: {note.title} (type: {type(note.title)})")
-    print(f"[NOTES] Content: {note.content} (type: {type(note.content)})")
-    print(f"[NOTES] Priority: {note.priority} (type: {type(note.priority)})")
-    print(f"[NOTES] Reminder: {note.reminder_date}")
-    print(f"[NOTES] User ID: {note.user_id} (type: {type(note.user_id)})")
-    print(f"[NOTES] Actor: {actor.id} ({actor.display_name})")
-    
+    _require_owner(actor, note.user_id)
     conn = database.get_db_connection()
     try:
-        print(f"[NOTES] Encrypting title...")
-        encrypted_title = _encrypt(note.title)
-        print(f"[NOTES] Encrypting content...")
-        encrypted_content = _encrypt(note.content)
-        print(f"[NOTES] Encryption complete, inserting into database...")
-        
         cursor = conn.execute(
             """
             INSERT INTO notes (user_id, title, content, priority, reminder_date, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             """,
-            (note.user_id, encrypted_title, encrypted_content, note.priority, note.reminder_date),
+            (note.user_id, cipher_suite.encrypt(note.title.encode()).decode(),
+             cipher_suite.encrypt(note.content.encode()).decode(), note.priority, note.reminder_date),
         )
         conn.commit()
-        note_id = cursor.lastrowid
-        print(f"[NOTES] Note created successfully with ID: {note_id}")
-        
         return {
-            "id": note_id,
-            "title": note.title,
-            "content": note.content,
-            "priority": note.priority,
-            "reminder_date": note.reminder_date,
-            "user_id": note.user_id,
-            "created_at": datetime.now().isoformat(),
-            "updated_at": datetime.now().isoformat(),
+            "id": cursor.lastrowid, "title": note.title, "content": note.content,
+            "priority": note.priority, "reminder_date": note.reminder_date, "user_id": note.user_id,
+            "created_at": datetime.now().isoformat(), "updated_at": datetime.now().isoformat(),
         }
-    except Exception as e:
-        print(f"[NOTES] ERROR: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        conn.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
     finally:
         conn.close()
 
 
 @router.get("/user/{user_id}")
 async def get_user_notes(user_id: int, actor: AccountContext = Depends(require_authenticated)):
-    print(f"[NOTES] Get notes request for user: {user_id}")
-    print(f"[NOTES] Actor: {actor.id} ({actor.display_name})")
-    
+    _require_owner(actor, user_id)
     conn = database.get_db_connection()
     try:
-        notes = conn.execute(
+        rows = conn.execute(
             "SELECT * FROM notes WHERE user_id = ? ORDER BY priority DESC, created_at DESC",
             (user_id,),
         ).fetchall()
-        
-        print(f"[NOTES] Found {len(notes)} notes for user {user_id}")
-        
-        result = []
-        for note in notes:
-            try:
-                print(f"[NOTES] Processing note {note['id']}: title_encrypted={note['title'][:30]}..., content_encrypted={note['content'][:30]}...")
-                decrypted_title = _decrypt(note["title"])
-                decrypted_content = _decrypt(note["content"])
-                print(f"[NOTES] Successfully decrypted note {note['id']}")
-            except Exception as decrypt_err:
-                print(f"[NOTES] Decryption error for note {note['id']}: {decrypt_err}")
-                import traceback
-                traceback.print_exc()
-                # Provide fallback instead of skipping
-                decrypted_title = "[Verschlüsselung fehlgeschlagen]"
-                decrypted_content = ""
-                continue  # Skip this note if decryption fails
-            
-            result.append({
-                "id": note["id"],
-                "title": decrypted_title,
-                "content": decrypted_content,
-                "priority": note["priority"],
-                "reminder_date": note["reminder_date"],
-                "user_id": note["user_id"],
-                "created_at": note["created_at"],
-                "updated_at": note["updated_at"],
-            })
-        
-        print(f"[NOTES] Returning {len(result)} successfully decrypted notes")
-        return result
-    except Exception as e:
-        print(f"[NOTES] ERROR fetching notes: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+        return [
+            {
+                "id": row["id"], "title": _decrypt(row["title"], row["id"]),
+                "content": _decrypt(row["content"], row["id"]), "priority": row["priority"],
+                "reminder_date": row["reminder_date"], "user_id": row["user_id"],
+                "created_at": row["created_at"], "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]
     finally:
         conn.close()
 
 
 @router.delete("/{note_id}")
 async def delete_note(note_id: int, actor: AccountContext = Depends(require_authenticated)):
+    if actor.profile_id is None:
+        raise HTTPException(status_code=404, detail="Notiz nicht gefunden.")
     conn = database.get_db_connection()
     try:
-        conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        cursor = conn.execute("DELETE FROM notes WHERE id = ? AND user_id = ?", (note_id, actor.profile_id))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Notiz nicht gefunden.")
         conn.commit()
         return {"status": "deleted"}
-    except Exception as e:
-        conn.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
     finally:
         conn.close()
 
 
 @router.put("/{note_id}")
 async def update_note(note_id: int, note: NotePayload, actor: AccountContext = Depends(require_authenticated)):
+    _require_owner(actor, note.user_id)
     conn = database.get_db_connection()
     try:
-        encrypted_title = _encrypt(note.title)
-        encrypted_content = _encrypt(note.content)
-        
-        conn.execute(
+        cursor = conn.execute(
             """
             UPDATE notes
             SET title = ?, content = ?, priority = ?, reminder_date = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
+            WHERE id = ? AND user_id = ?
             """,
-            (encrypted_title, encrypted_content, note.priority, note.reminder_date, note_id),
+            (cipher_suite.encrypt(note.title.encode()).decode(), cipher_suite.encrypt(note.content.encode()).decode(),
+             note.priority, note.reminder_date, note_id, actor.profile_id),
         )
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Notiz nicht gefunden.")
         conn.commit()
-        
         return {
-            "id": note_id,
-            "title": note.title,
-            "content": note.content,
-            "priority": note.priority,
-            "reminder_date": note.reminder_date,
-            "user_id": note.user_id,
-            "updated_at": datetime.now().isoformat(),
+            "id": note_id, "title": note.title, "content": note.content,
+            "priority": note.priority, "reminder_date": note.reminder_date,
+            "user_id": note.user_id, "updated_at": datetime.now().isoformat(),
         }
-    except Exception as e:
-        conn.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
     finally:
         conn.close()

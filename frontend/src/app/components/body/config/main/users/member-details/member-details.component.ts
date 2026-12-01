@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import {
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   EventEmitter,
   Input,
   OnInit,
@@ -12,10 +13,12 @@ import {
   inject,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { EMPTY, Subscription, TimeoutError, asyncScheduler, catchError, finalize, firstValueFrom, observeOn, switchMap, timeout } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { EMPTY, Subscription, TimeoutError, asyncScheduler, catchError, finalize, firstValueFrom, observeOn, switchMap, takeUntil, timeout } from 'rxjs';
 import { ApiService, GERMAN_STATES, PersonEventType, PlanAssignment, PlanConflict, PlanConflictResolution, PlanDefinition, PlanSubject } from '../../../../../../services/api.service';
 import { CalendarService, Category, User } from '../../../../../../services/calendar.service';
 import { ToastService } from '../../../../../../services/toast.service';
+import { SessionBoundaryService } from '../../../../../../services/session-boundary.service';
 import { ActionFooterComponent, AdminEditorActions } from '../../../action-footer/action-footer.component';
 
 type ConflictAction = '' | 'delete' | 'move';
@@ -50,6 +53,8 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
   private readonly calendarService = inject(CalendarService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly toastService = inject(ToastService);
+  private readonly sessionBoundary = inject(SessionBoundaryService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly daysOfWeek = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
   readonly dayAbbreviations: Record<string, string> = {
@@ -271,6 +276,8 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
     this.apiService.getPlans().pipe(
       timeout({ first: 15000 }),
       observeOn(asyncScheduler),
+      takeUntil(this.sessionBoundary.changes$),
+      takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: (plans) => {
         if (this.user.id !== userId) return;
@@ -438,6 +445,10 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
 
   async saveChanges(): Promise<void> {
     const userId = this.user.id;
+    const sessionVersion = this.sessionBoundary.version;
+    const isCurrent = () => !this.destroyRef.destroyed && this.user.id === userId
+      && this.sessionBoundary.hasAccount && this.sessionBoundary.version === sessionVersion;
+    if (!isCurrent()) return;
     const profileSnapshotToSave = this.profileSnapshot();
     const profileToSave = {
       name: this.name.trim(),
@@ -462,9 +473,10 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
         this.publishEditorActions();
         if (profileToSave.state_code) {
           await firstValueFrom(this.calendarService.ensureHolidayState(profileToSave.state_code).pipe(timeout({ first: 30000 })));
+          if (!isCurrent()) return;
         }
         await firstValueFrom(this.calendarService.updateUserProfile(userId, profileToSave));
-        if (this.user.id !== userId) return;
+        if (!isCurrent()) return;
         this.savedProfileSnapshot = profileSnapshotToSave;
         this.profileMessage = profileToSave.state_code
           ? 'Einstellungen gespeichert; Ferien und Feiertage wurden aktualisiert.'
@@ -475,15 +487,15 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
         this.applyPlan();
       }
     } catch (error: unknown) {
-      if (this.user.id !== userId) return;
+      if (!isCurrent()) return;
       this.profileError = 'Änderungen konnten nicht vollständig gespeichert werden. Bitte prüfen und erneut versuchen.';
       if (error instanceof TimeoutError) this.toastService.show(false, this.profileError);
     } finally {
-      if (this.user.id === userId) {
+      if (isCurrent()) {
         this.profileSaving = false;
         this.publishEditorActions();
+        this.changeDetector.markForCheck();
       }
-      this.changeDetector.markForCheck();
     }
   }
 
@@ -597,15 +609,19 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
     }
 
     const userId = this.user.id;
+    const sessionVersion = this.sessionBoundary.version;
     this.planApplying = true;
     this.publishEditorActions();
     this.calendarService.applyPlan(userId, plan.id, this.assignmentTitle.trim(), subjects, resolutions).pipe(
       observeOn(asyncScheduler),
+      takeUntil(this.sessionBoundary.changes$),
+      takeUntilDestroyed(this.destroyRef),
       catchError((error: HttpErrorResponse) => {
         if (this.user.id === userId) this.handlePlanError(error);
         return EMPTY;
       }),
       finalize(() => {
+        if (this.destroyRef.destroyed || this.sessionBoundary.version !== sessionVersion) return;
         this.planApplying = false;
         this.publishEditorActions();
         this.changeDetector.markForCheck();

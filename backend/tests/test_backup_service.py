@@ -1,11 +1,13 @@
 import json
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 import auth_database
 import backup_service
 import database
 import pytest
+from cryptography.fernet import Fernet
 
 
 def _insert_profile(conn, profile_id, name, role):
@@ -147,3 +149,276 @@ def test_validate_backup_rejects_authentication_tables():
         match="keine Login- oder Authentifizierungsdaten",
     ):
         backup_service._validate_backup(payload)
+
+
+@pytest.mark.parametrize("user_version", [0, 17, 2147483647])
+def test_restore_legacy_backup_preserves_notes_and_recovery_backup(tmp_path, monkeypatch, user_version):
+    live_db = tmp_path / "calendar.sqlite3"
+    monkeypatch.setattr(database, "DB_FILE", str(live_db))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    database.init_db()
+    conn = database.get_db_connection()
+    try:
+        _insert_profile(conn, 99, "Vorher", "adult")
+        conn.commit()
+    finally:
+        conn.close()
+
+    cipher = Fernet(Fernet.generate_key())
+    title = cipher.encrypt(b"Notiz").decode()
+    content = cipher.encrypt(b"Inhalt").decode()
+    legacy_db = tmp_path / "legacy.sqlite3"
+    legacy = sqlite3.connect(legacy_db)
+    legacy.row_factory = sqlite3.Row
+    try:
+        legacy.execute(
+            """CREATE TABLE users (
+                   id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
+                   current_points INTEGER DEFAULT 0, status_school TEXT DEFAULT 'GREEN',
+                   status_sport TEXT DEFAULT 'BASE', color_code TEXT DEFAULT '#228be6'
+               )"""
+        )
+        legacy.execute(
+            """CREATE TABLE notes (
+                   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL,
+                   content TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 1,
+                   reminder_date TEXT, created_at TEXT, updated_at TEXT,
+                   FOREIGN KEY (user_id) REFERENCES users(id)
+               )"""
+        )
+        legacy.execute("INSERT INTO users (id, name, role) VALUES (7, 'Alt', 'child_10')")
+        legacy.execute("INSERT INTO notes (id, user_id, title, content) VALUES (8, 7, ?, ?)", (title, content))
+        legacy.execute(f"PRAGMA user_version = {user_version}")
+        legacy.execute("PRAGMA application_id = 1262570545")
+        legacy.commit()
+        payload = backup_service._serialize_connection(legacy, datetime.now(timezone.utc).isoformat())
+    finally:
+        legacy.close()
+    original = legacy_db.read_bytes()
+
+    result = backup_service.restore_uploaded_backup(payload)
+    assert legacy_db.read_bytes() == original
+    restored = database.get_db_connection()
+    try:
+        profile = restored.execute("SELECT id, name, is_active FROM users").fetchone()
+        note = restored.execute("SELECT user_id, title, content FROM notes").fetchone()
+        assert tuple(profile) == (7, "Alt", 1)
+        assert note["user_id"] == 7
+        assert cipher.decrypt(note["title"].encode()) == b"Notiz"
+        assert cipher.decrypt(note["content"].encode()) == b"Inhalt"
+        assert restored.execute("PRAGMA user_version").fetchone()[0] == user_version
+        assert restored.execute("PRAGMA application_id").fetchone()[0] == 1262570545
+    finally:
+        restored.close()
+
+    recovery = backup_service._load_backup(backup_service.download_backup(result["recovery_backup_id"]))
+    recovered_users = next(table for table in recovery["tables"] if table["name"] == "users")
+    assert any("Vorher" in row for row in recovered_users["rows"])
+
+    assert backup_service.migrate_backup_files() == []
+    uploaded_path = backup_service.download_backup(result["restored_backup_id"])
+    migrated_bytes = uploaded_path.read_bytes()
+    migrated = backup_service._load_backup(uploaded_path)
+    migrated_notes = next(table for table in migrated["tables"] if table["name"] == "notes")
+    assert cipher.decrypt(migrated_notes["rows"][0][migrated_notes["columns"].index("content")].encode()) == b"Inhalt"
+    assert migrated["database"]["user_version"] == user_version
+    assert migrated["database"]["application_id"] == 1262570545
+    assert backup_service.migrate_backup_files() == []
+    assert uploaded_path.read_bytes() == migrated_bytes
+
+
+@pytest.mark.parametrize("user_version", [0, 23, 2147483647])
+def test_migrating_unchanged_backup_does_not_rewrite_it(tmp_path, monkeypatch, user_version):
+    monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    database.init_db()
+    conn = database.get_db_connection()
+    try:
+        _insert_profile(conn, 7, "Kind", "child_10")
+        category_id = conn.execute("SELECT id FROM categories WHERE value = 'school'").fetchone()["id"]
+        task_id = conn.execute(
+            "INSERT INTO tasks (title, color, category_id) VALUES ('Mathematik', '#228be6', ?)",
+            (category_id,),
+        ).lastrowid
+        event_id = conn.execute(
+            "INSERT INTO person_event_types (user_id, name, color) VALUES (7, 'Alt', '#000000')"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO task_event_type_migrations (event_type_id, task_id) VALUES (?, ?)",
+            (event_id, task_id),
+        )
+        conn.execute(
+            """INSERT INTO time_blocks
+               (user_id, title, short_title, day_of_week, start_time, end_time, type, color, person_event_type_id)
+               VALUES (7, 'Alt', 'Alt', 'Montag', '08:00', '09:00', 'school', '#000000', ?)""",
+            (event_id,),
+        )
+        conn.execute(f"PRAGMA user_version = {user_version}")
+        conn.commit()
+    finally:
+        conn.close()
+
+    database.init_db()
+    conn = database.get_db_connection()
+    try:
+        event = conn.execute("SELECT name, color FROM person_event_types WHERE id = ?", (event_id,)).fetchone()
+        block = conn.execute("SELECT title, short_title, color FROM time_blocks").fetchone()
+        revision = conn.execute("SELECT revision FROM family_data_revision WHERE id = 1").fetchone()[0]
+        assert tuple(event) == ("Mathematik", "#228be6")
+        assert tuple(block) == ("Mathematik", "Mathem", "#228be6")
+    finally:
+        conn.close()
+    database.init_db()
+    conn = database.get_db_connection()
+    try:
+        assert conn.execute("SELECT revision FROM family_data_revision WHERE id = 1").fetchone()[0] == revision
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == user_version
+    finally:
+        conn.close()
+
+    backup_id = backup_service.create_backup()["id"]
+    path = backup_service.download_backup(backup_id)
+    original = path.read_bytes()
+    assert backup_service.migrate_backup_files() == []
+    assert path.read_bytes() == original
+    assert backup_service.migrate_backup_files() == []
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("replace_fails", [False, True])
+def test_backup_migration_preserves_existing_migrating_file_and_failed_original(tmp_path, monkeypatch, replace_fails):
+    live = tmp_path / "calendar.sqlite3"
+    monkeypatch.setattr(database, "DB_FILE", str(live))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(backup_service, "_migration_errors", {})
+    database.init_db()
+    legacy = sqlite3.connect(tmp_path / "legacy.sqlite3")
+    legacy.row_factory = sqlite3.Row
+    try:
+        legacy.execute(
+            """CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
+               current_points INTEGER DEFAULT 0, status_school TEXT DEFAULT 'GREEN',
+               status_sport TEXT DEFAULT 'BASE', color_code TEXT DEFAULT '#228be6')"""
+        )
+        legacy.execute("INSERT INTO users (id, name, role) VALUES (1, 'Alt', 'adult')")
+        legacy.commit()
+        payload = backup_service._serialize_connection(legacy, datetime.now(timezone.utc).isoformat())
+    finally:
+        legacy.close()
+    backup_dir = backup_service.get_backup_directory()
+    backup_dir.mkdir(parents=True)
+    path = backup_service.get_backup_path("legacy")
+    backup_service._write_backup(payload, path)
+    original = path.read_bytes()
+    existing = path.with_suffix(".json.migrating")
+    existing.write_bytes(b"existing intermediate data")
+
+    if replace_fails:
+        original_replace = backup_service.os.replace
+
+        def fail_final_replace(source, destination):
+            if Path(destination) == path:
+                raise PermissionError("simulated replacement failure")
+            return original_replace(source, destination)
+
+        monkeypatch.setattr(backup_service.os, "replace", fail_final_replace)
+    failures = backup_service.migrate_backup_files()
+    assert existing.read_bytes() == b"existing intermediate data"
+    if replace_fails:
+        assert [failure["file"] for failure in failures] == ["legacy.json"]
+        assert path.read_bytes() == original
+        monkeypatch.setattr(backup_service.os, "replace", original_replace)
+        assert backup_service.migrate_backup_files() == []
+    else:
+        assert failures == []
+    migrated = backup_service._load_backup(path)
+    users = next(table for table in migrated["tables"] if table["name"] == "users")
+    assert "is_active" in users["columns"]
+    assert existing.read_bytes() == b"existing intermediate data"
+    assert not list(backup_dir.glob(".backup-*.json.tmp"))
+
+
+def test_backup_migration_keeps_unreadable_file_and_continues(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(backup_service, "_migration_errors", {})
+    database.init_db()
+    valid_id = backup_service.create_backup()["id"]
+    valid_path = backup_service.download_backup(valid_id)
+    original_valid = valid_path.read_bytes()
+    broken_path = backup_service.get_backup_directory() / "broken.json"
+    broken_bytes = b"{invalid json"
+    broken_path.write_bytes(broken_bytes)
+
+    failures = backup_service.migrate_backup_files()
+
+    assert [failure["file"] for failure in failures] == ["broken.json"]
+    assert broken_path.read_bytes() == broken_bytes
+    assert valid_path.read_bytes() == original_valid
+    backups, errors = backup_service.list_backups()
+    assert [backup["id"] for backup in backups] == [valid_id]
+    assert [error["file"] for error in errors] == ["broken.json"]
+
+
+@pytest.mark.parametrize("failure", ["replace", "commit", "recovery"])
+def test_restore_recovers_or_keeps_snapshot_on_failure(tmp_path, monkeypatch, failure):
+    live_db = tmp_path / "calendar.sqlite3"
+    auth_db = tmp_path / "auth.sqlite3"
+    staged_db = tmp_path / "staged.sqlite3"
+    monkeypatch.setattr(database, "DB_FILE", str(live_db))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", auth_db)
+    monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    database.init_db()
+    database.init_db(staged_db)
+    for path, name in [(live_db, "Vorher"), (staged_db, "Nachher")]:
+        conn = database.get_db_connection(path)
+        try:
+            _insert_profile(conn, 1, name, "adult")
+            conn.commit()
+        finally:
+            conn.close()
+    auth_database.init_auth_db()
+    auth_conn = auth_database.get_auth_connection()
+    try:
+        family_id = auth_conn.execute("SELECT id FROM families WHERE db_key = 'default'").fetchone()["id"]
+        _create_account(auth_conn, family_id, 1, "test@example.invalid", 1)
+        auth_conn.commit()
+    finally:
+        auth_conn.close()
+    links = backup_service._family_profile_links(live_db)
+
+    class CommitFailure(sqlite3.Connection):
+        def commit(self):
+            raise sqlite3.OperationalError("simulated commit failure")
+
+    def failing_connection():
+        conn = sqlite3.connect(auth_db, factory=CommitFailure)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    original_replace = backup_service.os.replace
+    replacements = 0
+
+    def fail_rollback(source, destination):
+        nonlocal replacements
+        if Path(destination) == live_db:
+            replacements += 1
+            if (replacements == 1 and failure == "replace") or (
+                replacements == 2 and failure == "recovery"
+            ):
+                raise OSError("simulated replacement failure")
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(auth_database, "get_auth_connection", failing_connection)
+    monkeypatch.setattr(backup_service.os, "replace", fail_rollback)
+    expected_error = sqlite3.OperationalError if failure == "commit" else OSError
+    with pytest.raises(expected_error):
+        backup_service._replace_database_and_profile_links(live_db, staged_db, links)
+
+    snapshots = list(tmp_path.glob(".database-*.sqlite3"))
+    assert len(snapshots) == (1 if failure == "recovery" else 0)
+    recovered_path = snapshots[0] if failure == "recovery" else live_db
+    with sqlite3.connect(recovered_path) as recovered:
+        assert recovered.execute("SELECT name FROM users WHERE id = 1").fetchone()[0] == "Vorher"
+    with sqlite3.connect(auth_db) as auth:
+        assert auth.execute("SELECT profile_id FROM accounts WHERE id = 1").fetchone()[0] == 1

@@ -137,18 +137,7 @@ from fastapi.exceptions import RequestValidationError
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
-    if request.url.path == "/api/recipes" or request.url.path.startswith(("/api/school/", "/api/sport/", "/api/recipes/")):
-        return JSONResponse(status_code=422, content={"detail": "Ungültige Eingabe."})
-    print(f"[VALIDATION ERROR] Path: {request.url.path}")
-    print(f"[VALIDATION ERROR] Method: {request.method}")
-    print(f"[VALIDATION ERROR] Errors: {exc.errors()}")
-    return JSONResponse(
-        status_code=422,
-        content={
-            "detail": exc.errors(),
-            "body": await request.body(),
-        },
-    )
+    return JSONResponse(status_code=422, content={"detail": "Ungültige Eingabe."})
 
 
 @app.middleware("http")
@@ -168,6 +157,13 @@ async def authenticate_api_requests(request, call_next):
             headers={"Cache-Control": "no-store"},
         )
     actor, csrf_hash = session
+    expected_account = request.headers.get("X-Expected-Account")
+    if expected_account is not None and expected_account != str(actor.id):
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Die Anmeldung hat sich geändert. Bitte versuche es erneut.", "code": "session_changed"},
+            headers={"Cache-Control": "no-store"},
+        )
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         csrf_cookie = request.cookies.get(CSRF_COOKIE)
         csrf_header = request.headers.get("X-CSRF-Token")
@@ -217,7 +213,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["Content-Type", "X-CSRF-Token"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "X-Expected-Account"],
     expose_headers=["X-CSRF-Token"],
 )
 

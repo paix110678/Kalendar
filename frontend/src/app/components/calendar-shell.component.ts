@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, inject, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, inject, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CalendarHeaderComponent } from './header/calendar-header/calendar-header.component';
 import { CalendarBodyComponent } from './body/calendar-body.component';
@@ -14,6 +14,10 @@ import { ShoppingListComponent } from './body/shopping-list/shopping-list.compon
 import { RecipesComponent } from './body/recipes/recipes.component';
 import { SchoolComponent } from './body/school/school.component';
 import { SportComponent } from './body/sport/sport.component';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { distinctUntilChanged, map } from 'rxjs';
+import { accountSessionKey } from '../services/session-boundary.service';
+import { CrossTabSessionService } from '../services/cross-tab-session.service';
 
 @Component({
   selector: 'app-calendar-shell',
@@ -44,6 +48,8 @@ export class CalendarShellComponent {
   public readonly authService = inject(AuthService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   public readonly authState$ = this.authService.state$;
+  public readonly crossTabStorageAvailable$ = inject(CrossTabSessionService).storageAvailable$;
+  public readonly accountSessionKey = accountSessionKey;
   public authHeaderTitle = 'Anmeldung';
   public authHeaderShowBack = false;
   @ViewChild(AuthComponent) public authComponent?: AuthComponent;
@@ -54,6 +60,25 @@ export class CalendarShellComponent {
   public isCapturingScreenshot = false;
   public screenshotDataUrl: string | null = null;
   public screenshotError = '';
+  private screenshotVersion = 0;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.screenshotVersion++);
+    this.authState$.pipe(
+      map((state) => accountSessionKey(state?.account ?? null)),
+      distinctUntilChanged(),
+      takeUntilDestroyed(),
+    ).subscribe(() => {
+      this.showAdminPage = false;
+      this.showAccountProfile = false;
+      this.showErrorReport = false;
+      this.activeMenuPage = null;
+      this.screenshotVersion++;
+      this.isCapturingScreenshot = false;
+      this.screenshotDataUrl = null;
+      this.screenshotError = '';
+    });
+  }
 
   public openAdminPage(): void {
     this.showErrorReport = false;
@@ -105,6 +130,7 @@ export class CalendarShellComponent {
   public async openErrorReport(): Promise<void> {
     if (this.isCapturingScreenshot || this.showErrorReport) return;
 
+    const screenshotVersion = this.screenshotVersion;
     this.showAccountProfile = false;
     this.isCapturingScreenshot = true;
     this.screenshotDataUrl = null;
@@ -115,9 +141,11 @@ export class CalendarShellComponent {
       await new Promise<void>((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
       });
+      if (screenshotVersion !== this.screenshotVersion) return;
       const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
       const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
       const html2canvas = (await import('html2canvas/dist/html2canvas.esm.js')).default;
+      if (screenshotVersion !== this.screenshotVersion) return;
       const canvas = await html2canvas(document.documentElement, {
         backgroundColor: '#ffffff',
         height: viewportHeight,
@@ -134,14 +162,20 @@ export class CalendarShellComponent {
           this.normalizeUnsupportedColors(clonedDocument);
         },
       });
-      this.screenshotDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      if (screenshotVersion === this.screenshotVersion) {
+        this.screenshotDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      }
     } catch (error) {
-      console.error('Screenshot für Fehlerbericht konnte nicht erstellt werden:', error);
-      this.screenshotError = 'Der Screenshot konnte nicht erstellt werden. Du kannst den Bericht trotzdem ohne Bild senden.';
+      if (screenshotVersion === this.screenshotVersion) {
+        console.error('Screenshot für Fehlerbericht konnte nicht erstellt werden:', error);
+        this.screenshotError = 'Der Screenshot konnte nicht erstellt werden. Du kannst den Bericht trotzdem ohne Bild senden.';
+      }
     } finally {
-      this.isCapturingScreenshot = false;
-      this.showErrorReport = true;
-      this.changeDetector.detectChanges();
+      if (screenshotVersion === this.screenshotVersion) {
+        this.isCapturingScreenshot = false;
+        this.showErrorReport = true;
+        this.changeDetector.detectChanges();
+      }
     }
   }
 

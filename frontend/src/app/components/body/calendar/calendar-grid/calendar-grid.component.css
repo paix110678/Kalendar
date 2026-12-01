@@ -1,4 +1,5 @@
 .calendar-scroll-viewport {
+  position: relative;
   flex: 1;
   overflow: hidden !important;
   border-radius: 20px;
@@ -6,6 +7,19 @@
   height: 100% !important;
   padding: 0 0 6px !important;
   box-sizing: border-box;
+}
+
+.shared-calendar-error {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #a61e4d;
+  border-radius: 8px;
+  background: #fff0f3;
+  color: #861b3c;
 }
 
 .calendar-main-layout-wrapper {

@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { BehaviorSubject, Observable, Subject, catchError, forkJoin, map, merge, of, switchMap, timer } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, catchError, distinctUntilChanged, fromEvent, map, merge, of, startWith, switchMap, timer } from 'rxjs';
 import { AuthService } from './auth.service';
 
 export interface PatchworkShare {
@@ -15,6 +15,8 @@ export interface PatchworkShare {
   own_approval: boolean;
   profile_ids: number[];
   profile_names: string[];
+  active_profile_ids?: number[];
+  profile_names_available?: boolean;
 }
 
 export interface PatchworkCalendar {
@@ -67,28 +69,67 @@ export class PatchworkService {
   private readonly refreshSubject = new Subject<void>();
   private readonly calendarsSubject = new BehaviorSubject<PatchworkCalendar[]>([]);
   readonly calendars$ = this.calendarsSubject.asObservable();
+  private readonly loadErrorSubject = new BehaviorSubject<string | null>(null);
+  readonly loadError$ = this.loadErrorSubject.asObservable();
 
   constructor(private readonly http: HttpClient, auth: AuthService) {
     auth.state$.pipe(
       switchMap(({ account }) => {
         this.calendarsSubject.next([]);
-        if (!account || !['admin', 'adult'].includes(account.role)) return of([] as PatchworkCalendar[]);
-        return merge(timer(0, 10000), this.refreshSubject).pipe(
-          switchMap(() => this.list().pipe(
-            switchMap((shares) => {
-              const incoming = shares.filter((share) => !share.outgoing && share.accepted && share.approved);
-              return incoming.length
-                ? forkJoin(incoming.map((share) => this.calendar(share.id).pipe(map((calendar) => ({ ...calendar, visible: share.visible })))))
-                : of([]);
-            }),
-            catchError((error: unknown) => {
-              console.error('Freigegebene Kalender konnten nicht geladen werden:', error);
-              return of([] as PatchworkCalendar[]);
-            }),
-          )),
+        this.loadErrorSubject.next(null);
+        if (!account || !['admin', 'adult'].includes(account.role)) return EMPTY;
+        return fromEvent(document, 'visibilitychange').pipe(
+          startWith(null),
+          map(() => document.visibilityState === 'visible'),
+          distinctUntilChanged(),
+          switchMap((visible) => {
+            if (!visible) {
+              this.calendarsSubject.next([]);
+              this.loadErrorSubject.next(null);
+              return EMPTY;
+            }
+            return merge(timer(0, 10000), this.refreshSubject).pipe(
+              switchMap(() => this.list().pipe(
+                switchMap((shares) => {
+                  const incoming = shares.filter((share) => !share.outgoing && share.accepted && share.approved);
+                  const eligible = new Map(incoming.map((share) => [share.id, share]));
+                  const order = new Map(incoming.map((share, index) => [share.id, index]));
+                  this.calendarsSubject.next(this.calendarsSubject.value
+                    .filter((calendar) => {
+                      const share = eligible.get(calendar.id);
+                      return share !== undefined && share.profile_names_available !== false &&
+                        share.active_profile_ids !== undefined &&
+                        share.permission === calendar.permission &&
+                        share.active_profile_ids.length === calendar.profiles.length &&
+                        calendar.profiles.every((profile) => share.active_profile_ids!.includes(profile.id));
+                    })
+                    .map((calendar) => ({ ...calendar, visible: eligible.get(calendar.id)!.visible })));
+                  this.loadErrorSubject.next(null);
+                  return merge(...incoming.map((share) => this.calendar(share.id).pipe(
+                    map((calendar) => ({ id: share.id, calendar: { ...calendar, visible: share.visible }, order })),
+                    catchError((error: unknown) => {
+                      console.error('Ein freigegebener Kalender konnte nicht geladen werden:', error);
+                      this.loadErrorSubject.next('Einige freigegebene Kalender konnten nicht geladen werden.');
+                      return of({ id: share.id, calendar: null, order });
+                    }),
+                  )));
+                }),
+                catchError((error: unknown) => {
+                  console.error('Freigegebene Kalender konnten nicht geladen werden:', error);
+                  this.calendarsSubject.next([]);
+                  this.loadErrorSubject.next('Freigegebene Kalender konnten nicht geladen werden.');
+                  return EMPTY;
+                }),
+              )),
+            );
+          }),
         );
       }),
-    ).subscribe((calendars) => this.calendarsSubject.next(calendars));
+    ).subscribe(({ id, calendar, order }) => {
+      const others = this.calendarsSubject.value.filter((item) => item.id !== id);
+      this.calendarsSubject.next((calendar ? [...others, calendar] : others)
+        .sort((left, right) => order.get(left.id)! - order.get(right.id)!));
+    });
   }
 
   refresh(): void {

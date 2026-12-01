@@ -567,14 +567,24 @@ def _replace_database_and_profile_links(
         database_replaced = True
         auth_conn.commit()
     except Exception:
-        auth_conn.rollback()
-        if database_replaced:
-            os.replace(old_db_path, live_db_path)
-            old_db_path = None
+        try:
+            auth_conn.rollback()
+        finally:
+            if database_replaced:
+                try:
+                    os.replace(old_db_path, live_db_path)
+                except OSError:
+                    logger.critical(
+                        "Database rollback failed; recovery snapshot retained at %s",
+                        old_db_path,
+                    )
+                    raise
+                old_db_path = None
+                database_replaced = False
         raise
     finally:
         auth_conn.close()
-        if old_db_path is not None:
+        if old_db_path is not None and not database_replaced:
             old_db_path.unlink(missing_ok=True)
 
     restored_links = sum(profile_id is not None for profile_id, _, _ in updates)
@@ -751,7 +761,6 @@ def migrate_backup_files() -> list[dict]:
             continue
 
         staged_db_path = _new_temporary_database(backup_directory)
-        migrated_path = path.with_suffix(".json.migrating")
         try:
             payload = _load_backup(path)
             _restore_payload(payload, staged_db_path)
@@ -768,8 +777,7 @@ def migrate_backup_files() -> list[dict]:
                 conn.close()
 
             if migrated_payload != payload:
-                _write_backup(migrated_payload, migrated_path)
-                os.replace(migrated_path, path)
+                _write_backup(migrated_payload, path)
                 logger.info("Migrated database backup %s to the current schema", path.name)
             _migration_errors.pop(path.stem, None)
         except (InvalidBackupError, OSError, sqlite3.Error, ValueError, TypeError) as error:
@@ -778,5 +786,4 @@ def migrate_backup_files() -> list[dict]:
             _migration_errors[path.stem] = str(error)
         finally:
             staged_db_path.unlink(missing_ok=True)
-            migrated_path.unlink(missing_ok=True)
     return failures

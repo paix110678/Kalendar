@@ -29,7 +29,7 @@ describe('Kalendersichtbarkeit', () => {
           START_HOUR: 6,
           END_HOUR: 24,
         },
-      }, { provide: PatchworkService, useValue: { calendars$: of([]) } }],
+      }, { provide: PatchworkService, useValue: { calendars$: of([]), loadError$: of(null) } }],
     }).overrideComponent(CalendarGridComponent, { set: { template: '' } }).compileComponents();
     const fixture = TestBed.createComponent(CalendarGridComponent);
     fixture.detectChanges();
@@ -78,7 +78,7 @@ describe('Kalendersichtbarkeit', () => {
           hiddenCalendarProfiles$: of([]), START_HOUR: 6, END_HOUR: 24,
           getCategoryColor: () => '#228be6', updateUserBlockOwner, deleteTimeBlock,
         },
-      }, { provide: PatchworkService, useValue: { calendars$: calendars } }],
+      }, { provide: PatchworkService, useValue: { calendars$: calendars, loadError$: of(null) } }],
     }).overrideComponent(CalendarGridComponent, { set: { template: '' } }).compileComponents();
     const fixture = TestBed.createComponent(CalendarGridComponent);
     fixture.detectChanges();

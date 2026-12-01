@@ -15,6 +15,9 @@
 
   <!-- Der neue Grid-Kalender verwendet weiterhin die bestehenden Backend-Zeitblöcke. -->
   <div class="calendar-scroll-viewport">
+    @if (sharedCalendarError$ | async; as error) {
+      <p class="shared-calendar-error" role="alert">{{ error }}</p>
+    }
     <glc-grid-calendar
       style="display: block; width: 100%; height: 100%;"
       [events]="calendarEvents"

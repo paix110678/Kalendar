@@ -57,7 +57,11 @@ import { PatchworkCalendar, PatchworkInvitation, PatchworkService, PatchworkShar
           } @else {
             <strong>Von {{ share.family_name }}</strong>
             @if (share.approved) {
-              <p>Familienmitglieder: {{ share.profile_names.join(', ') }}</p>
+              @if (share.profile_names_available === false) {
+                <p role="alert">Familienmitglieder konnten nicht geladen werden.</p>
+              } @else {
+                <p>Familienmitglieder: {{ share.profile_names.join(', ') }}</p>
+              }
             }
           }
           <p>{{ share.permission === 'write' ? 'Kalender ansehen und Termine bearbeiten' : 'Kalender ansehen' }}</p>

@@ -3,3 +3,4 @@ __pycache__/
 kalender.db
 backend/auth.sqlite3
 backend/backups/
+.notes_key

@@ -51,6 +51,10 @@ def delete_user_profile_data(conn, user_id, schema="main"):
         f"DELETE FROM {schema}.sport_profile_items WHERE user_id = ?",
         (user_id,),
     )
+    conn.execute(
+        f"DELETE FROM {schema}.notes WHERE user_id = ?",
+        (user_id,),
+    )
     exclusive_task_ids = [
         row["task_id"]
         for row in conn.execute(
@@ -149,6 +153,20 @@ def _init_db_connection(conn):
     user_columns = {row["name"] for row in cursor.fetchall()}
     if "is_active" not in user_columns:
         cursor.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 1,
+            reminder_date TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        )
+    """)
     
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS rewards (
@@ -811,6 +829,8 @@ def _init_db_connection(conn):
               FROM task_event_type_migrations
               JOIN tasks ON tasks.id = task_event_type_migrations.task_id
               WHERE task_event_type_migrations.event_type_id = person_event_types.id
+                AND (person_event_types.name IS NOT tasks.title
+                     OR person_event_types.color IS NOT tasks.color)
           )
         """
     )
@@ -833,6 +853,21 @@ def _init_db_connection(conn):
                 WHERE person_event_types.id = time_blocks.person_event_type_id
             )
         WHERE person_event_type_id IN (SELECT event_type_id FROM task_event_type_migrations)
+          AND (title IS NOT (
+                  SELECT person_event_types.name
+                  FROM person_event_types
+                  WHERE person_event_types.id = time_blocks.person_event_type_id
+              )
+              OR short_title IS NOT (
+                  SELECT substr(person_event_types.name, 1, 6)
+                  FROM person_event_types
+                  WHERE person_event_types.id = time_blocks.person_event_type_id
+              )
+              OR color IS NOT (
+                  SELECT person_event_types.color
+                  FROM person_event_types
+                  WHERE person_event_types.id = time_blocks.person_event_type_id
+              ))
         """
     )
     conn.commit()

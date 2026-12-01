@@ -113,3 +113,15 @@ app-calendar-grid {
     height: 116px !important;
   }
 }
+.session-warning {
+  position: fixed;
+  z-index: 1000;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #a61e4d;
+  border-radius: 0.5rem;
+  background: #fff0f3;
+  color: #861b3c;
+}

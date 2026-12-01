@@ -80,6 +80,15 @@ describe('toastInterceptor', () => {
     expect(latestState).toBeNull();
   });
 
+  it('clears the pending toast when a mutation is unsubscribed before it is sent', () => {
+    const subscription = client.post('/api/categories', {}).subscribe();
+    subscription.unsubscribe();
+    vi.advanceTimersByTime(3000);
+    httpTesting.expectNone('/api/categories');
+    expect(latestState?.pending).toBe(false);
+    expect(latestState?.message).toBe('Die Aktion wurde unterbrochen.');
+  });
+
   it('sends a mutation immediately when its toast is confirmed', () => {
     let response: unknown;
     client.post('/api/categories', {}).subscribe((value) => {

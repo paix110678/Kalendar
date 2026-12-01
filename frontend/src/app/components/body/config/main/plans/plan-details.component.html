@@ -205,83 +205,55 @@
   }
 
   @if (uniformTime) {
+    <ng-container [ngTemplateOutlet]="hourTable" [ngTemplateOutletContext]="{ $implicit: hours, day: undefined }" />
+  } @else {
+    @for (day of selectedDays; track day) {
+      <fieldset class="day-hours-section">
+        <legend>{{ day }}</legend>
+        <ng-container [ngTemplateOutlet]="hourTable" [ngTemplateOutletContext]="{ $implicit: dayHours[day], day: day }" />
+      </fieldset>
+    }
+  }
+
+  <ng-template #hourTable let-tableHours let-day="day">
     <div class="hours-grid hour-time-table" [class.plan-invalid]="hasValidationIssue('hours')">
       <div class="hour-grid-header" aria-hidden="true">
         <span>Stunde</span>
         <span>Beginn</span>
         <span>Ende</span>
       </div>
-      @for (hour of hours; track $index; let index = $index) {
-        <div class="hour-row" [class.plan-invalid]="getHourValidationMessages(undefined, index).length > 0">
+      @for (hour of tableHours; track $index; let index = $index) {
+        <div class="hour-row" [class.plan-invalid]="getHourValidationMessages(day, index).length > 0">
           <strong>{{ index + 1 }}. Stunde</strong>
           <label class="field">
             <input
               type="time"
-              [name]="'hourStart' + index"
+              [name]="'hourStart' + (day ?? '') + index"
+              [attr.aria-label]="(day ? day + ', ' : '') + (index + 1) + '. Stunde Beginn'"
               [(ngModel)]="hour.start_time"
-              [class.plan-input-invalid]="hasHourFieldIssue(undefined, index, 'start_time')"
-              [attr.aria-invalid]="hasHourFieldIssue(undefined, index, 'start_time') ? 'true' : null"
+              [class.plan-input-invalid]="hasHourFieldIssue(day, index, 'start_time')"
+              [attr.aria-invalid]="hasHourFieldIssue(day, index, 'start_time') ? 'true' : null"
               (ngModelChange)="hourTimesChange.emit()"
               required>
           </label>
           <label class="field">
             <input
               type="time"
-              [name]="'hourEnd' + index"
+              [name]="'hourEnd' + (day ?? '') + index"
+              [attr.aria-label]="(day ? day + ', ' : '') + (index + 1) + '. Stunde Ende'"
               [(ngModel)]="hour.end_time"
-              [class.plan-input-invalid]="hasHourFieldIssue(undefined, index, 'end_time')"
-              [attr.aria-invalid]="hasHourFieldIssue(undefined, index, 'end_time') ? 'true' : null"
+              [class.plan-input-invalid]="hasHourFieldIssue(day, index, 'end_time')"
+              [attr.aria-invalid]="hasHourFieldIssue(day, index, 'end_time') ? 'true' : null"
               (ngModelChange)="hourTimesChange.emit()"
               required>
           </label>
-          @for (message of getHourValidationMessages(undefined, index); track message) {
+          @for (message of getHourValidationMessages(day, index); track message) {
             <p class="plan-field-error hour-error-message">{{ message }}</p>
           }
         </div>
       }
     </div>
-  } @else {
-    @for (day of selectedDays; track day) {
-      <fieldset class="day-hours-section">
-        <legend>{{ day }}</legend>
-        <div class="hours-grid hour-time-table" [class.plan-invalid]="hasValidationIssue('hours')">
-          <div class="hour-grid-header" aria-hidden="true">
-            <span>Stunde</span>
-            <span>Beginn</span>
-            <span>Ende</span>
-          </div>
-          @for (hour of dayHours[day]; track $index; let index = $index) {
-            <div class="hour-row" [class.plan-invalid]="getHourValidationMessages(day, index).length > 0">
-              <strong>{{ index + 1 }}. Stunde</strong>
-              <label class="field">
-                <input
-                  type="time"
-                  [name]="'hourStart' + day + index"
-                  [(ngModel)]="hour.start_time"
-                  [class.plan-input-invalid]="hasHourFieldIssue(day, index, 'start_time')"
-                  [attr.aria-invalid]="hasHourFieldIssue(day, index, 'start_time') ? 'true' : null"
-                  (ngModelChange)="hourTimesChange.emit()"
-                  required>
-              </label>
-              <label class="field">
-                <input
-                  type="time"
-                  [name]="'hourEnd' + day + index"
-                  [(ngModel)]="hour.end_time"
-                  [class.plan-input-invalid]="hasHourFieldIssue(day, index, 'end_time')"
-                  [attr.aria-invalid]="hasHourFieldIssue(day, index, 'end_time') ? 'true' : null"
-                  (ngModelChange)="hourTimesChange.emit()"
-                  required>
-              </label>
-              @for (message of getHourValidationMessages(day, index); track message) {
-                <p class="plan-field-error hour-error-message">{{ message }}</p>
-              }
-            </div>
-          }
-        </div>
-      </fieldset>
-    }
-  }
+  </ng-template>
 
   @if (!uniformActivities) {
     <fieldset class="holiday-options plan-activity-selection" [class.plan-invalid]="hasValidationIssue('activity-grid')">

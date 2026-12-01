@@ -13,6 +13,54 @@ import main
 from security import AccountContext
 
 
+def test_invalid_requests_return_safe_json_without_logging_input(tmp_path, monkeypatch, capsys):
+    actor = AccountContext(1, "family", "admin@example.invalid", "Admin", "admin", 1, False, tmp_path / "calendar.sqlite3")
+    monkeypatch.setattr(main, "load_session", lambda token: (actor, "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    secret = "private-validation-marker"
+    responses = [
+        client.post("/api/auth/login", json={"password": secret}),
+        client.post("/api/users", headers={"X-CSRF-Token": "test"}, json={"name": secret, "role": "invalid"}),
+        client.post("/api/auth/login", content=f'{{"password":"{secret}"', headers={"content-type": "application/json"}),
+    ]
+    for response in responses:
+        assert response.status_code == 422
+        assert response.json() == {"detail": "Ungültige Eingabe."}
+        assert secret not in response.text
+    captured = capsys.readouterr()
+    assert secret not in captured.out + captured.err
+
+
+def test_expected_account_rejects_stale_requests_before_reading_or_writing(tmp_path, monkeypatch):
+    family_db = tmp_path / "calendar.sqlite3"
+    database.init_db(family_db)
+    actor = AccountContext(2, "family", "admin@example.invalid", "Admin", "admin", 1, False, family_db)
+    monkeypatch.setattr(main, "load_session", lambda token: (actor, "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    assert client.get("/api/users", headers={"X-Expected-Account": "1"}).status_code == 409
+    response = client.post(
+        "/api/users",
+        headers={"X-CSRF-Token": "test", "X-Expected-Account": "1"},
+        json={"name": "Darf nicht gespeichert werden", "role": "adult"},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "session_changed"
+    conn = database.get_db_connection(family_db)
+    assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    conn.close()
+    assert client.get("/api/users", headers={"X-Expected-Account": "2"}).status_code == 200
+    assert client.get("/api/users").status_code == 200
+    preflight = client.options("/api/users", headers={
+        "Origin": "http://localhost:4200",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "X-Expected-Account",
+    })
+    assert preflight.status_code == 200
+    assert "x-expected-account" in preflight.headers["access-control-allow-headers"].lower()
+
+
 def test_existing_invitations_get_history_fields(tmp_path, monkeypatch):
     database_path = tmp_path / "calendar.sqlite3"
     auth_path = tmp_path / "auth.sqlite3"

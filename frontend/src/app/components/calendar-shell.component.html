@@ -2,6 +2,7 @@
   <div class="dashboard-center-column">
     @if (authState$ | async; as authState) {
       @if (authState.account) {
+        @for (account of [authState.account]; track accountSessionKey(account)) {
         @defer (on immediate) {
           <app-calendar-header
             class="dashboard-frame-capsule"
@@ -100,6 +101,7 @@
             <main class="auth-loading" role="alert">Der Kalender konnte nicht geladen werden.</main>
           </app-calendar-body>
         }
+        }
       } @else {
         <app-calendar-header
           class="dashboard-frame-capsule"
@@ -132,6 +134,12 @@
     }
   </div>
 </div>
+
+@if ((crossTabStorageAvailable$ | async) === false) {
+  <div class="session-warning" role="alert">
+    Kontowechsel in anderen Tabs können nicht automatisch erkannt werden. Bitte melde dich vor einem Wechsel in allen Tabs ab.
+  </div>
+}
 
 @if (isCapturingScreenshot) {
   <div class="screenshot-capture-overlay" role="status" aria-live="polite">

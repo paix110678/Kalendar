@@ -1,5 +1,7 @@
-import { Component, Input, Output, EventEmitter, OnChanges, SimpleChanges, ViewChild, ElementRef } from '@angular/core';
+import { Component, DestroyRef, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ViewChild, ElementRef, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import { CalendarService, User, Reward, TimeBlock } from '../../../../services/calendar.service';
 
 @Component({
@@ -9,7 +11,7 @@ import { CalendarService, User, Reward, TimeBlock } from '../../../../services/c
   templateUrl: './reward-dashboard.component.html',
   styleUrl: './reward-dashboard.component.css'
 })
-export class RewardDashboardComponent implements OnChanges {
+export class RewardDashboardComponent implements OnChanges, OnDestroy {
   @Input() user: User | null = null;
   @Input() activeRewards: Reward[] = [];
   @Output() closeDashboard = new EventEmitter<void>();
@@ -21,17 +23,26 @@ export class RewardDashboardComponent implements OnChanges {
   public countdownTime = 600;
   public windowState: 'ZENTRIERT' | 'KIPP' = 'ZENTRIERT';
   public mediaTimePercent = 100;
-  private intervalId: any = null;
+  private intervalId: ReturnType<typeof setInterval> | null = null;
+  private animationFrame: number | null = null;
+  private blocksSubscription: Subscription | null = null;
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor(public calendarService: CalendarService) {}
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (this.user) {
-      this.calendarService.blocks$.subscribe((blocks: TimeBlock[]) => {
+    if (this.user && !this.blocksSubscription) {
+      this.blocksSubscription = this.calendarService.blocks$.subscribe((blocks: TimeBlock[]) => {
         // Filtert die Termine für die heutige TÜV-Tagesprüfung heraus
         this.todaysBlocks = blocks.filter((b: TimeBlock) => b.day_of_week === 'Montag');
       });
     }
+  }
+
+  ngOnDestroy(): void {
+    this.stopCountdown();
+    this.blocksSubscription?.unsubscribe();
+    if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
   }
 
   startPreCheckFailed(): void {
@@ -56,21 +67,21 @@ export class RewardDashboardComponent implements OnChanges {
     this.windowState = 'ZENTRIERT';
     this.mediaTimePercent = 100;
 
-    this.calendarService.passTuev(this.user.id).subscribe(() => {
+    this.calendarService.passTuev(this.user.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.triggerFireworks();
     });
   }
 
   claimReward(reward: Reward): void {
     if (!this.user) return;
-    this.calendarService.claimReward(this.user.id, reward.id).subscribe({
+    this.calendarService.claimReward(this.user.id, reward.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => this.triggerFireworks(),
       error: (err: any) => alert(err.error?.detail || 'Mangelnde Sterne im Sparschwein!')
     });
   }
 
   private stopCountdown(): void {
-    if (this.intervalId) {
+    if (this.intervalId !== null) {
       clearInterval(this.intervalId);
       this.intervalId = null;
     }
@@ -84,6 +95,7 @@ export class RewardDashboardComponent implements OnChanges {
   }
 
   private triggerFireworks(): void {
+    if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
     const canvas = this.canvasRef.nativeElement;
     const ctx = canvas.getContext('2d')!;
     canvas.width = window.innerWidth;
@@ -125,8 +137,9 @@ export class RewardDashboardComponent implements OnChanges {
       });
 
       if (particles.length > 0) {
-        requestAnimationFrame(animate);
+        this.animationFrame = requestAnimationFrame(animate);
       } else {
+        this.animationFrame = null;
         canvas.style.display = 'none';
       }
     };

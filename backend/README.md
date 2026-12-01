@@ -33,6 +33,20 @@ while visible and reloads shared data when the revision changes. This is a
 change signal, not a per-client event queue, so clients that reconnect simply
 reload the current family data.
 
+The frontend signals login and logout to other tabs of the same origin using
+`localStorage`, without storing account data or credentials in the signal.
+The other tabs clear private pages, cancel account-bound API requests and
+recheck the session. If browser storage is unavailable, the application
+displays a warning.
+
+For account-bound requests, the current frontend also sends
+`X-Expected-Account`. If it does not match the authenticated session, the
+backend rejects the request before reading or writing family data and the
+frontend rechecks its session. This header is a consistency check, not an
+authentication credential; it is optional for older and external API clients.
+Cancelling an already sent request does not undo a change already processed
+by the server.
+
 The default visibility of family profiles in the calendar is stored per login
 account in the authentication database. Changing it does not activate or
 deactivate a profile or account. It is an appearance preference, not an access
@@ -82,6 +96,55 @@ The application does not model parent-child relationships, so consent from
 all active adult accounts in the source family is required rather than
 inferring individual guardianship. Existing within-family permissions are
 unchanged.
+
+While the tab is visible, the client refreshes the share list every ten
+seconds and requests each approved, accepted incoming calendar separately.
+When the tab is hidden, polling stops, in-flight requests are cancelled, and
+the shared calendars are cleared. On returning to the tab, the client checks
+the share list immediately and reloads the calendars. A failed calendar is
+removed from the display and reported without hiding other calendars. If the
+share list itself cannot be verified, all shared calendars are cleared.
+Changes and revocations become visible after the next successful refresh;
+network delays or errors can extend this interval. The backend checks
+authorization on every shared-calendar request.
+
+## Database initialization and migration
+
+At startup the backend initializes the default calendar database, the auth
+database, and existing family databases. Creating a family initializes its
+own calendar database. Calendar initialization includes idempotent schema
+checks and data migrations, but currently has multiple commits and is not one
+atomic migration. Auth initialization has its own schema checks and migrations.
+
+Calendar backups contain their schema and SQLite `user_version`. Restoration
+reconstructs a temporary database, initializes and checks it, creates a
+recovery backup, then replaces the live calendar database. Startup also
+migrates existing backup files through temporary databases and may replace
+those files. Initialization only updates task-linked event types and calendar
+entries when their values differ, avoiding spurious revision changes and
+rewrites of otherwise unchanged backups. Tests cover a legacy backup without
+the current profile columns, encrypted notes, recovery backups, repeated
+migration and unreadable backup files. Introducing versioned migrations
+requires preserving these paths and testing additional older databases and
+backup restoration first.
+
+Backup migration writes an updated backup through an exclusively created
+temporary file before replacing the original. It does not reuse or delete
+pre-existing `.json.migrating` files. If replacement fails, the original
+backup remains available and the failure is reported. Tests also cover
+preserving nonzero `user_version` and `application_id` values in constructed
+legacy backups; this does not establish compatibility with every historical
+schema. Additional tests use selected plan, profile, assignment and calendar
+table definitions from commits `e0119c2` and `e590b93` with synthetic data,
+including repeat initialization and backup restoration. They are partial
+historical schemas, not copies of actual deployments.
+
+If restoring the previous calendar database fails after a replacement error,
+the backend retains its temporary `.database-*.sqlite3` recovery snapshot
+and logs its path at critical level. Stop writes and preserve both the live
+database and that snapshot before investigating; the auth database and
+calendar database may need coordinated recovery. Do not delete the snapshot
+until the recovery has been verified.
 
 ## Running tests
 
@@ -142,3 +205,80 @@ these requests or responses to disk. Sport screenshots from different providers 
 plain text; simple value suggestions must be explicitly accepted and checked,
 and other values can be transferred manually. No provider account is connected
 and no medical interpretation is performed.
+
+## Personal notes
+
+Notes belong to the family profile linked to the signed-in account; other
+accounts cannot read, change or delete them. The title and content are stored
+encrypted. The backend uses `NOTES_ENCRYPTION_KEY` if set; otherwise it reads
+or creates `.notes_key` next to the default calendar database. All family
+databases use that same key.
+
+Back up this key securely outside the calendar database: a calendar backup
+does not include it. Do not remove, replace or regenerate an existing key
+without first decrypting and re-encrypting the notes and verifying a restore.
+An invalid or unreadable key now stops initialization instead of silently
+generating a replacement. A key file is currently tracked in the repository;
+ignoring the filename does not untrack it or remove it from Git history.
+Its safe rotation and removal are tracked in [VERBESSERUNGEN.md](../VERBESSERUNGEN.md).
+
+For a staged key transition, this version can read one previous key via
+`NOTES_PREVIOUS_ENCRYPTION_KEY` while writing new and edited notes with
+`NOTES_ENCRYPTION_KEY`. The previous key requires an explicit primary key;
+invalid keys stop startup. Reads alone do not re-encrypt old notes.
+
+Deploy this compatible version first without changing the existing key.
+Before activating a transition, securely back up and test restoration of all
+family databases, historical backups, and the keys they require. Verify the
+old key against those copies and retain it securely; database backups do not
+contain keys. Then configure both environment variables together and restart
+all backend instances in a controlled maintenance window. Never place keys in
+the repository, command-line arguments, logs, or issue reports. This Compose
+configuration and its deployment workflow do not pass these variables: an
+operator must explicitly provide them to the backend container through a
+secure deployment configuration. Setting host variables alone has no effect.
+
+Existing data and old backups remain encrypted with the previous key until
+explicitly migrated; removing it prematurely makes them unreadable. A backup
+can contain notes encrypted with either key. If older backups require more
+than one previous key, they need a separate tested recovery procedure: this
+configuration supports only one previous key. Rolling back to an older
+application image that lacks this support can also make new or old notes
+unreadable; plan and test coordinated key, database, and application recovery.
+This compatibility mechanism does not itself rotate stored data or authorize
+removing the tracked key.
+
+`rotate_notes_copy.py` prepares a separate SQLite or JSON backup copy whose notes
+use the new key. Run it from the backend source directory in an isolated environment with
+the backend dependencies installed; it is not included in the container image.
+Use only a consistent, offline **copy** of one family database, with all
+writers stopped and the old and new key files stored securely:
+
+```text
+python rotate_notes_copy.py SOURCE.sqlite3 CONVERTED.sqlite3 --old-key-file OLD.key --new-key-file NEW.key
+python rotate_notes_copy.py SOURCE.json CONVERTED.json --format backup --old-key-file OLD.key --new-key-file NEW.key
+```
+
+The destination must not exist; for SQLite copies its sidecar files must not
+exist either. Its directory must be private and not concurrently accessed by
+other processes. The tool opens the source read-only, supports notes encrypted
+with either supplied key, and rejects unreadable notes and identical keys.
+The SQLite mode also rejects unsupported notes-table triggers, checks SQLite
+integrity and compacts the result. JSON mode validates the backup format but
+does not perform a full restore or SQLite integrity check. An older JSON backup
+without a notes table is copied without any notes to convert. A database or
+backup with no notes cannot establish whether the old key is correct.
+
+The tool removes incomplete output on handled failure. A sudden process or
+system failure can still leave an incomplete output; treat it as untrusted
+until successful completion and independent verification. `VACUUM` and SQLite
+secure deletion do not guarantee erasure from filesystem snapshots, storage
+media, journals or older copies.
+
+The tool does not update live databases, auth/profile links, existing backups,
+keys or configuration. Its output is a point-in-time copy: activating it
+without coordinating all writes can lose newer changes. For each family and
+every retained backup, maintain verified recovery copies and required keys;
+test the converted copy and an actual restore in an isolated environment before
+planning any production replacement. The existence of a converted copy is
+not proof that all old ciphertext or keys can be retired.

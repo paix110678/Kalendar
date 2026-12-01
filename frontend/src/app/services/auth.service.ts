@@ -1,6 +1,9 @@
 import { HttpClient, HttpErrorResponse, HttpResponse } from '@angular/common/http';
-import { Injectable } from '@angular/core';
-import { BehaviorSubject, map, Observable, tap } from 'rxjs';
+import { DestroyRef, Injectable } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { BehaviorSubject, map, Observable, Subscription, tap } from 'rxjs';
+import { CrossTabSessionService } from './cross-tab-session.service';
+import { SessionBoundaryService } from './session-boundary.service';
 
 export type AccountRole = 'admin' | 'adult' | 'teen' | 'child' | 'guest';
 
@@ -58,12 +61,26 @@ export class AuthService {
     error: null,
   });
   readonly state$ = this.stateSubject.asObservable();
+  private refreshSubscription: Subscription | null = null;
 
-  constructor(private readonly http: HttpClient) {
+  constructor(
+    private readonly http: HttpClient,
+    private readonly sessionBoundary: SessionBoundaryService,
+    private readonly crossTabSession: CrossTabSessionService,
+    destroyRef: DestroyRef,
+  ) {
+    this.crossTabSession.changes$.pipe(takeUntilDestroyed(destroyRef))
+      .subscribe(() => this.refreshSession());
     if (typeof window !== 'undefined') {
-      window.addEventListener('kalendar:session-expired', () => {
-        this.stateSubject.next({ status: 'ready', account: null, error: null });
-      });
+      const onSessionExpired = () => {
+        this.stopSessionRefresh();
+        this.setState({ status: 'ready', account: null, error: null });
+      };
+      const onSessionChanged = () => this.refreshSession();
+      window.addEventListener('kalendar:session-expired', onSessionExpired);
+      window.addEventListener('kalendar:session-changed', onSessionChanged);
+      destroyRef.onDestroy(() => window.removeEventListener('kalendar:session-expired', onSessionExpired));
+      destroyRef.onDestroy(() => window.removeEventListener('kalendar:session-changed', onSessionChanged));
     }
     this.refreshSession();
   }
@@ -72,23 +89,34 @@ export class AuthService {
     return this.stateSubject.value.account;
   }
 
+  private setState(state: AuthState): void {
+    this.sessionBoundary.setAccount(state.account);
+    this.stateSubject.next(state);
+  }
+
+  private stopSessionRefresh(): void {
+    this.refreshSubscription?.unsubscribe();
+    this.refreshSubscription = null;
+  }
+
   refreshSession(): void {
-    this.stateSubject.next({ status: 'loading', account: null, error: null });
-    this.http.get<AuthAccount>(`${this.apiBase}/auth/me`, { observe: 'response' }).subscribe({
+    this.stopSessionRefresh();
+    this.setState({ status: 'loading', account: null, error: null });
+    this.refreshSubscription = this.http.get<AuthAccount>(`${this.apiBase}/auth/me`, { observe: 'response' }).subscribe({
       next: (response) => {
         if (!response.body) {
-          this.stateSubject.next({
+          this.setState({
             status: 'error',
             account: null,
             error: 'Die Serverantwort zur Sitzung war leer.',
           });
           return;
         }
-        this.stateSubject.next({ status: 'ready', account: response.body, error: null });
+        this.setState({ status: 'ready', account: response.body, error: null });
       },
       error: (error: unknown) => {
         const status = error instanceof HttpErrorResponse ? error.status : null;
-        this.stateSubject.next({
+        this.setState({
           status: status === 401 ? 'ready' : 'error',
           account: null,
           error: status === 401 ? null : 'Der Anmeldestatus konnte nicht geprüft werden.',
@@ -105,14 +133,20 @@ export class AuthService {
           if (!response.body) throw new Error('Die Serverantwort zur Anmeldung war leer.');
           return response.body;
         }),
-        tap((account) => this.stateSubject.next({ status: 'ready', account, error: null })),
+        tap((account) => {
+          this.stopSessionRefresh();
+          this.setState({ status: 'ready', account, error: null });
+          this.crossTabSession.announceChange();
+        }),
       );
   }
 
   logout(): Observable<{ message: string }> {
     return this.http.post<{ message: string }>(`${this.apiBase}/auth/logout`, {}).pipe(
       tap(() => {
-        this.stateSubject.next({ status: 'ready', account: null, error: null });
+        this.stopSessionRefresh();
+        this.setState({ status: 'ready', account: null, error: null });
+        this.crossTabSession.announceChange();
       }),
     );
   }

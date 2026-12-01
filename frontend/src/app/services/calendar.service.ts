@@ -15,6 +15,7 @@ import {
   of,
   pairwise,
   switchMap,
+  takeUntil,
   tap,
   throwError,
   timer,
@@ -32,6 +33,7 @@ import {
   UpdateUserProfileResult,
 } from './api.service';
 import { AuthService } from './auth.service';
+import { accountSessionKey } from './session-boundary.service';
 
 export interface User {
   id: number;
@@ -142,8 +144,9 @@ export class CalendarService {
   });
   public savedHolidayDataState$ = this.savedHolidayDataState.asObservable();
   private familyDataChangesSubject = new Subject<void>();
+  private readonly familyContextChanged = new Subject<void>();
   public familyDataChanges$ = this.familyDataChangesSubject.asObservable();
-  private loadedAccountId: number | null = null;
+  private loadedAccountKey: string | null = null;
   private familySyncSubscription: Subscription | null = null;
   private familyDataRefreshPaused = false;
   private pendingFamilyDataRefresh = false;
@@ -158,16 +161,17 @@ export class CalendarService {
     this.authService.state$.subscribe(({ account }) => {
       if (!account) {
         this.stopFamilySync();
-        if (this.loadedAccountId !== null) {
-          this.loadedAccountId = null;
+        if (this.loadedAccountKey !== null) {
+          this.loadedAccountKey = null;
           this.clearFamilyData();
         }
         return;
       }
 
-      if (this.loadedAccountId === account.id) return;
+      const accountKey = accountSessionKey(account);
+      if (this.loadedAccountKey === accountKey) return;
       this.clearFamilyData();
-      this.loadedAccountId = account.id;
+      this.loadedAccountKey = accountKey;
       this.startFamilySync();
     });
   }
@@ -207,6 +211,7 @@ export class CalendarService {
   }
 
   private clearFamilyData(): void {
+    this.familyContextChanged.next();
     this.usersSubject.next([]);
     this.categoriesSubject.next([]);
     this.blocksSubject.next([]);
@@ -326,7 +331,7 @@ export class CalendarService {
   }
   public loadSavedPlans(): void {
     this.savedPlansState.next({ ...this.savedPlansState.value, loading: true, error: null });
-    this.apiService.getPlans().subscribe({
+    this.apiService.getPlans().pipe(takeUntil(this.familyContextChanged)).subscribe({
       next: (data) => this.savedPlansState.next({ data, loading: false, error: null }),
       error: (error: unknown) => {
         console.error('Gespeicherte Pläne konnten nicht geladen werden:', error);
@@ -347,7 +352,7 @@ export class CalendarService {
       loading: true,
       error: null,
     });
-    this.apiService.getSavedHolidayData().subscribe({
+    this.apiService.getSavedHolidayData().pipe(takeUntil(this.familyContextChanged)).subscribe({
       next: (data) => this.savedHolidayDataState.next({ data, loading: false, error: null }),
       error: (error: unknown) => {
         console.error('Gespeicherte Ferien und Feiertage konnten nicht geladen werden:', error);
@@ -395,7 +400,7 @@ export class CalendarService {
   public reloadCategories(): Observable<Category[]> {
     return this.apiService
       .getCategories()
-      .pipe(tap((categories) => this.categoriesSubject.next(categories)));
+      .pipe(takeUntil(this.familyContextChanged), tap((categories) => this.categoriesSubject.next(categories)));
   }
   public loadCategories(): void {
     this.reloadCategories().subscribe({
@@ -404,6 +409,7 @@ export class CalendarService {
   }
   public refreshProfileWeather(): Observable<ProfileWeatherData> {
     return this.apiService.getProfileWeather().pipe(
+      takeUntil(this.familyContextChanged),
       tap((data) => this.profileWeatherSubject.next(data)),
     );
   }
@@ -419,7 +425,7 @@ export class CalendarService {
     );
   }
   public loadHeaderPreferences(): void {
-    this.apiService.getHeaderPreferences().subscribe({
+    this.apiService.getHeaderPreferences().pipe(takeUntil(this.familyContextChanged)).subscribe({
       next: (preferences) => this.headerPreferencesSubject.next(preferences),
       error: (error: unknown) =>
         console.error('Kopfzeileneinstellungen konnten nicht geladen werden:', error),
@@ -431,10 +437,10 @@ export class CalendarService {
       .pipe(tap((savedPreferences) => this.headerPreferencesSubject.next(savedPreferences)));
   }
   public loadCalendarVisibility(): void {
-    const accountId = this.loadedAccountId;
-    this.apiService.getCalendarVisibility().subscribe({
+    const accountKey = this.loadedAccountKey;
+    this.apiService.getCalendarVisibility().pipe(takeUntil(this.familyContextChanged)).subscribe({
       next: ({ hidden_profile_ids }) => {
-        if (this.loadedAccountId === accountId) this.hiddenCalendarProfilesSubject.next(hidden_profile_ids);
+        if (this.loadedAccountKey === accountKey) this.hiddenCalendarProfilesSubject.next(hidden_profile_ids);
       },
       error: (error: unknown) => console.error('Kalendersichtbarkeit konnte nicht geladen werden:', error),
     });
@@ -452,20 +458,29 @@ export class CalendarService {
     });
   }
   public refreshAllBlocks(): Observable<TimeBlock[]> {
-    return this.apiService.getAllBlocks().pipe(tap((blocks) => this.publishBlocks(blocks)));
+    return this.apiService.getAllBlocks().pipe(
+      takeUntil(this.familyContextChanged),
+      tap((blocks) => this.publishBlocks(blocks)),
+    );
   }
   private loadUsers(): void {
-    this.apiService.getUsers().subscribe((users: User[]) => this.usersSubject.next(users));
+    this.reloadUsers().subscribe({
+      error: (error: unknown) => console.error('Familienmitglieder konnten nicht geladen werden:', error),
+    });
   }
   public refreshUsers(): void {
     this.loadUsers();
   }
   public reloadUsers(): Observable<User[]> {
-    return this.apiService.getUsers().pipe(tap((users) => this.usersSubject.next(users)));
+    return this.apiService.getUsers().pipe(
+      takeUntil(this.familyContextChanged),
+      tap((users) => this.usersSubject.next(users)),
+    );
   }
   public reloadFamilyTasks(through?: string): Observable<FamilyTask[]> {
     const requestId = ++this.familyTasksRequestId;
     return this.apiService.getFamilyTasks(through).pipe(
+      takeUntil(this.familyContextChanged),
       tap((tasks) => {
         if (requestId === this.familyTasksRequestId) {
           this.familyTasksSubject.next(tasks);
@@ -502,7 +517,7 @@ export class CalendarService {
   public refreshRewards(): Observable<Reward[]> {
     return this.apiService
       .getRewards()
-      .pipe(tap((rewards) => this.rewardsSubject.next(rewards)));
+      .pipe(takeUntil(this.familyContextChanged), tap((rewards) => this.rewardsSubject.next(rewards)));
   }
   public updateUserProfile(
     userId: number,

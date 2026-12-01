@@ -43,6 +43,22 @@ describe('UserSelectorComponent', () => {
     expect(visibilityToggled).toHaveBeenCalledWith({ userId: user.id, event: pointerDown });
     expect(rewardOpened).not.toHaveBeenCalled();
   });
+
+  it('does not emit a long press after the component is destroyed', async () => {
+    await TestBed.configureTestingModule({
+      imports: [UserSelectorComponent],
+      providers: [{ provide: CalendarService, useValue: {} }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(UserSelectorComponent);
+    const visibilityToggled = vi.spyOn(fixture.componentInstance.userVisibilityToggled, 'emit');
+    vi.useFakeTimers();
+
+    fixture.componentInstance.startLongPress(createPointerEvent(0), user.id);
+    fixture.destroy();
+    vi.advanceTimersByTime(600);
+
+    expect(visibilityToggled).not.toHaveBeenCalled();
+  });
 });
 
 function createPointerEvent(clientX: number): PointerEvent {
