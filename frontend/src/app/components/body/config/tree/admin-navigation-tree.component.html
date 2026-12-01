@@ -2,6 +2,7 @@
   <nav class="navigation-tree" [attr.aria-label]="title">
     @switch (activeTab) {
       @case ('users') {
+        <app-family-calendar-tree>
         @if (activeUsers.length === 0) {
           <p class="tree-message">Keine Familienmitglieder vorhanden</p>
         } @else {
@@ -35,6 +36,7 @@
             </button>
           }
         }
+        </app-family-calendar-tree>
       }
         @case ('accounts') {
         <button

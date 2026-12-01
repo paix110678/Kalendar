@@ -3,6 +3,10 @@
     <h5>Mitgliedseinstellungen</h5>
     <div class="settings-grid">
       <label>
+        <span>Familie</span>
+        <input type="text" [value]="familyName || ''" readonly aria-label="Familie des Mitglieds">
+      </label>
+      <label>
         <span>Name</span>
         <input type="text" name="memberName" [(ngModel)]="name" (ngModelChange)="publishEditorActions()" maxlength="100" required>
       </label>
@@ -24,6 +28,11 @@
         </select>
       </label>
     </div>
+    @if (familyError) {
+      <p class="error-message" role="alert">{{ familyError }}</p>
+    } @else if (familyLoading) {
+      <p class="muted-message" role="status">Familie wird geladen …</p>
+    }
   </form>
 
   <section class="plan-section">

@@ -11,11 +11,12 @@ import {
 import { Category, User } from '../../../../services/calendar.service';
 import { AccountInvitationRecord, AuthAccount } from '../../../../services/auth.service';
 import { AdminNavigationAction, AdminTab } from '../menu/admin-navigation.component';
+import { FamilyCalendarTreeComponent } from './family-calendar-tree.component';
 
 @Component({
   selector: 'app-admin-navigation-tree',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FamilyCalendarTreeComponent],
   templateUrl: './admin-navigation-tree.component.html',
   styleUrl: './admin-navigation-tree.component.css',
 })

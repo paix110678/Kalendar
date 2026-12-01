@@ -77,6 +77,9 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
   name = '';
   role: User['role'] = 'child_10';
   stateCode: string | null = null;
+  familyName: string | null = null;
+  familyError = '';
+  familyLoading = true;
 
   plans: PlanDefinition[] = [];
   personEventTypes: PersonEventType[] = [];
@@ -105,6 +108,28 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
   private readonly familyDataSubscription = new Subscription();
 
   ngOnInit(): void {
+    this.sessionBoundary.changes$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.familyName = null;
+      this.familyError = '';
+      this.familyLoading = false;
+      this.changeDetector.markForCheck();
+    });
+    this.apiService.getFamily().pipe(
+      takeUntil(this.sessionBoundary.changes$),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (family) => {
+        this.familyName = family.name;
+        this.familyLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: (error: unknown) => {
+        console.error('Familie konnte nicht geladen werden:', error);
+        this.familyError = 'Familie konnte nicht geladen werden.';
+        this.familyLoading = false;
+        this.changeDetector.markForCheck();
+      },
+    });
     const familyDataChanges = this.calendarService.familyDataChanges$;
     if (familyDataChanges) {
       this.familyDataSubscription.add(

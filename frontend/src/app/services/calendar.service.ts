@@ -96,6 +96,7 @@ export interface SettingsDataState<T> {
 @Injectable({ providedIn: 'root' })
 export class CalendarService {
   private usersSubject = new BehaviorSubject<User[]>([]);
+  private usersRequestId = 0;
   public users$: Observable<User[]> = this.usersSubject.asObservable();
   private categoriesSubject = new BehaviorSubject<Category[]>([]);
   public categories$: Observable<Category[]> = this.categoriesSubject.asObservable();
@@ -212,6 +213,7 @@ export class CalendarService {
 
   private clearFamilyData(): void {
     this.familyContextChanged.next();
+    this.usersRequestId++;
     this.usersSubject.next([]);
     this.categoriesSubject.next([]);
     this.blocksSubject.next([]);
@@ -472,9 +474,12 @@ export class CalendarService {
     this.loadUsers();
   }
   public reloadUsers(): Observable<User[]> {
+    const requestId = ++this.usersRequestId;
     return this.apiService.getUsers().pipe(
       takeUntil(this.familyContextChanged),
-      tap((users) => this.usersSubject.next(users)),
+      tap((users) => {
+        if (requestId === this.usersRequestId) this.usersSubject.next(users);
+      }),
     );
   }
   public reloadFamilyTasks(through?: string): Observable<FamilyTask[]> {

@@ -95,6 +95,16 @@ def init_auth_db():
                 FOREIGN KEY(share_id) REFERENCES patchwork_shares(id) ON DELETE CASCADE,
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS patchwork_profile_requests (
+                share_id INTEGER NOT NULL,
+                profile_id INTEGER NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'denied')),
+                approved_by INTEGER,
+                owner_account_id INTEGER,
+                PRIMARY KEY(share_id, profile_id),
+                FOREIGN KEY(share_id) REFERENCES patchwork_shares(id) ON DELETE CASCADE,
+                FOREIGN KEY(approved_by) REFERENCES accounts(id) ON DELETE SET NULL
+            );
             CREATE TABLE IF NOT EXISTS patchwork_invitations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 source_family_id TEXT NOT NULL,
@@ -187,6 +197,7 @@ def init_auth_db():
         _migrate_account_weather_location(conn)
         _migrate_patchwork_visibility(conn)
         _migrate_patchwork_invitation_activation(conn)
+        _migrate_individual_patchwork(conn)
         conn.commit()
         _migrate_existing_calendar(conn)
         _migrate_legacy_error_reports(conn)
@@ -261,6 +272,13 @@ def _migrate_patchwork_invitation_activation(conn):
     if "activated" not in columns:
         conn.execute("ALTER TABLE patchwork_invitations ADD COLUMN activated INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE patchwork_invitations SET activated = 1 WHERE share_id IS NOT NULL")
+
+
+def _migrate_individual_patchwork(conn):
+    for table in ("patchwork_shares", "patchwork_invitations"):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "individual" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN individual INTEGER NOT NULL DEFAULT 0")
 
 
 def _migrate_existing_calendar(auth_conn):

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 import auth_database
 import database
 from routers import auth
-from security import AccountContext, consume_rate_limit, require_roles
+from security import AccountContext, consume_rate_limit, require_authenticated, require_roles
 
 router = APIRouter(prefix="/api/patchwork", tags=["Patchwork"])
 logger = logging.getLogger(__name__)
@@ -19,8 +19,9 @@ logger = logging.getLogger(__name__)
 
 class ShareCreate(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    profile_ids: list[int] = Field(min_length=1, max_length=100)
+    profile_ids: list[int] = Field(max_length=100)
     permission: Literal["read", "write"]
+    individual: bool = False
 
     @field_validator("email")
     @classmethod
@@ -44,7 +45,16 @@ class ShareVisibility(BaseModel):
     visible: bool
 
 
+class ProfileRequestDecision(BaseModel):
+    allow: bool
+
+
 def _approved(conn, share_id: int, family_id: str) -> bool:
+    individual = conn.execute(
+        "SELECT individual FROM patchwork_shares WHERE id = ?", (share_id,)
+    ).fetchone()
+    if individual and individual["individual"]:
+        return True
     return conn.execute(
         """SELECT EXISTS (
                SELECT 1 FROM accounts a
@@ -62,10 +72,44 @@ def _approved(conn, share_id: int, family_id: str) -> bool:
     ).fetchone()["approved"] == 1
 
 
+def _individual_approved_ids(conn, share_id: int, family_id: str) -> set[int]:
+    requests = conn.execute(
+        """SELECT profile_id, approved_by, owner_account_id FROM patchwork_profile_requests
+           WHERE share_id = ? AND status = 'approved'""",
+        (share_id,),
+    ).fetchall()
+    approved = set()
+    for request in requests:
+        owner = conn.execute(
+            "SELECT id FROM accounts WHERE family_id = ? AND profile_id = ?",
+            (family_id, request["profile_id"]),
+        ).fetchone()
+        approver = conn.execute(
+            """SELECT id, role, profile_id FROM accounts
+               WHERE id = ? AND family_id = ? AND is_active = 1 AND email_verified = 1""",
+            (request["approved_by"], family_id),
+        ).fetchone()
+        if approver is None:
+            continue
+        if (owner["id"] if owner else None) != request["owner_account_id"]:
+            continue
+        if owner is not None:
+            if owner["id"] == approver["id"] and approver["profile_id"] == request["profile_id"]:
+                approved.add(request["profile_id"])
+        elif approver["role"] in ("admin", "adult"):
+            approved.add(request["profile_id"])
+    return approved
+
+
 @router.post("/shares", status_code=status.HTTP_201_CREATED)
 def create_share(payload: ShareCreate, actor: AccountContext = Depends(require_roles("admin", "adult"))):
     consume_rate_limit(f"patchwork-invite:{actor.id}", 30, 3600)
     profile_ids = set(payload.profile_ids)
+    if payload.individual:
+        if profile_ids or payload.permission != "read":
+            raise HTTPException(status_code=422, detail="Bei persönlichen Anfragen werden Mitglieder später ausgewählt.")
+    elif not profile_ids:
+        raise HTTPException(status_code=422, detail="Bitte mindestens ein Familienmitglied auswählen.")
     conn = auth_database.get_auth_connection()
     invitation_id = None
     try:
@@ -87,10 +131,10 @@ def create_share(payload: ShareCreate, actor: AccountContext = Depends(require_r
             now = datetime.now(timezone.utc)
             cursor = conn.execute(
                 """INSERT INTO patchwork_invitations
-                   (source_family_id, email, created_by, permission, created_at, expires_at)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                   (source_family_id, email, created_by, permission, created_at, expires_at, individual)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (actor.family_id, payload.email, actor.id, payload.permission,
-                 now.isoformat(), (now + timedelta(days=7)).isoformat()),
+                 now.isoformat(), (now + timedelta(days=7)).isoformat(), int(payload.individual)),
             )
             invitation_id = cursor.lastrowid
             conn.executemany(
@@ -107,10 +151,10 @@ def create_share(payload: ShareCreate, actor: AccountContext = Depends(require_r
         else:
             cursor = conn.execute(
                 """INSERT INTO patchwork_shares
-                   (source_family_id, target_account_id, created_by, permission, created_at)
-                   VALUES (?, ?, ?, ?, ?)""",
+                   (source_family_id, target_account_id, created_by, permission, created_at, individual)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
                 (actor.family_id, target["id"], actor.id, payload.permission,
-                 datetime.now(timezone.utc).isoformat()),
+                 datetime.now(timezone.utc).isoformat(), int(payload.individual)),
             )
             share_id = cursor.lastrowid
             conn.executemany(
@@ -130,12 +174,23 @@ def create_share(payload: ShareCreate, actor: AccountContext = Depends(require_r
         conn.close()
     try:
         base_url = os.environ.get("KALENDAR_PUBLIC_URL", "http://localhost:4200").rstrip("/")
+        if payload.individual:
+            email_body = (
+                "Du wurdest zu einem Familienkalender eingeladen. Registriere ein eigenes Familienkonto "
+                f"mit dieser E-Mail-Adresse: {base_url}/?flow=register\n\n"
+                "Nach Bestätigung der E-Mail und Anmeldung kannst du die Einladung in deinen Kontodetails "
+                "annehmen und für einzelne Familienmitglieder deren Kalender anfragen."
+            )
+        else:
+            email_body = (
+                "Du wurdest zu einer Kalenderfreigabe eingeladen. Registriere ein eigenes Familienkonto "
+                f"mit dieser E-Mail-Adresse: {base_url}/?flow=register\n\n"
+                "Nach Bestätigung der E-Mail und Anmeldung findest du die Freigabe in deinen Kontodetails. "
+                "Die Einladung gilt sieben Tage; die Freigabe benötigt die Zustimmung der Familie und deine Annahme."
+            )
         auth._send_email(
             payload.email, "Einladung zum Patchwork-Kalender",
-            "Du wurdest zu einer Kalenderfreigabe eingeladen. Registriere ein eigenes Familienkonto "
-            f"mit dieser E-Mail-Adresse: {base_url}/?flow=register\n\n"
-            "Nach Bestätigung der E-Mail und Anmeldung findest du die Freigabe in deinen Kontodetails. "
-            "Die Einladung gilt sieben Tage; die Freigabe benötigt die Zustimmung der Familie und deine Annahme.",
+            email_body,
         )
     except Exception:
         conn = auth_database.get_auth_connection()
@@ -157,13 +212,15 @@ def list_invitations(actor: AccountContext = Depends(require_roles("admin", "adu
     conn = auth_database.get_auth_connection()
     try:
         rows = conn.execute(
-            """SELECT id, email, permission, expires_at FROM patchwork_invitations
+            """SELECT id, email, permission, expires_at, individual FROM patchwork_invitations
                WHERE source_family_id = ? AND revoked = 0 AND activated = 0 AND expires_at > ?
                ORDER BY id DESC""",
             (actor.family_id, datetime.now(timezone.utc).isoformat()),
         ).fetchall()
         return [
-            {**dict(row), "profile_ids": [p["profile_id"] for p in conn.execute(
+            {**{key: row[key] for key in ("id", "email", "permission", "expires_at")},
+             **({"individual": True} if row["individual"] else {}),
+             "profile_ids": [p["profile_id"] for p in conn.execute(
                 "SELECT profile_id FROM patchwork_invitation_profiles WHERE invitation_id = ? ORDER BY profile_id",
                 (row["id"],),
             )]}
@@ -212,10 +269,10 @@ def _activate_invitations(conn, actor: AccountContext) -> None:
     for invitation in invitations:
         cursor = conn.execute(
             """INSERT INTO patchwork_shares
-               (source_family_id, target_account_id, created_by, permission, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
+               (source_family_id, target_account_id, created_by, permission, created_at, individual)
+               VALUES (?, ?, ?, ?, ?, ?)""",
             (invitation["source_family_id"], actor.id, invitation["created_by"],
-             invitation["permission"], now),
+             invitation["permission"], now, invitation["individual"]),
         )
         share_id = cursor.lastrowid
         conn.execute(
@@ -268,6 +325,9 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
                         (row["id"],),
                     )
                 ]
+                if row["individual"]:
+                    valid_ids = _individual_approved_ids(conn, row["id"], row["source_family_id"])
+                    profile_ids = [profile_id for profile_id in profile_ids if profile_id in valid_ids]
             if not outgoing and approved:
                 family_id = row["source_family_id"]
                 names = active_profiles_by_family.get(family_id)
@@ -296,7 +356,7 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
                     profile_names = [names[profile_id] for profile_id in active_profile_ids]
                 if not profile_names_available:
                     logger.warning("Familienmitglieder für Freigabe %s konnten nicht geladen werden.", row["id"])
-            result.append({
+            serialized = {
                 "id": row["id"], "outgoing": outgoing, "family_name": row["family_name"],
                 "target_email": row["target_email"] if outgoing else None,
                 "permission": row["permission"], "accepted": bool(row["accepted"]),
@@ -305,7 +365,10 @@ def list_shares(actor: AccountContext = Depends(require_roles("admin", "adult"))
                 "profile_names": profile_names,
                 "active_profile_ids": active_profile_ids,
                 "profile_names_available": profile_names_available,
-            })
+            }
+            if row["individual"]:
+                serialized["individual"] = True
+            result.append(serialized)
         conn.commit()
         return result
     except Exception:
@@ -424,6 +487,12 @@ def locked_share(share_id: int, actor: AccountContext, write: bool = False):
         conn.execute("ATTACH DATABASE ? AS shared_calendar", (str(path),))
         conn.execute("BEGIN IMMEDIATE")
         share = authorized_share(conn, share_id, actor, write)
+        if share["individual"]:
+            conn.execute("CREATE TEMP TABLE authorized_profiles (profile_id INTEGER PRIMARY KEY)")
+            conn.executemany(
+                "INSERT INTO authorized_profiles (profile_id) VALUES (?)",
+                [(profile_id,) for profile_id in _individual_approved_ids(conn, share_id, share["source_family_id"])],
+            )
         yield conn, share
         conn.commit()
     except Exception:
@@ -433,18 +502,194 @@ def locked_share(share_id: int, actor: AccountContext, write: bool = False):
         conn.close()
 
 
+@router.get("/shares/{share_id}/members")
+def list_requestable_members(
+    share_id: int, actor: AccountContext = Depends(require_roles("admin", "adult"))
+):
+    with locked_share(share_id, actor) as (conn, share):
+        if not share["individual"]:
+            raise HTTPException(status_code=404, detail="Familienkalender nicht gefunden.")
+        valid = _individual_approved_ids(conn, share_id, share["source_family_id"])
+        requests = {
+            row["profile_id"]: row["status"]
+            for row in conn.execute(
+                "SELECT profile_id, status FROM patchwork_profile_requests WHERE share_id = ?",
+                (share_id,),
+            )
+        }
+        members = conn.execute(
+            "SELECT id, name FROM shared_calendar.users WHERE is_active = 1 ORDER BY name, id"
+        ).fetchall()
+        return [
+            {
+                "id": member["id"],
+                "name": member["name"],
+                "status": (
+                    "approved" if member["id"] in valid else
+                    "pending" if requests.get(member["id"]) == "approved" else
+                    requests.get(member["id"], "none")
+                ),
+            }
+            for member in members
+        ]
+
+
+@router.post("/shares/{share_id}/members/{profile_id}/request")
+def request_member_calendar(
+    share_id: int, profile_id: int,
+    actor: AccountContext = Depends(require_roles("admin", "adult")),
+):
+    with locked_share(share_id, actor) as (conn, share):
+        if not share["individual"]:
+            raise HTTPException(status_code=404, detail="Familienkalender nicht gefunden.")
+        if conn.execute(
+            "SELECT 1 FROM shared_calendar.users WHERE id = ? AND is_active = 1", (profile_id,)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Familienmitglied nicht gefunden.")
+        if profile_id in _individual_approved_ids(conn, share_id, share["source_family_id"]):
+            raise HTTPException(status_code=409, detail="Der Kalender ist bereits freigegeben.")
+        conn.execute(
+            """INSERT INTO patchwork_profile_requests (share_id, profile_id, status)
+               VALUES (?, ?, 'pending')
+               ON CONFLICT(share_id, profile_id) DO UPDATE SET
+                   status = 'pending', approved_by = NULL, owner_account_id = NULL""",
+            (share_id, profile_id),
+        )
+        conn.execute(
+            "DELETE FROM patchwork_share_profiles WHERE share_id = ? AND profile_id = ?",
+            (share_id, profile_id),
+        )
+        return {"status": "pending"}
+
+
+@contextmanager
+def locked_source_requests(actor: AccountContext):
+    conn = auth_database.get_auth_connection()
+    try:
+        if not actor.db_file.is_file():
+            raise HTTPException(status_code=503, detail="Der Familienkalender ist nicht verfügbar.")
+        conn.execute("ATTACH DATABASE ? AS source_calendar", (str(actor.db_file),))
+        conn.execute("BEGIN IMMEDIATE")
+        account = conn.execute(
+            """SELECT a.id, a.family_id, a.role, a.profile_id, f.db_key
+               FROM accounts a JOIN families f ON f.id = a.family_id
+               WHERE a.id = ? AND a.is_active = 1 AND a.email_verified = 1""", (actor.id,)
+        ).fetchone()
+        if (account is None or account["family_id"] != actor.family_id
+                or auth_database.get_family_db_path(account["db_key"]) != actor.db_file):
+            raise HTTPException(status_code=403, detail="Keine Berechtigung.")
+        yield conn, account
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _request_actor_may_decide(conn, account, profile_id: int):
+    member = conn.execute(
+        "SELECT id FROM source_calendar.users WHERE id = ? AND is_active = 1", (profile_id,)
+    ).fetchone()
+    if member is None:
+        return False, None
+    owner = conn.execute(
+        "SELECT id FROM accounts WHERE family_id = ? AND profile_id = ?",
+        (account["family_id"], profile_id),
+    ).fetchone()
+    if owner:
+        return owner["id"] == account["id"] and account["profile_id"] == profile_id, owner["id"]
+    return account["role"] in ("admin", "adult"), None
+
+
+@router.get("/profile-requests")
+def list_profile_requests(actor: AccountContext = Depends(require_authenticated)):
+    with locked_source_requests(actor) as (conn, account):
+        rows = conn.execute(
+            """SELECT r.share_id, r.profile_id, r.status, u.name AS profile_name,
+                      a.display_name AS requester_name
+               FROM patchwork_profile_requests r
+               JOIN patchwork_shares s ON s.id = r.share_id
+               JOIN accounts a ON a.id = s.target_account_id
+               JOIN source_calendar.users u ON u.id = r.profile_id
+               WHERE s.source_family_id = ? AND s.individual = 1 AND s.revoked = 0
+                 AND s.accepted = 1 AND a.is_active = 1 AND a.email_verified = 1
+                 AND a.role IN ('admin', 'adult') AND a.family_id <> s.source_family_id
+                 AND u.is_active = 1 ORDER BY r.share_id, u.name""",
+            (actor.family_id,),
+        ).fetchall()
+        result = []
+        valid_by_share: dict[int, set[int]] = {}
+        for row in rows:
+            allowed, _ = _request_actor_may_decide(conn, account, row["profile_id"])
+            if not allowed:
+                continue
+            if row["share_id"] not in valid_by_share:
+                valid_by_share[row["share_id"]] = _individual_approved_ids(
+                    conn, row["share_id"], actor.family_id
+                )
+            item = dict(row)
+            if item["status"] == "approved" and item["profile_id"] not in valid_by_share[item["share_id"]]:
+                item["status"] = "pending"
+            result.append(item)
+        return result
+
+
+@router.put("/profile-requests/{share_id}/{profile_id}")
+def decide_profile_request(
+    share_id: int, profile_id: int, payload: ProfileRequestDecision,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    with locked_source_requests(actor) as (conn, account):
+        request = conn.execute(
+            """SELECT r.status FROM patchwork_profile_requests r
+               JOIN patchwork_shares s ON s.id = r.share_id
+               JOIN accounts target ON target.id = s.target_account_id
+               WHERE r.share_id = ? AND r.profile_id = ? AND s.source_family_id = ?
+                 AND s.individual = 1 AND s.revoked = 0 AND s.accepted = 1
+                 AND target.is_active = 1 AND target.email_verified = 1
+                 AND target.role IN ('admin', 'adult') AND target.family_id <> s.source_family_id""",
+            (share_id, profile_id, actor.family_id),
+        ).fetchone()
+        allowed, owner_id = _request_actor_may_decide(conn, account, profile_id)
+        if request is None or not allowed:
+            raise HTTPException(status_code=404, detail="Anfrage nicht gefunden.")
+        conn.execute(
+            """UPDATE patchwork_profile_requests
+               SET status = ?, approved_by = ?, owner_account_id = ?
+               WHERE share_id = ? AND profile_id = ?""",
+            ("approved" if payload.allow else "denied", account["id"] if payload.allow else None,
+             owner_id if payload.allow else None, share_id, profile_id),
+        )
+        if payload.allow:
+            conn.execute(
+                "INSERT OR IGNORE INTO patchwork_share_profiles (share_id, profile_id) VALUES (?, ?)",
+                (share_id, profile_id),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM patchwork_share_profiles WHERE share_id = ? AND profile_id = ?",
+                (share_id, profile_id),
+            )
+        return {"status": "approved" if payload.allow else "denied"}
+
+
 @router.get("/shares/{share_id}/calendar")
 def get_shared_calendar(share_id: int, actor: AccountContext = Depends(require_roles("admin", "adult"))):
     with locked_share(share_id, actor) as (conn, share):
+        individual_filter = (
+            "AND p.profile_id IN (SELECT profile_id FROM authorized_profiles)"
+            if share["individual"] else ""
+        )
         profiles = conn.execute(
-            """SELECT u.id, u.name, u.color_code, u.state_code, u.assigned_plan_id
+            f"""SELECT u.id, u.name, u.color_code, u.state_code, u.assigned_plan_id
                FROM shared_calendar.users u
                JOIN patchwork_share_profiles p ON p.profile_id = u.id
-               WHERE p.share_id = ? AND u.is_active = 1 ORDER BY u.id""",
+               WHERE p.share_id = ? AND u.is_active = 1 {individual_filter} ORDER BY u.id""",
             (share_id,),
         ).fetchall()
         blocks = conn.execute(
-            """SELECT b.id, b.user_id, COALESCE(e.name, b.title) AS title,
+            f"""SELECT b.id, b.user_id, COALESCE(e.name, b.title) AS title,
                       b.day_of_week, b.start_time, b.end_time, b.is_locked,
                       b.plan_assignment_id, b.person_event_type_id, b.type,
                       COALESCE(e.color, b.color) AS color
@@ -453,33 +698,33 @@ def get_shared_calendar(share_id: int, actor: AccountContext = Depends(require_r
                JOIN shared_calendar.users u ON u.id = b.user_id
                LEFT JOIN shared_calendar.person_event_types e
                  ON e.id = b.person_event_type_id AND e.user_id = b.user_id
-               WHERE p.share_id = ? AND u.is_active = 1 AND b.is_visible = 1""",
+               WHERE p.share_id = ? AND u.is_active = 1 AND b.is_visible = 1 {individual_filter}""",
             (share_id,),
         ).fetchall()
         categories = conn.execute(
-            """SELECT DISTINCT c.value, c.label, c.color
+            f"""SELECT DISTINCT c.value, c.label, c.color
                FROM shared_calendar.categories c
                JOIN shared_calendar.time_blocks b ON b.type = c.value
                JOIN patchwork_share_profiles p ON p.profile_id = b.user_id
                JOIN shared_calendar.users u ON u.id = b.user_id
-               WHERE p.share_id = ? AND u.is_active = 1 AND b.is_visible = 1
+               WHERE p.share_id = ? AND u.is_active = 1 AND b.is_visible = 1 {individual_filter}
                ORDER BY c.value""",
             (share_id,),
         ).fetchall()
         plans = conn.execute(
-            """SELECT DISTINCT plan.id, plan.exclude_school_holidays, plan.exclude_public_holidays
+            f"""SELECT DISTINCT plan.id, plan.exclude_school_holidays, plan.exclude_public_holidays
                FROM shared_calendar.plans plan
                JOIN shared_calendar.users u ON u.assigned_plan_id = plan.id
                JOIN patchwork_share_profiles p ON p.profile_id = u.id
-               WHERE p.share_id = ? AND u.is_active = 1""",
+               WHERE p.share_id = ? AND u.is_active = 1 {individual_filter}""",
             (share_id,),
         ).fetchall()
         holidays = conn.execute(
-            """SELECT DISTINCT h.state_code, h.holiday_type, h.start_date, h.end_date
+            f"""SELECT DISTINCT h.state_code, h.holiday_type, h.start_date, h.end_date
                FROM shared_calendar.holidays h
                JOIN shared_calendar.users u ON u.state_code = h.state_code
                JOIN patchwork_share_profiles p ON p.profile_id = u.id
-               WHERE p.share_id = ? AND u.is_active = 1""",
+               WHERE p.share_id = ? AND u.is_active = 1 {individual_filter}""",
             (share_id,),
         ).fetchall()
         return {

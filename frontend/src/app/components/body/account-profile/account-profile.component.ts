@@ -13,6 +13,7 @@ import { CalendarService, User } from '../../../services/calendar.service';
 import { forkJoin, of, Subscription } from 'rxjs';
 import { ColorPickerComponent } from '../config/main/color-picker/color-picker.component';
 import { PatchworkSettingsComponent } from './patchwork-settings.component';
+import { FamilyCalendarRequestsComponent } from './family-calendar-requests.component';
 
 const DEFAULT_PREFERENCES: HeaderPreferences = {
   show_users: true,
@@ -25,7 +26,7 @@ type ProfileDraft = User & { visibleInCalendar: boolean };
 @Component({
   selector: 'app-account-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, ColorPickerComponent, PatchworkSettingsComponent],
+  imports: [CommonModule, FormsModule, ColorPickerComponent, PatchworkSettingsComponent, FamilyCalendarRequestsComponent],
   templateUrl: './account-profile.component.html',
   styleUrls: ['./account-profile.component.css', './account-profile-settings.css'],
 })

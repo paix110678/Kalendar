@@ -1,4 +1,5 @@
 from pathlib import Path
+from dataclasses import replace
 import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -85,6 +86,128 @@ def test_share_requires_all_source_adults_and_recipient_and_can_be_revoked(patch
     patchwork.revoke_share(share_id, other_parent)
     with pytest.raises(HTTPException):
         patchwork.get_shared_calendar(share_id, recipient)
+
+
+def test_individual_requests_require_the_member_or_an_adult_for_unregistered_profiles(patchwork_families):
+    family_a, owner, other_parent, recipient = patchwork_families
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET profile_id = 102 WHERE id = 1")
+    conn.commit()
+    conn.close()
+    owner = replace(owner, profile_id=102)
+
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read", individual=True),
+        owner,
+    )["id"]
+    with pytest.raises(HTTPException):
+        patchwork.list_requestable_members(share_id, recipient)
+    patchwork.accept_share(share_id, recipient)
+    assert [member["name"] for member in patchwork.list_requestable_members(share_id, recipient)] == [
+        "Kind A", "Privat"
+    ]
+    assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
+
+    patchwork.request_member_calendar(share_id, 101, recipient)
+    patchwork.request_member_calendar(share_id, 102, recipient)
+    assert [request["profile_id"] for request in patchwork.list_profile_requests(other_parent)] == [101]
+    with pytest.raises(HTTPException):
+        patchwork.decide_profile_request(
+            share_id, 102, patchwork.ProfileRequestDecision(allow=True), other_parent,
+        )
+    patchwork.decide_profile_request(share_id, 102, patchwork.ProfileRequestDecision(allow=True), owner)
+    patchwork.decide_profile_request(share_id, 101, patchwork.ProfileRequestDecision(allow=True), other_parent)
+    shared = patchwork.get_shared_calendar(share_id, recipient)
+    assert {profile["id"] for profile in shared["profiles"]} == {101, 102}
+    assert [block["title"] for block in shared["blocks"]] == ["Schule"]
+
+    # A newly registered owner must approve again; the earlier adult decision is not inherited.
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET profile_id = 101 WHERE id = 2")
+    conn.commit()
+    conn.close()
+    shared = patchwork.get_shared_calendar(share_id, recipient)
+    assert [profile["id"] for profile in shared["profiles"]] == [102]
+    assert shared["blocks"] == []
+    assert next(item for item in patchwork.list_requestable_members(share_id, recipient) if item["id"] == 101)["status"] == "pending"
+
+    other_parent = replace(other_parent, profile_id=101)
+    patchwork.decide_profile_request(share_id, 101, patchwork.ProfileRequestDecision(allow=True), other_parent)
+    patchwork.decide_profile_request(share_id, 101, patchwork.ProfileRequestDecision(allow=False), other_parent)
+    assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
+
+
+def test_individual_invitation_activates_after_registration(patchwork_families, monkeypatch):
+    family_a, owner, _, recipient = patchwork_families
+    sent = []
+    monkeypatch.setattr(patchwork.auth, "_smtp_configured", lambda: True)
+    monkeypatch.setattr(patchwork.auth, "_send_email", lambda *args: sent.append(args))
+    result = patchwork.create_share(
+        patchwork.ShareCreate(email="new@example.invalid", profile_ids=[], permission="read", individual=True),
+        owner,
+    )
+    assert result["pending_registration"] is True
+    assert "einzelne Familienmitglieder" in sent[0][2]
+    assert patchwork.list_invitations(owner)[0]["individual"] is True
+    conn = auth_database.get_auth_connection()
+    conn.execute(
+        """INSERT INTO accounts
+           (id, family_id, email, display_name, password_hash, role, email_verified, created_at)
+           VALUES (4, 'b', 'new@example.invalid', 'Neu', 'hash', 'adult', 1, '2026')"""
+    )
+    conn.commit()
+    conn.close()
+    new_recipient = replace(recipient, id=4, email="new@example.invalid")
+    shares = patchwork.list_shares(new_recipient)
+    assert len(shares) == 1 and shares[0]["individual"] is True
+    patchwork.accept_share(shares[0]["id"], new_recipient)
+    assert len(patchwork.list_requestable_members(shares[0]["id"], new_recipient)) == 2
+    assert patchwork.get_shared_calendar(shares[0]["id"], new_recipient)["blocks"] == []
+
+
+def test_individual_http_requests_enforce_ownership_and_revocation(patchwork_families, monkeypatch):
+    family_a, owner, other_parent, recipient = patchwork_families
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET role = 'teen', profile_id = 102 WHERE id = 1")
+    conn.commit()
+    conn.close()
+    teenager = replace(owner, role="teen", profile_id=102)
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read", individual=True),
+        other_parent,
+    )["id"]
+    import main
+    current = [recipient]
+    monkeypatch.setattr(main, "load_session", lambda token: (current[0], "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    headers = {"X-CSRF-Token": "test"}
+
+    assert client.post(f"/api/patchwork/shares/{share_id}/accept", headers=headers).status_code == 200
+    assert client.post(f"/api/patchwork/shares/{share_id}/members/102/request", headers=headers).status_code == 200
+    assert client.get(f"/api/patchwork/shares/{share_id}/calendar").json()["profiles"] == []
+    assert client.put(
+        f"/api/patchwork/profile-requests/{share_id}/102", headers=headers, json={"allow": True}
+    ).status_code == 404
+    current[0] = other_parent
+    denied = client.put(
+        f"/api/patchwork/profile-requests/{share_id}/102", headers=headers, json={"allow": True}
+    )
+    assert denied.status_code == 404
+    current[0] = teenager
+    assert client.get("/api/patchwork/profile-requests").json()[0]["profile_id"] == 102
+    assert client.put(
+        f"/api/patchwork/profile-requests/{share_id}/102", headers=headers, json={"allow": True}
+    ).status_code == 200
+    current[0] = recipient
+    assert [profile["id"] for profile in client.get(f"/api/patchwork/shares/{share_id}/calendar").json()["profiles"]] == [102]
+    current[0] = teenager
+    assert client.put(
+        f"/api/patchwork/profile-requests/{share_id}/102", headers=headers, json={"allow": False}
+    ).status_code == 200
+    current[0] = recipient
+    assert client.get(f"/api/patchwork/shares/{share_id}/calendar").json()["profiles"] == []
+    client.close()
 
 
 def test_revocation_between_initial_check_and_lock_denies_calendar(patchwork_families, monkeypatch):

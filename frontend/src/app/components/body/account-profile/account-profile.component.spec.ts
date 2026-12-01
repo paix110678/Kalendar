@@ -90,7 +90,7 @@ describe('AccountProfileComponent', () => {
       providers: [
         { provide: AuthService, useValue: authServiceMock },
         { provide: CalendarService, useValue: calendarServiceMock },
-        { provide: PatchworkService, useValue: { list: () => of([]), invitations: () => of([]), calendars$: of([]) } },
+        { provide: PatchworkService, useValue: { list: () => of([]), invitations: () => of([]), calendars$: of([]), profileRequests: () => of([]) } },
         {
           provide: ApiService,
           useValue: {

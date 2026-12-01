@@ -77,12 +77,15 @@ describe('MemberDetailsComponent', () => {
     title: plan.name,
     events: [],
   }));
+  const getFamily = vi.fn(() => of({ id: 'a', name: 'Familie Beispiel' }));
   const ensureHolidayState = vi.fn();
 
   beforeEach(async () => {
     updateUserProfile.mockClear();
     applyPlan.mockClear();
     getUserPlanAssignment.mockClear();
+    getFamily.mockReset();
+    getFamily.mockReturnValue(of({ id: 'a', name: 'Familie Beispiel' }));
     ensureHolidayState.mockReset();
     await TestBed.configureTestingModule({
       imports: [MemberDetailsComponent],
@@ -90,6 +93,7 @@ describe('MemberDetailsComponent', () => {
         {
           provide: ApiService,
           useValue: {
+            getFamily,
             getPersonEventTypes: vi.fn(() => of([eventType, secondEventType])),
             getPlans: vi.fn(() => of([plan])),
             getUserPlanAssignment,
@@ -120,6 +124,30 @@ describe('MemberDetailsComponent', () => {
     fixture.componentRef.setInput('user', user);
     fixture.detectChanges();
     await fixture.whenStable();
+  });
+
+  it('shows the member’s family as a read-only field', () => {
+    const field = fixture.nativeElement.querySelector('input[aria-label="Familie des Mitglieds"]') as HTMLInputElement;
+    expect(field.value).toBe('Familie Beispiel');
+    expect(field.readOnly).toBe(true);
+  });
+
+  it('does not retain the family name after a session change', () => {
+    TestBed.inject(SessionBoundaryService).setAccount(null);
+    fixture.detectChanges();
+    const field = fixture.nativeElement.querySelector('input[aria-label="Familie des Mitglieds"]') as HTMLInputElement;
+    expect(field.value).toBe('');
+  });
+
+  it('displays an error when the family cannot be loaded', async () => {
+    getFamily.mockReturnValueOnce(throwError(() => new Error('offline')));
+    const failingFixture = TestBed.createComponent(MemberDetailsComponent);
+    failingFixture.componentRef.setInput('user', user);
+    failingFixture.detectChanges();
+    await failingFixture.whenStable();
+    expect((failingFixture.nativeElement as HTMLElement).textContent)
+      .toContain('Familie konnte nicht geladen werden.');
+    failingFixture.destroy();
   });
 
   it('renders only the plan selection without the removed plan grid', () => {

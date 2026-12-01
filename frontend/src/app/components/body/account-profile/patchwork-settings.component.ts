@@ -175,7 +175,11 @@ export class PatchworkSettingsComponent implements OnInit, OnDestroy {
   load(): void {
     this.loading = true;
     forkJoin({ shares: this.patchwork.list(), invitations: this.patchwork.invitations() }).subscribe({
-      next: ({ shares, invitations }) => { this.shares = shares; this.invitations = invitations; this.loading = false; },
+      next: ({ shares, invitations }) => {
+        this.shares = shares.filter((share) => !share.individual);
+        this.invitations = invitations.filter((invitation) => !invitation.individual);
+        this.loading = false;
+      },
       error: (error: unknown) => {
         console.error('Patchwork-Freigaben konnten nicht geladen werden:', error);
         this.error = 'Freigaben konnten nicht geladen werden.';

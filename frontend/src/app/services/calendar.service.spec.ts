@@ -85,4 +85,39 @@ describe('CalendarService account changes', () => {
     expect(currentPlans).toBeNull();
     state.next({ status: 'ready', account: null, error: null });
   });
+
+  it('keeps a newly added family member visible when an older user request finishes later', () => {
+    const account: AuthAccount = {
+      id: 1, family_id: 'a', profile_id: 1, email: '', display_name: '',
+      role: 'adult', email_verified: true, is_active: true,
+    };
+    const state = new BehaviorSubject<AuthState>({ status: 'ready', account, error: null });
+    const oldUsers = new Subject<User[]>();
+    const newUsers = new Subject<User[]>();
+    const member: User = {
+      id: 1, name: 'Kind', role: 'child_10', current_points: 0,
+      status_school: 'GREEN', status_sport: 'BASE', color_code: '#228be6',
+      state_code: null, assigned_plan_id: null, is_active: true,
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        CalendarService,
+        { provide: AuthService, useValue: { state$: state.asObservable(), get currentAccount() { return state.value.account; } } },
+        { provide: ApiService, useValue: {
+          getFamilyDataRevision: vi.fn(() => NEVER),
+          getUsers: vi.fn().mockReturnValueOnce(oldUsers).mockReturnValueOnce(newUsers),
+          addUser: vi.fn(() => of({ user_id: member.id })),
+        } },
+      ],
+    });
+    const service = TestBed.inject(CalendarService);
+    let users: User[] = [];
+    service.users$.subscribe((value) => users = value);
+    service.refreshUsers();
+    service.addUser(member.name, member.role).subscribe();
+    newUsers.next([member]);
+    oldUsers.next([]);
+    expect(users).toEqual([member]);
+    state.next({ status: 'ready', account: null, error: null });
+  });
 });

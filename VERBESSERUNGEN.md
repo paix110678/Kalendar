@@ -3,6 +3,17 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Version 1.4.3
+
+- [x] Familienzugehörigkeit in Mitgliedseinstellungen und Mitgliederbaum anzeigen; eingeladene Konten im Baum separat und ohne Bearbeitung führen.
+- [x] Persönliche Anfragen für Kalender anderer Familien ergänzen: Kontoinhaber entscheiden selbst, bei Mitgliedern ohne Konto ein Erwachsener der Familie. Freigaben sind lesend und widerrufbar.
+- [x] Mitgliederlöschen mit dem einheitlichen, abbrechbaren Toast statt Browserdialog ausführen und verspätete Mitgliederantworten abweisen.
+- [x] Bestehende Patchwork-Freigaben beibehalten; eine Einladung verschiebt keine Mitglieder oder Konten zwischen Familien.
+
+Die Releaseprüfung umfasste 163 Backendtests unter Python 3.14, 167
+Frontendtests, 12 Browsertests und den Produktions-Build. Bestehende
+CSS-Budget- und Python-Abhängigkeitswarnungen bleiben bestehen.
+
 ## 1. Notizen absichern und zuverlässig initialisieren
 
 - [x] Zugriff auf Notizen auf das mit dem angemeldeten Konto verknüpfte Familienmitglied beschränken.

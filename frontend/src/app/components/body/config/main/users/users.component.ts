@@ -1,4 +1,5 @@
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CalendarService, User } from '../../../../../services/calendar.service';
@@ -22,6 +23,7 @@ export class UsersComponent implements OnChanges {
   private readonly toastService = inject(ToastService);
   public saving = false;
   public userActionError = '';
+  private memberActions: AdminEditorActions | null = null;
 
   public createUserName = '';
   public createUserGroup: 'adult' | 'child' = 'child';
@@ -31,6 +33,7 @@ export class UsersComponent implements OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['selectedUserId']) this.memberActions = null;
     if (changes['selectedUserId'] || changes['activeUsers']) this.publishEditorActions();
   }
 
@@ -61,7 +64,10 @@ export class UsersComponent implements OnChanges {
   }
 
   publishEditorActions(): void {
-    if (this.selectedUser) return;
+    if (this.selectedUser) {
+      if (this.memberActions) this.onMemberActionsChanged(this.memberActions);
+      return;
+    }
     this.editorActionsChange.emit({
       dirty: this.createUserName.trim() !== '' || this.createUserGroup !== 'child',
       canDelete: false,
@@ -77,8 +83,9 @@ export class UsersComponent implements OnChanges {
   }
 
   deleteUser(userId: number): void {
-    if (!confirm('Mitglied wirklich löschen?')) return;
+    if (this.saving) return;
     this.saving = true;
+    this.userActionError = '';
     this.publishEditorActions();
     this.calendarService.deleteUser(userId).subscribe({
       next: () => {
@@ -86,18 +93,24 @@ export class UsersComponent implements OnChanges {
         this.memberClosed.emit();
       },
       error: (error: unknown) => {
+        this.saving = false;
+        if (error instanceof HttpErrorResponse && error.status === 499 && error.error?.code === 'SAVE_CANCELLED') {
+          this.publishEditorActions();
+          return;
+        }
         console.error(`Familienmitglied ${userId} konnte nicht gelöscht werden:`, error);
         this.userActionError = 'Familienmitglied konnte nicht gelöscht werden.';
-        this.saving = false;
         this.publishEditorActions();
       },
     });
   }
 
   onMemberActionsChanged(actions: AdminEditorActions): void {
+    this.memberActions = actions;
     const user = this.selectedUser;
     this.editorActionsChange.emit({
       ...actions,
+      busy: actions.busy || this.saving,
       canDelete: actions.canDelete || user !== undefined,
       delete: actions.canDelete
         ? actions.delete

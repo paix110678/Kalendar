@@ -6,7 +6,16 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.2`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.3`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.3
+
+- Der Mitgliederbaum zeigt die eigene Familie und eingeladene Konten getrennt an; die aktuelle Familienzuordnung ist in den Mitgliedseinstellungen sichtbar.
+- Erwachsene können Konten anderer Familien zum Familienkalender einladen. Nach Annahme sind zunächst nur Mitgliedsnamen sichtbar; Kalendertermine werden einzeln angefragt und freigegeben.
+- Verknüpfte Konten entscheiden über ihren eigenen Kalender. Bei Mitgliedern ohne Konto entscheidet ein Erwachsener der Familie; Freigaben können widerrufen werden. Bestehende Patchwork-Freigaben bleiben unverändert.
+- Beim Löschen eines Familienmitglieds ersetzt der einheitliche Toast mit Abbruchmöglichkeit den Browserdialog. Der Mitgliederabruf verwirft veraltete Antworten.
+
+Die neue Einladung verschiebt weder Konten noch Familienmitglieder zwischen Familien.
 
 ## Version 1.4.2
 
@@ -34,6 +43,10 @@ Wetterstandorte werden in den Einstellungen ausschließlich über die Postleitza
 In den Kontodetails können Administratoren für ihr eigenes Konto festlegen, welche Familienmitglieder standardmäßig im Kalender angezeigt werden. Das verändert weder den Status eines Familienmitglieds noch dessen Konto. Das Auge im Kalenderkopf ändert die Sichtbarkeit vorübergehend. Bereits deaktivierte Familienmitglieder müssen ausdrücklich wieder aktiviert werden; ein zugehöriges deaktiviertes Konto wird separat unter **Einstellungen → Konten** aktiviert.
 
 ### Patchwork-Freigaben
+
+Unter **Kontodetails → Familienkalender** können Erwachsene ein Konto einer anderen Familie einladen und persönliche Kalenderanfragen verwalten. Nach Annahme der Einladung kann die eingeladene Person aktive Familienmitglieder sehen und deren Kalender einzeln anfragen. Das verknüpfte Konto des jeweiligen Mitglieds oder, bei Mitgliedern ohne Konto, ein Erwachsener der Familie entscheidet über die Freigabe. Der Zugang ist lesend und kann widerrufen werden. Eingeladene Konten erscheinen unter **Einstellungen → Mitglieder** im separaten, schreibgeschützten Bereich **Familienkalender**. Für noch nicht registrierte Eingeladene ist E-Mail-Versand erforderlich.
+
+Daneben bleiben die bisherigen Patchwork-Freigaben bestehen:
 
 Erwachsene finden die Freigaben in ihren Kontodetails und unter **Einstellungen → Konten**. Dort wählen sie Familienmitglieder und die E-Mail-Adresse eines Erwachsenen aus und vergeben Lese- oder Bearbeitungsrechte für Kalendertermine. Besteht noch kein Konto, erhält die Person eine E-Mail zur Registrierung einer eigenen Familie. Die Einladung ist sieben Tage gültig und kann widerrufen werden. Nach E-Mail-Bestätigung und Anmeldung erscheint die Freigabe in ihren Kontodetails. Bereits registrierte Erwachsene finden die Anfrage direkt dort. Alle aktiven Erwachsenen der freigebenden Familie müssen zustimmen; danach kann die eingeladene Person die angezeigten Familienmitglieder prüfen und die Freigabe annehmen. Beide Seiten können sie widerrufen. Neue aktive Erwachsene setzen die Freigabe bis zu ihrer Zustimmung aus.
 

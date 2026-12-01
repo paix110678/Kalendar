@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { FamilyTask } from '../../../../services/api.service';
 import { User } from '../../../../services/calendar.service';
 import { AccountInvitationRecord, AuthAccount } from '../../../../services/auth.service';
+import { AuthService } from '../../../../services/auth.service';
+import { ApiService } from '../../../../services/api.service';
+import { PatchworkService } from '../../../../services/patchwork.service';
+import { NEVER, of } from 'rxjs';
 import { AdminNavigationTreeComponent } from './admin-navigation-tree.component';
 
 describe('AdminNavigationTreeComponent account entries', () => {
@@ -33,12 +37,40 @@ describe('AdminNavigationTreeComponent account entries', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [AdminNavigationTreeComponent],
+      providers: [
+        { provide: AuthService, useValue: { currentAccount: account } },
+        { provide: ApiService, useValue: { getFamily: () => of({ id: 'family', name: 'Familie Beispiel' }) } },
+        { provide: PatchworkService, useValue: {
+          changes$: NEVER,
+          list: () => of([{
+            id: 33, individual: true, outgoing: true, target_email: 'gast@example.invalid', accepted: true,
+          }]),
+          invitations: () => of([]),
+        } },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(AdminNavigationTreeComponent);
     fixture.componentRef.setInput('activeTab', 'accounts');
     fixture.componentRef.setInput('accounts', [account]);
     fixture.componentRef.setInput('invitations', [invitation]);
     fixture.detectChanges();
+  });
+
+  it('groups own members and invited accounts under separate family headings', () => {
+    const member: User = {
+      id: 7, name: 'Alex', role: 'child_10', current_points: 0,
+      status_school: 'GREEN', status_sport: 'BASE', color_code: '#228be6',
+      state_code: null, assigned_plan_id: null, is_active: true,
+    };
+    fixture.componentRef.setInput('activeTab', 'users');
+    fixture.componentRef.setInput('activeUsers', [member]);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Familie Beispiel');
+    expect(element.textContent).toContain('Familienkalender');
+    expect(element.textContent).toContain('gast@example.invalid');
+    expect(element.querySelectorAll('button')).toHaveLength(1);
+    expect(element.querySelector('button')?.textContent).toContain('Alex');
   });
 
   it('lists account and pending invitation entries and emits selection actions', () => {

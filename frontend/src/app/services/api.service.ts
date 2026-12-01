@@ -292,6 +292,9 @@ export class ApiService {
   }
 
   getUsers(): Observable<User[]> { return this.http.get<User[]>(this.apiBase + '/users'); }
+  getFamily(): Observable<{ id: string; name: string }> {
+    return this.http.get<{ id: string; name: string }>(`${this.apiBase}/auth/family`);
+  }
   getPlatformStatistics(): Observable<PlatformStatistics> {
     return this.http.get<PlatformStatistics>(`${this.apiBase}/platform/statistics`);
   }

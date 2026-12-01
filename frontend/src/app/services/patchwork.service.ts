@@ -17,6 +17,21 @@ export interface PatchworkShare {
   profile_names: string[];
   active_profile_ids?: number[];
   profile_names_available?: boolean;
+  individual?: boolean;
+}
+
+export interface RequestableMember {
+  id: number;
+  name: string;
+  status: 'none' | 'pending' | 'approved' | 'denied';
+}
+
+export interface ProfileRequest {
+  share_id: number;
+  profile_id: number;
+  profile_name: string;
+  requester_name: string;
+  status: 'pending' | 'approved' | 'denied';
 }
 
 export interface PatchworkCalendar {
@@ -49,6 +64,7 @@ export interface PatchworkInvitation {
   permission: 'read' | 'write';
   expires_at: string;
   profile_ids: number[];
+  individual?: boolean;
 }
 
 export interface SharedBlock {
@@ -67,6 +83,7 @@ export class PatchworkService {
     : '/api/patchwork';
 
   private readonly refreshSubject = new Subject<void>();
+  readonly changes$ = this.refreshSubject.asObservable();
   private readonly calendarsSubject = new BehaviorSubject<PatchworkCalendar[]>([]);
   readonly calendars$ = this.calendarsSubject.asObservable();
   private readonly loadErrorSubject = new BehaviorSubject<string | null>(null);
@@ -144,6 +161,28 @@ export class PatchworkService {
     return this.http.post<{ id: number; pending_registration: boolean }>(`${this.base}/shares`, {
       email, profile_ids: profileIds, permission,
     });
+  }
+
+  inviteToFamilyCalendar(email: string): Observable<{ id: number; pending_registration: boolean }> {
+    return this.http.post<{ id: number; pending_registration: boolean }>(`${this.base}/shares`, {
+      email, profile_ids: [], permission: 'read', individual: true,
+    });
+  }
+
+  requestableMembers(shareId: number): Observable<RequestableMember[]> {
+    return this.http.get<RequestableMember[]>(`${this.base}/shares/${shareId}/members`);
+  }
+
+  requestMember(shareId: number, profileId: number): Observable<{ status: string }> {
+    return this.http.post<{ status: string }>(`${this.base}/shares/${shareId}/members/${profileId}/request`, {});
+  }
+
+  profileRequests(): Observable<ProfileRequest[]> {
+    return this.http.get<ProfileRequest[]>(`${this.base}/profile-requests`);
+  }
+
+  decideProfileRequest(shareId: number, profileId: number, allow: boolean): Observable<{ status: string }> {
+    return this.http.put<{ status: string }>(`${this.base}/profile-requests/${shareId}/${profileId}`, { allow });
   }
 
   invitations(): Observable<PatchworkInvitation[]> {

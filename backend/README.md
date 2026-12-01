@@ -33,6 +33,13 @@ while visible and reloads shared data when the revision changes. This is a
 change signal, not a per-client event queue, so clients that reconnect simply
 reload the current family data.
 
+New family members are stored in the signed-in account's family database.
+After creation, the frontend reloads the member list and ignores older
+responses that arrive later. Account permissions, inactive profiles and
+calendar visibility preferences still determine what is shown.
+Member settings display the current family name from `GET /api/auth/family`;
+this display does not transfer a member to another family.
+
 The frontend signals login and logout to other tabs of the same origin using
 `localStorage`, without storing account data or credentials in the signal.
 The other tabs clear private pages, cancel account-bound API requests and
@@ -65,6 +72,19 @@ profiles remain. The signed-in platform-admin account and the last platform
 admin cannot be removed this way.
 
 ## Patchwork calendar sharing
+
+In account details, an adult can also invite an adult account from another
+family to the **Familienkalender** without granting access to calendar entries.
+After accepting, the recipient sees the names of active family members and can
+request read access separately for each member. A member with a linked account
+decides for their own calendar; an adult in the source family decides for a
+member without an account. Each decision can be revoked. A registered owner
+changing, an approver becoming inactive, or a member becoming inactive prevents
+the previous approval from granting access. Family databases and account
+membership are not changed. The members tree lists outgoing invited accounts
+separately as read-only entries under **Familienkalender**.
+
+The following existing Patchwork sharing flow remains available separately:
 
 Adults can share selected active family profiles with a verified adult account
 in another family, either read-only or with permission to add, change and
