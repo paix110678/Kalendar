@@ -174,7 +174,7 @@ describe('FamilyTasksComponent', () => {
     expect(component.errorMessage).toBe('');
   });
 
-  it('rejects inactive members without calling the API', () => {
+  it('allows tasks for members with a legacy hidden status', () => {
     fixture.componentRef.setInput('activeUsers', [{ ...member, is_active: false }]);
     fixture.componentRef.setInput('defaultParentId', null);
     fixture.detectChanges();
@@ -185,8 +185,7 @@ describe('FamilyTasksComponent', () => {
     component.publishEditorActions();
 
     saveAction?.();
-    expect(createFamilyTask).not.toHaveBeenCalled();
-    expect(toastShow).toHaveBeenCalledWith(false, expect.stringContaining('inaktiv'));
+    expect(createFamilyTask).toHaveBeenCalled();
   });
 
   it('does not silently select the first member without a context', () => {

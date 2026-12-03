@@ -22,6 +22,8 @@ def patchwork_families(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_FILE", str(family_a))
     monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
     monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    monkeypatch.setattr(patchwork.auth, "_smtp_configured", lambda: True)
+    monkeypatch.setattr(patchwork.auth, "_send_email", lambda recipient, subject, body: None)
     database.init_db()
     auth_database.init_auth_db()
     conn = auth_database.get_auth_connection()
@@ -58,6 +60,92 @@ def patchwork_families(tmp_path, monkeypatch):
                               "adult", None, False, Path(path))
 
     return family_a, actor(1, "a", family_a), actor(2, "a", family_a), actor(3, "b", family_b)
+
+
+def test_reverse_member_request_email_preferences_and_revocation(patchwork_families, monkeypatch):
+    _, owner, other_parent, recipient = patchwork_families
+    conn = database.get_db_connection(recipient.db_file)
+    conn.execute("INSERT INTO users (id, name, role, color_code) VALUES (201, 'Caro', 'adult', '#112233')")
+    conn.commit()
+    conn.close()
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET profile_id = 201 WHERE id = ?", (recipient.id,))
+    conn.commit()
+    conn.close()
+    recipient = replace(recipient, profile_id=201)
+    emails = []
+    monkeypatch.setattr(patchwork.auth, "_send_email", lambda *args: emails.append(args))
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read",
+                              individual=True, mutual_names=True, all_member_names=True), owner,
+    )["id"]
+    patchwork.accept_share(share_id, recipient, patchwork.ShareAcceptance(mutual_names=True, all_member_names=True))
+    assert patchwork.request_invited_member_calendar(share_id, 201, owner) == {"status": "pending"}
+    assert [email[0] for email in emails] == ["three@example.invalid"]
+    assert "family-calendar-requests=1" in emails[0][2]
+    reverse_id = patchwork.list_invited_family(share_id, owner)["reverse_share_id"]
+    assert patchwork.list_requestable_members(reverse_id, owner) == [
+        {"id": 201, "name": "Caro", "status": "pending"}
+    ]
+    with pytest.raises(HTTPException):
+        patchwork.update_shared_profile_preferences(
+            reverse_id, 201, patchwork.ProfileVisibility(visible=False, color_code="#abcdef"), owner,
+        )
+    assert patchwork.list_profile_requests(recipient)[0]["status"] == "pending"
+    patchwork.decide_profile_request(reverse_id, 201, patchwork.ProfileRequestDecision(allow=True), recipient)
+    patchwork.update_shared_profile_preferences(
+        reverse_id, 201, patchwork.ProfileVisibility(visible=False, color_code="#abcdef"), owner,
+    )
+    profile = patchwork.get_shared_calendar(reverse_id, owner)["profiles"][0]
+    assert profile["visible"] is False
+    assert profile["color_code"] == "#abcdef"
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET is_active = 0 WHERE id = ?", (recipient.id,))
+    conn.commit()
+    conn.close()
+    with pytest.raises(HTTPException):
+        patchwork.get_shared_calendar(reverse_id, owner)
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET is_active = 1 WHERE id = ?", (recipient.id,))
+    conn.commit()
+    conn.close()
+    with pytest.raises(HTTPException):
+        patchwork.update_shared_profile_preferences(
+            reverse_id, 201, patchwork.ProfileVisibility(visible=True), other_parent,
+        )
+    conn = database.get_db_connection(recipient.db_file)
+    assert conn.execute("SELECT color_code FROM users WHERE id = 201").fetchone()[0] == "#112233"
+    conn.close()
+    patchwork.revoke_share(share_id, owner)
+    with pytest.raises(HTTPException):
+        patchwork.get_shared_calendar(reverse_id, owner)
+
+
+def test_request_email_failure_reports_saved_request_and_allows_retry(patchwork_families, monkeypatch):
+    _, owner, _, recipient = patchwork_families
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read", individual=True),
+        owner,
+    )["id"]
+    patchwork.accept_share(share_id, recipient)
+    monkeypatch.setattr(patchwork.auth, "_smtp_configured", lambda: False)
+    with pytest.raises(HTTPException) as unavailable:
+        patchwork.request_member_calendar(share_id, 101, recipient)
+    assert unavailable.value.status_code == 503
+    assert patchwork.list_requestable_members(share_id, recipient)[0]["status"] == "none"
+    monkeypatch.setattr(patchwork.auth, "_smtp_configured", lambda: True)
+    def fail_email(*args):
+        raise HTTPException(status_code=503, detail="SMTP ausgefallen.")
+    monkeypatch.setattr(patchwork.auth, "_send_email", fail_email)
+    with pytest.raises(HTTPException) as error:
+        patchwork.request_member_calendar(share_id, 101, recipient)
+    assert error.value.status_code == 503
+    assert "Anfrage wurde gespeichert" in error.value.detail
+    assert patchwork.list_requestable_members(share_id, recipient)[0]["status"] == "pending"
+    sent = []
+    monkeypatch.setattr(patchwork.auth, "_send_email", lambda *args: sent.append(args))
+    patchwork.request_member_calendar(share_id, 101, recipient)
+    assert {item[0] for item in sent} == {"one@example.invalid", "two@example.invalid"}
 
 
 def test_share_requires_all_source_adults_and_recipient_and_can_be_revoked(patchwork_families):
@@ -137,13 +225,224 @@ def test_individual_requests_require_the_member_or_an_adult_for_unregistered_pro
     assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
 
 
-def test_individual_invitation_activates_after_registration(patchwork_families, monkeypatch):
+def test_mutual_family_names_require_acceptance_and_remain_separate(patchwork_families):
+    family_a, owner, other_parent, recipient = patchwork_families
+    conn = database.get_db_connection(family_a)
+    conn.execute("INSERT INTO users (name, role, is_active) VALUES ('Inaktiv A', 'adult', 0)")
+    conn.commit()
+    conn.close()
+    conn = database.get_db_connection(recipient.db_file)
+    conn.executemany(
+        "INSERT INTO users (id, name, role, is_active) VALUES (?, ?, 'adult', ?)",
+        [(1, "Caro", 1), (2, "Inaktiv", 0)],
+    )
+    conn.commit()
+    conn.close()
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read",
+                              individual=True, mutual_names=True),
+        owner,
+    )["id"]
+    assert next(item for item in patchwork.list_shares(recipient) if item["id"] == share_id)["mutual_names"]
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, owner)
+    with pytest.raises(HTTPException) as error:
+        patchwork.accept_share(share_id, recipient)
+    assert error.value.status_code == 422
+    patchwork.accept_share(share_id, recipient, patchwork.ShareAcceptance(mutual_names=True))
+    assert patchwork.list_invited_family(share_id, owner) == {
+        "family_name": "Familie B", "members": [{"id": 1, "name": "Caro"}],
+    }
+    assert [member["name"] for member in patchwork.list_requestable_members(share_id, recipient)] == [
+        "Kind A", "Privat"
+    ]
+    assert [member["name"] for member in patchwork.list_family_member_names(share_id, recipient)] == [
+        "Kind A", "Privat"
+    ]
+    conn = database.get_db_connection(family_a)
+    legacy_id = conn.execute("SELECT id FROM users WHERE name = 'Inaktiv A'").fetchone()[0]
+    conn.close()
+    with pytest.raises(HTTPException):
+        patchwork.request_member_calendar(share_id, legacy_id, recipient)
+    assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, other_parent)
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, recipient)
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET is_active = 0 WHERE id = ?", (recipient.id,))
+    conn.commit()
+    conn.close()
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, owner)
+    conn = auth_database.get_auth_connection()
+    conn.execute("UPDATE accounts SET is_active = 1 WHERE id = ?", (recipient.id,))
+    conn.commit()
+    conn.close()
+    patchwork.revoke_share(share_id, recipient)
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, owner)
+    with pytest.raises(HTTPException):
+        patchwork.list_requestable_members(share_id, recipient)
+
+
+def test_inactive_member_names_require_explicit_consent_from_both_accounts(patchwork_families):
+    family_a, owner, _, recipient = patchwork_families
+    for path in (family_a, recipient.db_file):
+        conn = database.get_db_connection(path)
+        conn.execute("INSERT INTO users (name, role, is_active) VALUES ('Inaktiv', 'adult', 0)")
+        conn.commit()
+        conn.close()
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read",
+                              individual=True, mutual_names=True, all_member_names=True),
+        owner,
+    )["id"]
+    with pytest.raises(HTTPException):
+        patchwork.accept_share(share_id, recipient, patchwork.ShareAcceptance(mutual_names=True))
+    patchwork.accept_share(share_id, recipient, patchwork.ShareAcceptance(mutual_names=True, all_member_names=True))
+    assert [member["name"] for member in patchwork.list_family_member_names(share_id, recipient)] == [
+        "Inaktiv", "Kind A", "Privat"
+    ]
+    assert [member["name"] for member in patchwork.list_invited_family(share_id, owner)["members"]] == ["Inaktiv"]
+    assert [member["name"] for member in patchwork.list_requestable_members(share_id, recipient)] == [
+        "Inaktiv", "Kind A", "Privat"
+    ]
+    assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
+    conn = database.get_db_connection(family_a)
+    legacy_id = conn.execute("SELECT id FROM users WHERE name = 'Inaktiv'").fetchone()[0]
+    conn.execute(
+        """INSERT INTO time_blocks (user_id, title, day_of_week, start_time, end_time, type)
+           VALUES (?, 'Privater Termin', 'Montag', '10:00', '11:00', 'school')""",
+        (legacy_id,),
+    )
+    conn.commit()
+    conn.close()
+    conn = auth_database.get_auth_connection()
+    conn.execute(
+        """INSERT INTO patchwork_profile_requests (share_id, profile_id, status, approved_by)
+           VALUES (?, ?, 'approved', ?)""", (share_id, legacy_id, owner.id)
+    )
+    conn.execute("INSERT INTO patchwork_share_profiles (share_id, profile_id) VALUES (?, ?)", (share_id, legacy_id))
+    conn.commit()
+    conn.close()
+    assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
+    member = next(item for item in patchwork.list_requestable_members(share_id, recipient) if item["id"] == legacy_id)
+    assert member["status"] == "pending"
+    patchwork.request_member_calendar(share_id, legacy_id, recipient)
+    assert patchwork.get_shared_calendar(share_id, recipient)["blocks"] == []
+    patchwork.decide_profile_request(share_id, legacy_id, patchwork.ProfileRequestDecision(allow=True), owner)
+    assert [block["title"] for block in patchwork.get_shared_calendar(share_id, recipient)["blocks"]] == ["Privater Termin"]
+    patchwork.revoke_share(share_id, owner)
+    with pytest.raises(HTTPException):
+        patchwork.list_family_member_names(share_id, recipient)
+
+
+def test_legacy_profile_requires_new_explicit_calendar_share(patchwork_families):
+    family_a, owner, other_parent, recipient = patchwork_families
+    old_share = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[101], permission="read"), owner
+    )["id"]
+    patchwork.approve_share(old_share, other_parent)
+    patchwork.accept_share(old_share, recipient)
+    conn = auth_database.get_auth_connection()
+    conn.execute("ALTER TABLE patchwork_share_profiles DROP COLUMN allow_legacy")
+    conn.execute("ALTER TABLE patchwork_invitation_profiles DROP COLUMN allow_legacy")
+    conn.commit()
+    conn.close()
+    auth_database.init_auth_db()
+    auth_database.init_auth_db()
+    conn = database.get_db_connection(family_a)
+    conn.execute("UPDATE users SET is_active = 0 WHERE id = 101")
+    conn.commit()
+    conn.close()
+    assert patchwork.get_shared_calendar(old_share, recipient)["blocks"] == []
+    new_share = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[101], permission="read"), owner
+    )["id"]
+    patchwork.approve_share(new_share, other_parent)
+    patchwork.accept_share(new_share, recipient)
+    assert [block["title"] for block in patchwork.get_shared_calendar(new_share, recipient)["blocks"]] == ["Schule"]
+    share = next(item for item in patchwork.list_shares(recipient) if item["id"] == new_share)
+    assert share["profile_names"] == ["Kind A"]
+    assert patchwork.get_shared_calendar(old_share, recipient)["blocks"] == []
+
+
+def test_existing_individual_invitation_does_not_grant_reverse_names(patchwork_families):
+    _, owner, _, recipient = patchwork_families
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read", individual=True),
+        owner,
+    )["id"]
+    patchwork.accept_share(share_id, recipient)
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, owner)
+
+
+def test_mutual_names_migration_keeps_existing_shares_one_way(patchwork_families):
+    _, owner, _, recipient = patchwork_families
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read", individual=True),
+        owner,
+    )["id"]
+    conn = auth_database.get_auth_connection()
+    conn.execute("ALTER TABLE patchwork_shares DROP COLUMN mutual_names")
+    conn.execute("ALTER TABLE patchwork_invitations DROP COLUMN mutual_names")
+    conn.execute("ALTER TABLE patchwork_shares DROP COLUMN all_member_names")
+    conn.execute("ALTER TABLE patchwork_invitations DROP COLUMN all_member_names")
+    conn.commit()
+    conn.close()
+    auth_database.init_auth_db()
+    auth_database.init_auth_db()
+    patchwork.accept_share(share_id, recipient)
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(share_id, owner)
+
+
+def test_mutual_invitation_http_requires_explicit_consent(patchwork_families, monkeypatch):
+    _, owner, _, recipient = patchwork_families
+    conn = database.get_db_connection(recipient.db_file)
+    conn.execute("INSERT INTO users (name, role) VALUES ('Caro', 'adult')")
+    conn.commit()
+    conn.close()
+    share_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read",
+                              individual=True, mutual_names=True, all_member_names=True),
+        owner,
+    )["id"]
+    import main
+    current = [owner]
+    monkeypatch.setattr(main, "load_session", lambda token: (current[0], "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    assert client.get(f"/api/patchwork/shares/{share_id}/invited-family").status_code == 404
+    current[0] = recipient
+    assert client.post(f"/api/patchwork/shares/{share_id}/accept", json={}).status_code == 422
+    assert client.post(f"/api/patchwork/shares/{share_id}/accept", json={"mutual_names": True}).status_code == 422
+    assert client.post(f"/api/patchwork/shares/{share_id}/accept",
+                       json={"mutual_names": True, "all_member_names": True}).status_code == 200
+    current[0] = owner
+    assert client.get(f"/api/patchwork/shares/{share_id}/invited-family").json() == {
+        "family_name": "Familie B", "members": [{"id": 1, "name": "Caro"}],
+    }
+    current[0] = recipient
+    assert [row["name"] for row in client.get(f"/api/patchwork/shares/{share_id}/family-members").json()] == [
+        "Kind A", "Privat"
+    ]
+    assert client.delete(f"/api/patchwork/shares/{share_id}").status_code == 204
+    current[0] = owner
+    assert client.get(f"/api/patchwork/shares/{share_id}/invited-family").status_code == 404
+
+
+@pytest.mark.parametrize("mutual", [False, True])
+def test_individual_invitation_activates_after_registration(patchwork_families, monkeypatch, mutual):
     family_a, owner, _, recipient = patchwork_families
     sent = []
     monkeypatch.setattr(patchwork.auth, "_smtp_configured", lambda: True)
     monkeypatch.setattr(patchwork.auth, "_send_email", lambda *args: sent.append(args))
     result = patchwork.create_share(
-        patchwork.ShareCreate(email="new@example.invalid", profile_ids=[], permission="read", individual=True),
+        patchwork.ShareCreate(email="new@example.invalid", profile_ids=[], permission="read",
+                              individual=True, mutual_names=mutual, all_member_names=mutual),
         owner,
     )
     assert result["pending_registration"] is True
@@ -160,7 +459,10 @@ def test_individual_invitation_activates_after_registration(patchwork_families, 
     new_recipient = replace(recipient, id=4, email="new@example.invalid")
     shares = patchwork.list_shares(new_recipient)
     assert len(shares) == 1 and shares[0]["individual"] is True
-    patchwork.accept_share(shares[0]["id"], new_recipient)
+    assert shares[0].get("mutual_names", False) is mutual
+    assert shares[0].get("all_member_names", False) is mutual
+    patchwork.accept_share(shares[0]["id"], new_recipient,
+                           patchwork.ShareAcceptance(mutual_names=mutual, all_member_names=mutual))
     assert len(patchwork.list_requestable_members(shares[0]["id"], new_recipient)) == 2
     assert patchwork.get_shared_calendar(shares[0]["id"], new_recipient)["blocks"] == []
 
@@ -386,6 +688,10 @@ def test_http_share_requires_approval_and_never_uses_recipient_database(patchwor
     assert client.get("/api/patchwork/shares").json()[0]["active_profile_ids"] == [101]
     assert client.post(f"/api/patchwork/shares/{share_id}/accept", headers=headers).status_code == 200
     assert client.get(f"/api/patchwork/shares/{share_id}/calendar").json()["profiles"][0]["id"] == 101
+    auth_conn = auth_database.get_auth_connection()
+    auth_conn.execute("UPDATE patchwork_share_profiles SET allow_legacy = 0 WHERE share_id = ?", (share_id,))
+    auth_conn.commit()
+    auth_conn.close()
     conn = database.get_db_connection(family_a)
     conn.execute("UPDATE users SET is_active = 0 WHERE id = 101")
     conn.commit()
@@ -473,6 +779,10 @@ def test_share_list_reads_each_source_family_once_per_request(patchwork_families
     assert shares[first]["profile_names"] == ["Kind A"]
     assert shares[second]["profile_names"] == ["Privat"]
 
+    auth_conn = auth_database.get_auth_connection()
+    auth_conn.execute("UPDATE patchwork_share_profiles SET allow_legacy = 0 WHERE share_id = ?", (second,))
+    auth_conn.commit()
+    auth_conn.close()
     conn = original(family_a)
     conn.execute("UPDATE users SET is_active = 0 WHERE id = 102")
     conn.commit()
@@ -562,6 +872,29 @@ def test_restoring_family_database_revokes_outgoing_shares(patchwork_families, t
     with pytest.raises(HTTPException):
         patchwork.get_shared_calendar(share_id, recipient)
     assert patchwork.list_invitations(owner) == []
+
+
+def test_restoring_recipient_revokes_mutual_names_but_not_legacy_incoming_share(patchwork_families, tmp_path):
+    _, owner, _, recipient = patchwork_families
+    mutual_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read",
+                              individual=True, mutual_names=True),
+        owner,
+    )["id"]
+    legacy_id = patchwork.create_share(
+        patchwork.ShareCreate(email="three@example.invalid", profile_ids=[], permission="read", individual=True),
+        owner,
+    )["id"]
+    patchwork.accept_share(mutual_id, recipient, patchwork.ShareAcceptance(mutual_names=True))
+    patchwork.accept_share(legacy_id, recipient)
+    staged = tmp_path / "restored-recipient.sqlite3"
+    database.init_db(staged)
+    backup_service._replace_database_and_profile_links(recipient.db_file, staged, ("b", []))
+    with pytest.raises(HTTPException):
+        patchwork.list_invited_family(mutual_id, owner)
+    assert [member["name"] for member in patchwork.list_requestable_members(legacy_id, recipient)] == [
+        "Kind A", "Privat"
+    ]
 
 
 @pytest.mark.parametrize("change", ["is_active = 0", "email_verified = 0", "role = 'child'"])

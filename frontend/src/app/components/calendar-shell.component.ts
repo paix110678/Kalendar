@@ -68,7 +68,7 @@ export class CalendarShellComponent {
       map((state) => accountSessionKey(state?.account ?? null)),
       distinctUntilChanged(),
       takeUntilDestroyed(),
-    ).subscribe(() => {
+    ).subscribe((key) => {
       this.showAdminPage = false;
       this.showAccountProfile = false;
       this.showErrorReport = false;
@@ -77,6 +77,12 @@ export class CalendarShellComponent {
       this.isCapturingScreenshot = false;
       this.screenshotDataUrl = null;
       this.screenshotError = '';
+      const url = new URL(window.location.href);
+      if (key && url.searchParams.get('family-calendar-requests') === '1') {
+        this.showAccountProfile = true;
+        url.searchParams.delete('family-calendar-requests');
+        window.history.replaceState(window.history.state, '', url.toString());
+      }
     });
   }
 

@@ -483,7 +483,6 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
       status_school: this.user.status_school,
       status_sport: this.user.status_sport,
       state_code: this.stateCode,
-      is_active: this.user.is_active,
     };
     this.profileError = '';
     this.profileMessage = '';

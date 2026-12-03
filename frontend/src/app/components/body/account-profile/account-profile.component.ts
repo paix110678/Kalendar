@@ -67,6 +67,14 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
           }
         }),
       );
+      this.subscriptions.add(
+        this.calendarService.hiddenCalendarProfiles$.subscribe((ids) => {
+          if (this.savedHiddenProfileIds !== null && !this.profileSettingsSaving && !this.profileSettingsDirty) {
+            this.savedHiddenProfileIds = ids;
+            this.syncProfileDrafts(this.familyProfiles);
+          }
+        }),
+      );
       this.loadProfileSettings();
     } else {
       this.profileSettingsLoading = false;
@@ -78,6 +86,10 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
   }
 
   get canManageProfileSettings(): boolean {
+    return this.authService.currentAccount !== null;
+  }
+
+  get canManageFamilySettings(): boolean {
     return this.authService.currentAccount?.role === 'admin';
   }
 
@@ -93,15 +105,21 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     return this.savedDisplayPreferences !== null;
   }
 
+  get hasLoadedCalendarVisibility(): boolean {
+    return this.savedHiddenProfileIds !== null;
+  }
+
   private loadProfileSettings(): void {
     forkJoin({
-      preferences: this.apiService.getHeaderPreferences(),
-      visibility: this.apiService.getCalendarVisibility(),
+      preferences: this.canManageFamilySettings ? this.apiService.getHeaderPreferences() : of(null),
+      visibility: this.calendarService.refreshCalendarVisibility(),
     }).subscribe({
       next: ({ preferences, visibility }) => {
-        this.displayPreferences = { ...preferences };
-        this.savedDisplayPreferences = { ...preferences };
-        this.savedHiddenProfileIds = visibility.hidden_profile_ids;
+        if (preferences) {
+          this.displayPreferences = { ...preferences };
+          this.savedDisplayPreferences = { ...preferences };
+        }
+        this.savedHiddenProfileIds = visibility;
         this.syncProfileDrafts(this.familyProfiles);
         this.profileSettingsLoading = false;
       },
@@ -131,11 +149,11 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
 
   saveProfileSettings(): void {
     if (!this.canManageProfileSettings || this.profileSettingsLoading || this.profileSettingsSaving) return;
-    const changedProfiles = this.profileDrafts.filter((profile) => {
+    const changedProfiles = this.canManageFamilySettings ? this.profileDrafts.filter((profile) => {
       const saved = this.savedProfileValues.get(profile.id);
       return saved !== profile.color_code;
-    });
-    const preferencesChanged = this.savedDisplayPreferences !== null
+    }) : [];
+    const preferencesChanged = this.canManageFamilySettings && this.savedDisplayPreferences !== null
       && JSON.stringify(this.displayPreferences) !== JSON.stringify(this.savedDisplayPreferences);
     const hiddenIds = this.profileDrafts.filter((profile) => !profile.visibleInCalendar).map((profile) => profile.id).sort((a, b) => a - b);
     const visibilityChanged = this.savedHiddenProfileIds !== null
@@ -193,30 +211,6 @@ export class AccountProfileComponent implements OnDestroy, OnInit {
     }
     this.profileSettingsError = '';
     this.profileSettingsMessage = '';
-  }
-
-  reactivateFamilyProfile(profile: ProfileDraft): void {
-    if (profile.is_active || this.profileSettingsSaving) return;
-    this.profileSettingsSaving = true;
-    this.profileSettingsError = '';
-    const latestProfile = this.familyProfiles.find(({ id }) => id === profile.id) ?? profile;
-    this.calendarService.updateUserProfile(profile.id, {
-      ...this.profilePayload(latestProfile),
-      is_active: true,
-    }).subscribe({
-      next: ({ user }) => {
-        this.profileDrafts = this.profileDrafts.map((draft) =>
-          draft.id === user.id ? { ...draft, is_active: user.is_active } : draft,
-        );
-        this.profileSettingsSaving = false;
-        this.profileSettingsMessage = 'Familienmitglied aktiviert. Ein deaktiviertes Konto muss unter Einstellungen → Konten separat aktiviert werden.';
-      },
-      error: (error: unknown) => {
-        console.error('Familienmitglied konnte nicht aktiviert werden:', error);
-        this.profileSettingsSaving = false;
-        this.profileSettingsError = 'Familienmitglied konnte nicht aktiviert werden.';
-      },
-    });
   }
 
   private syncProfileDrafts(profiles: User[]): void {

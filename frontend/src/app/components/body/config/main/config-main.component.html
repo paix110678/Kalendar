@@ -1,11 +1,15 @@
 <div class="config-content-scroll">
   @if (activeTab === 'users') {
+    @if (selectedSharedMember) {
+    <app-shared-member [member]="selectedSharedMember"></app-shared-member>
+    } @else {
     <app-users
       [activeUsers]="activeUsers"
       [selectedUserId]="selectedMemberId"
       (editorActionsChange)="editorActionsChange.emit($event)"
       (memberClosed)="memberClosed.emit()">
     </app-users>
+    }
   }
   @if (activeTab === 'accounts' && isAdmin) {
     <app-account-management

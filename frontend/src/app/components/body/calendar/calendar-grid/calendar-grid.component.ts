@@ -18,7 +18,8 @@ import { PatchworkCalendar, PatchworkService } from '../../../../services/patchw
 import { BlockEditorComponent } from '../block-editor/block-editor.component';
 import { TaskCommentsDialogComponent } from './task-comments-dialog/task-comments-dialog.component';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { EMPTY, Subject, Subscription, catchError, concatMap } from 'rxjs';
+import { ToastService } from '../../../../services/toast.service';
 
 @Component({
   selector: 'app-calendar-grid',
@@ -38,6 +39,7 @@ import { Subscription } from 'rxjs';
 export class CalendarGridComponent implements OnInit, OnDestroy {
   public calendarService = inject(CalendarService);
   private cdr = inject(ChangeDetectorRef);
+  private readonly toastService = inject(ToastService);
   private readonly patchwork = inject(PatchworkService);
   public readonly sharedCalendarError$ = this.patchwork.loadError$;
   private sharedCalendars: PatchworkCalendar[] = [];
@@ -143,6 +145,7 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
   public readonly anchorDate = this.getTodayAtMidnight();
   private visibleAnchorDate = new Date(this.anchorDate);
   private readonly blockSubscription = new Subscription();
+  private readonly visibilityToggles = new Subject<number>();
 
   ngOnInit(): void {
     (window as any).hiddenUserIdsCache = this.hiddenUserIds;
@@ -164,6 +167,28 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
         this.syncCalendarEvents();
         this.cdr.markForCheck();
       }),
+    );
+    this.blockSubscription.add(
+      this.visibilityToggles.pipe(
+        concatMap((userId) => {
+          if (!this.calendarService.calendarVisibilityReady) {
+            this.toastService.show(false, 'Kalendersichtbarkeit ist noch nicht geladen.');
+            return EMPTY;
+          }
+          const hiddenIds = new Set(
+            Object.entries(this.hiddenUserIds).filter(([, hidden]) => hidden).map(([id]) => Number(id)),
+          );
+          if (hiddenIds.has(userId)) hiddenIds.delete(userId);
+          else hiddenIds.add(userId);
+          return this.calendarService.updateCalendarVisibility([...hiddenIds]).pipe(
+            catchError((error: unknown) => {
+              console.error('Kalendersichtbarkeit konnte nicht gespeichert werden:', error);
+              this.toastService.show(false, 'Kalendersichtbarkeit konnte nicht gespeichert werden.');
+              return EMPTY;
+            }),
+          );
+        }),
+      ).subscribe(),
     );
     this.blockSubscription.add(
       this.patchwork.calendars$.subscribe((calendars) => {
@@ -196,7 +221,7 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
       name: user.name,
       color: user.color_code,
     }));
-    return [...own, ...this.sharedCalendars.flatMap((calendar) => calendar.profiles.map((profile) => ({
+    return [...own, ...this.sharedCalendars.flatMap((calendar) => calendar.profiles.filter((profile) => profile.visible !== false).map((profile) => ({
       id: this.sharedResourceId(calendar.id, profile.id),
       name: `${profile.name} (${calendar.family_name})`,
       color: profile.color_code,
@@ -348,11 +373,7 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
 
   public toggleUserVisibility(userId: number, event: MouseEvent): void {
     event.stopPropagation();
-    this.hiddenUserIds[userId] = !this.hiddenUserIds[userId];
-    (window as any).hiddenUserIdsCache = this.hiddenUserIds;
-    this.updateVisibleUserIds();
-    this.syncCalendarEvents();
-    this.cdr.detectChanges();
+    this.visibilityToggles.next(userId);
   }
 
   public isUserVisible(userId: number): boolean { 
@@ -360,7 +381,7 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
   }
 
   public getVisibleUsers(): User[] { 
-    return this.activeUsersSignal().filter(u => u.is_active && this.isUserVisible(u.id));
+    return this.activeUsersSignal().filter(u => this.isUserVisible(u.id));
   }
 
   public openRewardDashboardForUser(user: User): void { 
@@ -485,7 +506,7 @@ export class CalendarGridComponent implements OnInit, OnDestroy {
     const sharedEvents = this.sharedCalendars.flatMap((calendar) => {
       const users = new Map(calendar.profiles.map((profile) => [profile.id, profile]));
       const plans = new Map(calendar.plans.map((plan) => [plan.id, plan]));
-      return calendar.blocks.flatMap((block) =>
+      return calendar.blocks.filter((block) => users.get(block.user_id)?.visible !== false).flatMap((block) =>
         this.visibleDates().filter((date) =>
           this.getDayName(date) === block.day_of_week
           && !this.isExcludedPlanDate(block, date, users, plans, calendar.holidays),

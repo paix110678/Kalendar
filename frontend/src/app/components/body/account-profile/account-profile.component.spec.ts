@@ -69,6 +69,8 @@ describe('AccountProfileComponent', () => {
   });
   const calendarServiceMock = {
     users$: of(profiles),
+    hiddenCalendarProfiles$: of([2]),
+    refreshCalendarVisibility: vi.fn(() => of([2])),
     refreshProfileWeather: vi.fn(() => of(profileWeather)),
     updateProfileWeatherLocation: vi.fn(() => of(profileWeather)),
     updateHeaderPreferences: vi.fn(() => of(preferences)),
@@ -95,7 +97,6 @@ describe('AccountProfileComponent', () => {
           provide: ApiService,
           useValue: {
             getHeaderPreferences: vi.fn(() => of(preferences)),
-            getCalendarVisibility: vi.fn(() => of({ hidden_profile_ids: [2] })),
           },
         },
       ],
@@ -131,11 +132,22 @@ describe('AccountProfileComponent', () => {
     expect(calendarServiceMock.updateHeaderPreferences).not.toHaveBeenCalled();
   });
 
-  it('does not expose family profile settings to non-admin accounts', () => {
+  it('allows other accounts to change personal visibility without family-wide settings', async () => {
+    fixture.destroy();
     authServiceMock.currentAccount = { ...account, role: 'adult' };
+    fixture = TestBed.createComponent(AccountProfileComponent);
     fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).querySelector('.account-profile-settings')).toBeNull();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelectorAll('.profile-active-field input')).toHaveLength(2);
+    expect(element.querySelector('.color-picker-compact')).toBeNull();
+    expect(element.textContent).not.toContain('Weitere Anzeigeoptionen');
+    fixture.componentInstance.profileDrafts[0].visibleInCalendar = false;
+    fixture.componentInstance.saveProfileSettings();
+    expect(calendarServiceMock.updateCalendarVisibility).toHaveBeenCalledWith([1, 2]);
+    expect(calendarServiceMock.updateHeaderPreferences).not.toHaveBeenCalled();
+    expect(updateUserProfile).not.toHaveBeenCalled();
   });
 
   it('saves calendar visibility without changing the family profile or account', () => {
@@ -161,19 +173,6 @@ describe('AccountProfileComponent', () => {
     component.cancelProfileSettings();
     expect(component.profileDrafts.map((profile) => profile.visibleInCalendar)).toEqual([true, false]);
     expect(calendarServiceMock.updateCalendarVisibility).not.toHaveBeenCalled();
-  });
-
-  it('allows an already inactive family member to be explicitly reactivated', () => {
-    const component = fixture.componentInstance;
-    const profile = component.profileDrafts.find((item) => item.id === 1);
-    if (!profile) throw new Error('Expected profile draft');
-    profile.is_active = false;
-    component.reactivateFamilyProfile(profile);
-    expect(updateUserProfile).toHaveBeenCalledWith(
-      1,
-      expect.objectContaining({ is_active: true }),
-    );
-    expect(component.profileSettingsMessage).toContain('separat aktiviert');
   });
 
   it('saves the display options from the account profile', () => {

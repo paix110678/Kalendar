@@ -84,12 +84,12 @@ def list_people(actor: AccountContext = Depends(require_authenticated)):
         if actor.role in {"admin", "adult"}:
             children = conn.execute(
                 """SELECT id, name FROM users WHERE role IN ('child_10', 'child_14')
-                   AND is_active = 1 ORDER BY name, id"""
+                   ORDER BY name, id"""
             ).fetchall()
         else:
             children = conn.execute(
-                """SELECT id, name FROM users WHERE id = ? AND role IN ('child_10', 'child_14')
-                   AND is_active = 1""", (actor.profile_id,)
+                """SELECT id, name FROM users WHERE id = ? AND role IN ('child_10', 'child_14')""",
+                (actor.profile_id,)
             ).fetchall()
         people.extend({"type": "profile", "id": row["id"], "name": row["name"]} for row in children)
     finally:

@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 kalender.db
 backend/auth.sqlite3
+backend/families/
 backend/backups/
 .notes_key

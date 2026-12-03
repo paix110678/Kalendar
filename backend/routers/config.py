@@ -629,21 +629,30 @@ def get_header_preferences():
 def get_calendar_visibility(actor: AccountContext = Depends(require_authenticated)):
     calendar_conn = database.get_db_connection()
     try:
-        existing_ids = {row["id"] for row in calendar_conn.execute("SELECT id FROM users")}
+        profiles = calendar_conn.execute("SELECT id, is_active FROM users").fetchall()
     finally:
         calendar_conn.close()
+    existing_ids = {row["id"] for row in profiles}
+    if actor.role not in {"admin", "adult"}:
+        existing_ids.intersection_update({actor.profile_id})
     conn = auth_database.get_auth_connection()
     try:
         rows = conn.execute(
             "SELECT profile_id FROM account_hidden_calendar_profiles WHERE account_id = ? ORDER BY profile_id",
             (actor.id,),
         ).fetchall()
-        return {"hidden_profile_ids": [row["profile_id"] for row in rows if row["profile_id"] in existing_ids]}
+        hidden_ids = {row["profile_id"] for row in rows if row["profile_id"] in existing_ids}
+        initialized = conn.execute(
+            "SELECT 1 FROM account_calendar_visibility_settings WHERE account_id = ?", (actor.id,)
+        ).fetchone()
+        if not initialized:
+            hidden_ids.update(row["id"] for row in profiles if not row["is_active"] and row["id"] in existing_ids)
+        return {"hidden_profile_ids": sorted(hidden_ids)}
     finally:
         conn.close()
 
 
-@router.put("/calendar-visibility", dependencies=[Depends(require_roles("admin"))])
+@router.put("/calendar-visibility")
 def update_calendar_visibility(
     payload: CalendarVisibilityUpdate, actor: AccountContext = Depends(require_authenticated)
 ):
@@ -652,14 +661,32 @@ def update_calendar_visibility(
         raise HTTPException(status_code=422, detail="Ungültiges Familienmitglied.")
     calendar_conn = database.get_db_connection()
     try:
-        existing_ids = {row["id"] for row in calendar_conn.execute("SELECT id FROM users")}
+        profiles = calendar_conn.execute("SELECT id, is_active FROM users").fetchall()
     finally:
         calendar_conn.close()
+    existing_ids = {row["id"] for row in profiles}
+    if actor.role not in {"admin", "adult"}:
+        existing_ids.intersection_update({actor.profile_id})
     if not hidden_ids.issubset(existing_ids):
         raise HTTPException(status_code=422, detail="Familienmitglied nicht gefunden.")
     conn = auth_database.get_auth_connection()
     try:
-        conn.execute("DELETE FROM account_hidden_calendar_profiles WHERE account_id = ?", (actor.id,))
+        conn.execute("BEGIN IMMEDIATE")
+        initialized = conn.execute(
+            "SELECT 1 FROM account_calendar_visibility_settings WHERE account_id = ?", (actor.id,)
+        ).fetchone()
+        if not initialized:
+            conn.executemany(
+                "INSERT OR IGNORE INTO account_hidden_calendar_profiles (account_id, profile_id) VALUES (?, ?)",
+                [(actor.id, row["id"]) for row in profiles if not row["is_active"]],
+            )
+            conn.execute(
+                "INSERT INTO account_calendar_visibility_settings (account_id) VALUES (?)", (actor.id,)
+            )
+        conn.executemany(
+            "DELETE FROM account_hidden_calendar_profiles WHERE account_id = ? AND profile_id = ?",
+            [(actor.id, profile_id) for profile_id in existing_ids],
+        )
         conn.executemany(
             "INSERT INTO account_hidden_calendar_profiles (account_id, profile_id) VALUES (?, ?)",
             [(actor.id, profile_id) for profile_id in sorted(hidden_ids)],

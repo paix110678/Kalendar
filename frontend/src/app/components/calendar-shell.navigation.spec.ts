@@ -129,6 +129,16 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     fixture.detectChanges();
   }
 
+  it('öffnet nach der Anmeldung den Bestätigungsbereich aus dem E-Mail-Link', () => {
+    const originalUrl = window.location.href;
+    state.next({ status: 'ready', account: null, error: null });
+    window.history.replaceState(null, '', '/?family-calendar-requests=1');
+    state.next({ status: 'ready', account, error: null });
+    expect(fixture.componentInstance.showAccountProfile).toBe(true);
+    expect(new URL(window.location.href).searchParams.has('family-calendar-requests')).toBe(false);
+    window.history.replaceState(null, '', originalUrl);
+  });
+
   it('öffnet die Einstellungen aus dem Fehlerbericht', async () => {
     await renderReport();
     click('Einstellungen');

@@ -18,12 +18,30 @@ export interface PatchworkShare {
   active_profile_ids?: number[];
   profile_names_available?: boolean;
   individual?: boolean;
+  mutual_names?: boolean;
+  all_member_names?: boolean;
+  can_view_invited_family?: boolean;
+  reverse_of_share_id?: number;
+}
+
+export interface InvitedFamily {
+  family_name: string;
+  members: Array<{ id: number; name: string }>;
+  reverse_share_id?: number;
 }
 
 export interface RequestableMember {
   id: number;
   name: string;
   status: 'none' | 'pending' | 'approved' | 'denied';
+  visible?: boolean;
+  color_code?: string;
+}
+
+export interface SharedMemberSelection extends RequestableMember {
+  connectionId: number;
+  shareId: number | null;
+  outgoing: boolean;
 }
 
 export interface ProfileRequest {
@@ -39,7 +57,7 @@ export interface PatchworkCalendar {
   family_name: string;
   visible: boolean;
   permission: 'read' | 'write';
-  profiles: Array<{ id: number; name: string; color_code: string; state_code: string | null; assigned_plan_id: number | null }>;
+  profiles: Array<{ id: number; name: string; color_code: string; visible?: boolean; state_code: string | null; assigned_plan_id: number | null }>;
   blocks: Array<{
     id: number;
     user_id: number;
@@ -165,8 +183,16 @@ export class PatchworkService {
 
   inviteToFamilyCalendar(email: string): Observable<{ id: number; pending_registration: boolean }> {
     return this.http.post<{ id: number; pending_registration: boolean }>(`${this.base}/shares`, {
-      email, profile_ids: [], permission: 'read', individual: true,
+      email, profile_ids: [], permission: 'read', individual: true, mutual_names: true, all_member_names: true,
     });
+  }
+
+  invitedFamily(shareId: number): Observable<InvitedFamily> {
+    return this.http.get<InvitedFamily>(`${this.base}/shares/${shareId}/invited-family`);
+  }
+
+  familyMembers(shareId: number): Observable<Array<{ id: number; name: string }>> {
+    return this.http.get<Array<{ id: number; name: string }>>(`${this.base}/shares/${shareId}/family-members`);
   }
 
   requestableMembers(shareId: number): Observable<RequestableMember[]> {
@@ -175,6 +201,16 @@ export class PatchworkService {
 
   requestMember(shareId: number, profileId: number): Observable<{ status: string }> {
     return this.http.post<{ status: string }>(`${this.base}/shares/${shareId}/members/${profileId}/request`, {});
+  }
+
+  requestInvitedMember(shareId: number, profileId: number): Observable<{ status: string }> {
+    return this.http.post<{ status: string }>(`${this.base}/shares/${shareId}/invited-members/${profileId}/request`, {});
+  }
+
+  setMemberPreferences(shareId: number, profileId: number, visible: boolean, colorCode: string): Observable<unknown> {
+    return this.http.put(`${this.base}/shares/${shareId}/members/${profileId}/preferences`, {
+      visible, color_code: colorCode,
+    });
   }
 
   profileRequests(): Observable<ProfileRequest[]> {
@@ -197,8 +233,9 @@ export class PatchworkService {
     return this.http.post<{ approved: boolean }>(`${this.base}/shares/${id}/approve`, {});
   }
 
-  accept(id: number): Observable<{ accepted: boolean }> {
-    return this.http.post<{ accepted: boolean }>(`${this.base}/shares/${id}/accept`, {});
+  accept(id: number, mutualNames = false, allMemberNames = false): Observable<{ accepted: boolean }> {
+    return this.http.post<{ accepted: boolean }>(`${this.base}/shares/${id}/accept`,
+      mutualNames ? { mutual_names: true, ...(allMemberNames ? { all_member_names: true } : {}) } : {});
   }
 
   revoke(id: number): Observable<void> {

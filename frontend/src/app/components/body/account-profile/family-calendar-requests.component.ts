@@ -24,7 +24,7 @@ interface IncomingCalendar {
       <h3 id="family-calendar-title">Familienkalender</h3>
       <button type="button" [disabled]="busy || loading" (click)="refresh()">Aktualisieren</button>
       @if (canInvite) {
-        <p>Ein eingeladener Erwachsener sieht zunächst nur die Namen der Familienmitglieder und kann deren Kalender anfragen.</p>
+        <p>Nach der Annahme sehen beide Konten die Namen aller Familienmitglieder der jeweils anderen Familie. Kalendertermine bleiben zunächst privat.</p>
         <label>E-Mail des erwachsenen Kontos
           <input type="email" [(ngModel)]="email" [disabled]="busy">
         </label>
@@ -64,7 +64,14 @@ interface IncomingCalendar {
           <h4>{{ calendar.share.family_name }}</h4>
           @if (!calendar.share.accepted) {
             <p>Einladung zum Familienkalender</p>
-            <button type="button" [disabled]="busy" (click)="accept(calendar.share.id)">Einladung annehmen</button>
+            @if (calendar.share.mutual_names) {
+              @if (calendar.share.all_member_names) {
+                <p>Mit der Annahme sehen beide Konten die Namen aller Mitglieder der jeweils anderen Familie. Kalendertermine bleiben zunächst privat.</p>
+              } @else {
+                <p>Mit der Annahme sehen beide Konten die Namen der Familienmitglieder, die früher nicht ausgeblendet waren. Kalendertermine bleiben zunächst privat. Für die Namen aller Mitglieder ist eine neue Einladung nötig.</p>
+              }
+            }
+            <button type="button" [disabled]="busy" (click)="accept(calendar.share)">Einladung annehmen</button>
           } @else if (calendar.error) {
             <p role="alert">Familienmitglieder konnten nicht geladen werden.</p>
           } @else {
@@ -77,7 +84,7 @@ interface IncomingCalendar {
                 }
               </p>
             } @empty {
-              <p>Keine aktiven Familienmitglieder vorhanden.</p>
+              <p>Keine Familienmitglieder für diese Anfrage verfügbar.</p>
             }
           }
           <button type="button" [disabled]="busy" (click)="revoke(calendar.share.id)">Familienkalender entfernen</button>
@@ -130,8 +137,8 @@ export class FamilyCalendarRequestsComponent implements OnInit {
           invitations: this.canInvite ? this.patchwork.invitations() : of([] as PatchworkInvitation[]),
         }).pipe(
           switchMap(({ requests, shares, invitations }) => {
-            const incoming = shares.filter((share) => share.individual && !share.outgoing);
-            const outgoing = shares.filter((share) => share.individual && share.outgoing);
+            const incoming = shares.filter((share) => share.individual && !share.outgoing && !share.reverse_of_share_id);
+            const outgoing = shares.filter((share) => share.individual && share.outgoing && !share.reverse_of_share_id);
             const calendars = incoming.map((share): Observable<IncomingCalendar> => {
               if (!share.accepted) return of({ share, members: [], error: false });
               return this.patchwork.requestableMembers(share.id).pipe(
@@ -178,8 +185,9 @@ export class FamilyCalendarRequestsComponent implements OnInit {
     this.reload.next();
   }
 
-  accept(shareId: number): void {
-    this.run(this.patchwork.accept(shareId), 'Einladung angenommen.');
+  accept(share: PatchworkShare): void {
+    this.run(this.patchwork.accept(share.id, share.mutual_names === true, share.all_member_names === true),
+      'Einladung angenommen.');
   }
 
   revoke(shareId: number): void {
@@ -219,7 +227,9 @@ export class FamilyCalendarRequestsComponent implements OnInit {
         this.busy = false;
         if (error instanceof HttpErrorResponse && error.status === 499 && error.error?.code === 'SAVE_CANCELLED') return;
         console.error('Familienkalender-Aktion fehlgeschlagen:', error);
-        this.error = 'Die Aktion konnte nicht abgeschlossen werden.';
+        this.error = error instanceof HttpErrorResponse && typeof error.error?.detail === 'string'
+          ? error.error.detail : 'Die Aktion konnte nicht abgeschlossen werden.';
+        this.patchwork.refresh();
       },
     });
   }

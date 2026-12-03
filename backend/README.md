@@ -35,8 +35,8 @@ reload the current family data.
 
 New family members are stored in the signed-in account's family database.
 After creation, the frontend reloads the member list and ignores older
-responses that arrive later. Account permissions, inactive profiles and
-calendar visibility preferences still determine what is shown.
+responses that arrive later. Account permissions and personal calendar
+visibility preferences determine what is shown.
 Member settings display the current family name from `GET /api/auth/family`;
 this display does not transfer a member to another family.
 
@@ -54,10 +54,12 @@ authentication credential; it is optional for older and external API clients.
 Cancelling an already sent request does not undo a change already processed
 by the server.
 
-The default visibility of family profiles in the calendar is stored per login
-account in the authentication database. Changing it does not activate or
-deactivate a profile or account. It is an appearance preference, not an access
-restriction.
+Calendar visibility is stored per login account in the authentication database.
+Previously hidden profiles remain hidden by default until the account saves its
+own choice. Changing visibility never changes a profile or account, and does
+not grant access. Restricted roles can choose only among profiles they can
+already access. Legacy account blocks are preserved until an administrator
+explicitly releases them.
 
 Error reports are stored in the central `auth.sqlite3` database so reports
 about the application are not tied to an individual family's calendar. On
@@ -74,19 +76,29 @@ admin cannot be removed this way.
 ## Patchwork calendar sharing
 
 In account details, an adult can also invite an adult account from another
-family to the **Familienkalender** without granting access to calendar entries.
-After accepting, the recipient sees the names of active family members and can
-request read access separately for each member. A member with a linked account
+family by email without granting access to calendar entries. For new invitations,
+the recipient explicitly agrees that both participating accounts see all
+member names in the other family. Older invitations
+retain their original scope; a new invitation is required to share additional
+names. After accepting, either participating account can
+request read access separately for each member under Einstellungen → Mitglieder.
+The request sends an email to the linked verified account, or to verified adults
+when the member has no account. SMTP must be configured; if sending fails after
+the request was saved, the requester can resend it. A member with a linked account
 decides for their own calendar; an adult in the source family decides for a
 member without an account. Each decision can be revoked. A registered owner
-changing, an approver becoming inactive, or a member becoming inactive prevents
-the previous approval from granting access. Family databases and account
-membership are not changed. The members tree lists outgoing invited accounts
-separately as read-only entries under **Familienkalender**.
+changing or an approver losing access prevents the previous approval from granting access.
+Previously hidden profiles in older shares remain protected until a new explicit
+calendar approval is given. Family databases and account
+membership are not changed. The members tree lists each accessible family
+separately. After approval, visibility and color can be configured individually
+for the receiving account without changing the source profile. A calendar
+restore also revokes mutual name connections where the restored family was
+the recipient, as well as its outgoing shares.
 
 The following existing Patchwork sharing flow remains available separately:
 
-Adults can share selected active family profiles with a verified adult account
+Adults can share selected family profiles with a verified adult account
 in another family, either read-only or with permission to add, change and
 delete ordinary weekly calendar entries. Every active adult account in the
 source family must approve, and the recipient must accept after approval.
@@ -97,7 +109,7 @@ not transfer account membership or grant access to school, sport, shopping,
 recipes or settings. Plan-generated, person-event-type and locked entries
 cannot be changed through the share.
 
-Only event categories used in visible entries of shared active profiles are
+Only event categories used in visible entries of shared profiles are
 available to the recipient. If none are available, the source family must first
 create such an entry before the recipient can add one. Restoring a family's
 calendar backup revokes its outgoing shares because restored profile IDs can

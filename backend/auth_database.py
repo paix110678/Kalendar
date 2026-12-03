@@ -68,6 +68,10 @@ def init_auth_db():
                 PRIMARY KEY(account_id, profile_id),
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS account_calendar_visibility_settings (
+                account_id INTEGER PRIMARY KEY,
+                FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS patchwork_shares (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 source_family_id TEXT NOT NULL,
@@ -85,6 +89,7 @@ def init_auth_db():
             CREATE TABLE IF NOT EXISTS patchwork_share_profiles (
                 share_id INTEGER NOT NULL,
                 profile_id INTEGER NOT NULL,
+                allow_legacy INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(share_id, profile_id),
                 FOREIGN KEY(share_id) REFERENCES patchwork_shares(id) ON DELETE CASCADE
             );
@@ -94,6 +99,15 @@ def init_auth_db():
                 PRIMARY KEY(share_id, account_id),
                 FOREIGN KEY(share_id) REFERENCES patchwork_shares(id) ON DELETE CASCADE,
                 FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS patchwork_profile_preferences (
+                share_id INTEGER NOT NULL,
+                profile_id INTEGER NOT NULL,
+                visible INTEGER NOT NULL DEFAULT 1,
+                color_code TEXT,
+                PRIMARY KEY(share_id, profile_id),
+                FOREIGN KEY(share_id, profile_id)
+                    REFERENCES patchwork_share_profiles(share_id, profile_id) ON DELETE CASCADE
             );
             CREATE TABLE IF NOT EXISTS patchwork_profile_requests (
                 share_id INTEGER NOT NULL,
@@ -123,6 +137,7 @@ def init_auth_db():
             CREATE TABLE IF NOT EXISTS patchwork_invitation_profiles (
                 invitation_id INTEGER NOT NULL,
                 profile_id INTEGER NOT NULL,
+                allow_legacy INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(invitation_id, profile_id),
                 FOREIGN KEY(invitation_id) REFERENCES patchwork_invitations(id) ON DELETE CASCADE
             );
@@ -198,6 +213,10 @@ def init_auth_db():
         _migrate_patchwork_visibility(conn)
         _migrate_patchwork_invitation_activation(conn)
         _migrate_individual_patchwork(conn)
+        _migrate_mutual_patchwork_names(conn)
+        _migrate_all_patchwork_names(conn)
+        _migrate_patchwork_legacy_profile_consent(conn)
+        _migrate_reverse_patchwork_shares(conn)
         conn.commit()
         _migrate_existing_calendar(conn)
         _migrate_legacy_error_reports(conn)
@@ -279,6 +298,42 @@ def _migrate_individual_patchwork(conn):
         columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         if "individual" not in columns:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN individual INTEGER NOT NULL DEFAULT 0")
+
+
+def _migrate_mutual_patchwork_names(conn):
+    for table in ("patchwork_shares", "patchwork_invitations"):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "mutual_names" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN mutual_names INTEGER NOT NULL DEFAULT 0")
+
+
+def _migrate_all_patchwork_names(conn):
+    for table in ("patchwork_shares", "patchwork_invitations"):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "all_member_names" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN all_member_names INTEGER NOT NULL DEFAULT 0")
+
+
+def _migrate_patchwork_legacy_profile_consent(conn):
+    for table in ("patchwork_share_profiles", "patchwork_invitation_profiles"):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "allow_legacy" not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN allow_legacy INTEGER NOT NULL DEFAULT 0")
+
+
+def _migrate_reverse_patchwork_shares(conn):
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(patchwork_shares)")}
+    if "reverse_of_share_id" not in columns:
+        conn.execute("ALTER TABLE patchwork_shares ADD COLUMN reverse_of_share_id INTEGER REFERENCES patchwork_shares(id) ON DELETE CASCADE")
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS revoke_reverse_patchwork_share
+        AFTER UPDATE OF revoked ON patchwork_shares
+        WHEN NEW.revoked = 1 AND OLD.revoked = 0
+        BEGIN
+            UPDATE patchwork_shares SET revoked = 1
+            WHERE reverse_of_share_id = NEW.id AND revoked = 0;
+        END
+    """)
 
 
 def _migrate_existing_calendar(auth_conn):

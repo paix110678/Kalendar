@@ -2,7 +2,7 @@
   <nav class="navigation-tree" [attr.aria-label]="title">
     @switch (activeTab) {
       @case ('users') {
-        <app-family-calendar-tree>
+        <app-family-calendar-tree [selected]="selectedSharedMember" (selectedChange)="sharedMemberChange.emit($event)">
         @if (activeUsers.length === 0) {
           <p class="tree-message">Keine Familienmitglieder vorhanden</p>
         } @else {
@@ -10,29 +10,27 @@
             <button
               type="button"
               class="tree-item"
-              [class.tree-item-active]="selectedMemberId === user.id"
+              [class.tree-item-active]="!selectedSharedMember && selectedMemberId === user.id"
               (click)="emit('member', user.id)"
             >
               <span class="item-color" [style.background-color]="user.color_code"></span>
               <span class="item-name">{{ user.name }}</span>
-              <span
-                class="member-status"
-                [class.member-inactive]="!user.is_active"
-                role="img"
-                [attr.aria-label]="user.name + (user.is_active ? ' aktiv' : ' inaktiv')"
-              >
-                @if (user.is_active) {
+              @if (visibilityLoaded) {
+                <span
+                  class="member-status"
+                  [class.member-hidden]="hiddenProfileIds.includes(user.id)"
+                  role="img"
+                  [attr.aria-label]="user.name + (hiddenProfileIds.includes(user.id) ? ' in deinem Kalender ausgeblendet' : ' in deinem Kalender sichtbar')"
+                  [attr.title]="hiddenProfileIds.includes(user.id) ? 'In deinem Kalender ausgeblendet' : 'In deinem Kalender sichtbar'">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="m8 12 2.5 2.5L16.5 9" />
+                    <path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z" />
+                    <circle cx="12" cy="12" r="2.5" />
+                    @if (hiddenProfileIds.includes(user.id)) {
+                      <path d="M4 4 20 20" />
+                    }
                   </svg>
-                } @else {
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M8 12h8" />
-                  </svg>
-                }
-              </span>
+                </span>
+              }
             </button>
           }
         }
@@ -139,7 +137,7 @@
           </button>
         }
         @if (familyTaskMembers.length === 0) {
-          <p class="tree-message">Keine aktiven Familienmitglieder vorhanden</p>
+          <p class="tree-message">Keine Familienmitglieder vorhanden</p>
         } @else {
           @for (user of familyTaskMembers; track user.id) {
             <section class="family-task-member category-group">

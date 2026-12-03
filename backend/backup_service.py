@@ -19,6 +19,9 @@ BACKUP_VERSION = 1
 BACKUP_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 AUTH_TABLES = {
     "accounts",
+    "account_hidden_calendar_profiles",
+    "account_calendar_visibility_settings",
+    "patchwork_profile_preferences",
     "email_tokens",
     "families",
     "invitations",
@@ -556,8 +559,10 @@ def _replace_database_and_profile_links(
                 )
 
         auth_conn.execute(
-            "UPDATE patchwork_shares SET revoked = 1 WHERE source_family_id = ? AND revoked = 0",
-            (family_id,),
+            """UPDATE patchwork_shares SET revoked = 1 WHERE revoked = 0 AND
+               (source_family_id = ? OR (mutual_names = 1 AND target_account_id IN
+                 (SELECT id FROM accounts WHERE family_id = ?)))""",
+            (family_id, family_id),
         )
         auth_conn.execute(
             "UPDATE patchwork_invitations SET revoked = 1 WHERE source_family_id = ? AND revoked = 0",

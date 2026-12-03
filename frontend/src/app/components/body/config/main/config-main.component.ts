@@ -24,6 +24,8 @@ import { TasksComponent } from './tasks/tasks.component';
 import { FamilyTasksComponent } from './family-tasks/family-tasks.component';
 import { FamilyTaskListComponent } from './family-task-list/family-task-list.component';
 import { PlatformStatisticsComponent } from './platform-statistics/platform-statistics.component';
+import { SharedMemberComponent } from './shared-member.component';
+import { SharedMemberSelection } from '../../../../services/patchwork.service';
 
 @Component({
   selector: 'app-config-main',
@@ -41,6 +43,7 @@ import { PlatformStatisticsComponent } from './platform-statistics/platform-stat
     FamilyTasksComponent,
     FamilyTaskListComponent,
     PlatformStatisticsComponent,
+    SharedMemberComponent,
   ],
   templateUrl: './config-main.component.html',
   styleUrl: './config-main.component.css',
@@ -52,6 +55,7 @@ export class ConfigMainComponent {
   @Input() activeUsers: User[] = [];
   @Input() selectedAccountItemId: string | null = null;
   @Input() selectedMemberId: number | null = null;
+  @Input() selectedSharedMember: SharedMemberSelection | null = null;
   @Input() savedPlans: PlanDefinition[] = [];
   @Input() selectedPlanId: number | null = null;
   @Input() plansLoading = false;

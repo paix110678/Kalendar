@@ -52,7 +52,7 @@ describe('AccountManagementComponent', () => {
     },
     {
       id: 3,
-      name: 'Inaktiv',
+      name: 'Früher ausgeblendet',
       role: 'child_10',
       current_points: 0,
       status_school: 'GREEN',
@@ -128,14 +128,14 @@ describe('AccountManagementComponent', () => {
     await fixture.whenStable();
   });
 
-  it('offers only active non-adult profiles without an account or pending invitation', () => {
-    expect(fixture.componentInstance.inviteProfiles.map((profile) => profile.id)).toEqual([2, 5]);
+  it('offers non-adult profiles without an account or pending invitation', () => {
+    expect(fixture.componentInstance.inviteProfiles.map((profile) => profile.id)).toEqual([2, 3, 5]);
     const options = fixture.nativeElement.querySelectorAll('select[name="inviteProfile"] option');
     expect(Array.from(options, (option) => (option as HTMLOptionElement).textContent?.trim()))
-      .toEqual(['Familienmitglied auswählen …', 'Frei', 'Jugendlich']);
+      .toEqual(['Familienmitglied auswählen …', 'Frei', 'Früher ausgeblendet', 'Jugendlich']);
   });
 
-  it.each([2, 5])('sends an invitation for unlinked family member %s without a role', (profileId) => {
+  it.each([2, 3, 5])('sends an invitation for unlinked family member %s without a role', (profileId) => {
     const component = fixture.componentInstance;
     component.inviteEmail = ' new@example.invalid ';
     component.inviteProfileId = profileId;
@@ -150,7 +150,7 @@ describe('AccountManagementComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Deaktiviert');
   });
 
-  it.each([1, 3, 4, 6])('does not invite linked, inactive, already invited, or adult member %s', (profileId) => {
+  it.each([1, 4, 6])('does not invite linked, already invited, or adult member %s', (profileId) => {
     const component = fixture.componentInstance;
     component.inviteEmail = 'new@example.invalid';
     component.inviteProfileId = profileId;
@@ -229,7 +229,7 @@ describe('AccountManagementComponent', () => {
     });
   });
 
-  it('does not allow reactivation while the linked family profile is inactive', async () => {
+  it('allows releasing an old account block even when the profile was previously hidden', async () => {
     const component = fixture.componentInstance;
     const account = component.accounts[0];
     account.profile_id = 3;
@@ -241,22 +241,18 @@ describe('AccountManagementComponent', () => {
     const activeCheckbox = fixture.nativeElement.querySelector(
       '.account-active-field input',
     ) as HTMLInputElement;
-    expect(activeCheckbox.disabled).toBe(true);
-    expect(fixture.nativeElement.textContent).toContain(
-      'Aktiviere zuerst das Familienprofil',
-    );
+    expect(activeCheckbox.disabled).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Anmeldung wieder erlauben');
   });
 
-  it('does not allow the current admin to deactivate their own account', async () => {
+  it('does not offer account deactivation', async () => {
     authService.currentAccount = linkedAccount;
+    fixture.componentInstance.accounts[0].is_active = true;
     fixture.componentRef.setInput('selectedTreeItemId', 'account:1');
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const activeCheckbox = fixture.nativeElement.querySelector(
-      '.account-active-field input',
-    ) as HTMLInputElement;
-    expect(activeCheckbox.disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.account-active-field input')).toBeNull();
   });
 
   it('explains why an account without a family profile cannot be saved', () => {

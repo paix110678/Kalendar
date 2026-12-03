@@ -1,16 +1,17 @@
 import { TestBed } from '@angular/core/testing';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, Subject, of, tap } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarService, TimeBlock, User } from '../../../../services/calendar.service';
 import { PatchworkCalendar, PatchworkService } from '../../../../services/patchwork.service';
 import { CalendarGridComponent } from './calendar-grid.component';
+import { ToastService } from '../../../../services/toast.service';
 
 describe('Kalendersichtbarkeit', () => {
   it('wendet gespeicherte Sichtbarkeit an, ohne Familienmitglieder zu deaktivieren', async () => {
     const user: User = {
       id: 1, name: 'Alex', role: 'child_10', current_points: 0,
       status_school: 'GREEN', status_sport: 'BASE', color_code: '#228be6',
-      state_code: null, assigned_plan_id: null, is_active: true,
+      state_code: null, assigned_plan_id: null, is_active: false,
     };
     const hidden = new BehaviorSubject<number[]>([1]);
     const emptyState = { data: [], loading: false, error: null };
@@ -26,6 +27,11 @@ describe('Kalendersichtbarkeit', () => {
           savedPlansState$: of(emptyState),
           savedHolidayDataState$: of({ data: null, loading: false, error: null }),
           hiddenCalendarProfiles$: hidden,
+          calendarVisibilityReady: true,
+          updateCalendarVisibility: (ids: number[]) => {
+            hidden.next(ids);
+            return of(ids);
+          },
           START_HOUR: 6,
           END_HOUR: 24,
         },
@@ -35,12 +41,62 @@ describe('Kalendersichtbarkeit', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.calendarResources).toEqual([]);
-    expect(user.is_active).toBe(true);
+    expect(user.is_active).toBe(false);
     hidden.next([]);
     expect(fixture.componentInstance.calendarResources.map((resource) => resource.id)).toEqual([1]);
     fixture.componentInstance.toggleUserVisibility(1, new MouseEvent('click'));
     expect(fixture.componentInstance.calendarResources).toEqual([]);
-    expect(user.is_active).toBe(true);
+    expect(user.is_active).toBe(false);
+    fixture.destroy();
+  });
+
+  it('speichert schnelle Sichtbarkeitswechsel nacheinander und meldet Fehler', async () => {
+    const user: User = {
+      id: 1, name: 'Alex', role: 'child_10', current_points: 0,
+      status_school: 'GREEN', status_sport: 'BASE', color_code: '#228be6',
+      state_code: null, assigned_plan_id: null, is_active: true,
+    };
+    const hidden = new BehaviorSubject<number[]>([]);
+    const requests: Subject<number[]>[] = [];
+    const update = vi.fn(() => {
+      const request = new Subject<number[]>();
+      requests.push(request);
+      return request.pipe(tap((ids) => hidden.next(ids)));
+    });
+    const toast = { show: vi.fn() };
+    const emptyState = { data: [], loading: false, error: null };
+    await TestBed.configureTestingModule({
+      imports: [CalendarGridComponent],
+      providers: [{
+        provide: CalendarService,
+        useValue: {
+          users$: of([user]), blocks$: of([]), familyTasks$: of([]), rewards$: of([]),
+          savedPlansState$: of(emptyState), savedHolidayDataState$: of({ data: null, loading: false, error: null }),
+          hiddenCalendarProfiles$: hidden, calendarVisibilityReady: true,
+          updateCalendarVisibility: update, START_HOUR: 6, END_HOUR: 24,
+        },
+      }, { provide: PatchworkService, useValue: { calendars$: of([]), loadError$: of(null) } },
+      { provide: ToastService, useValue: toast }],
+    }).overrideComponent(CalendarGridComponent, { set: { template: '' } }).compileComponents();
+    const fixture = TestBed.createComponent(CalendarGridComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.toggleUserVisibility(1, new MouseEvent('click'));
+    component.toggleUserVisibility(1, new MouseEvent('click'));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenNthCalledWith(1, [1]);
+    requests[0].next([1]);
+    requests[0].complete();
+    expect(update).toHaveBeenNthCalledWith(2, []);
+    requests[1].next([]);
+    requests[1].complete();
+    expect(component.calendarResources.map((resource) => resource.id)).toEqual([1]);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    component.toggleUserVisibility(1, new MouseEvent('click'));
+    requests[2].error(new Error('offline'));
+    expect(component.calendarResources.map((resource) => resource.id)).toEqual([1]);
+    expect(toast.show).toHaveBeenCalledWith(false, 'Kalendersichtbarkeit konnte nicht gespeichert werden.');
+    log.mockRestore();
     fixture.destroy();
   });
 
@@ -96,6 +152,11 @@ describe('Kalendersichtbarkeit', () => {
     component.onCalendarEventMoved({ ...own, resourceId: foreign.resourceId });
     expect(updateUserBlockOwner).not.toHaveBeenCalled();
     calendars.next([shared(1, false), shared(2, true)]);
+    expect(component.calendarResources.map((resource) => resource.name)).toEqual(['Alex', 'Kind (Familie 2)']);
+    expect(component.calendarEvents.some((event) => event.title === 'Fremd 1')).toBe(false);
+    const hiddenMember = shared(1, true);
+    hiddenMember.profiles[0].visible = false;
+    calendars.next([hiddenMember, shared(2, true)]);
     expect(component.calendarResources.map((resource) => resource.name)).toEqual(['Alex', 'Kind (Familie 2)']);
     expect(component.calendarEvents.some((event) => event.title === 'Fremd 1')).toBe(false);
     calendars.next([]);

@@ -42,22 +42,19 @@
         </label>
       </div>
       <p class="account-hint">Verknüpftes Profil: {{ accountProfileName(account) }}</p>
-      <label class="account-active-field">
-        <input
-          type="checkbox"
-          [name]="'account-active-' + account.id"
-          [(ngModel)]="account.is_active"
-          (ngModelChange)="publishEditorActions()"
-          [disabled]="isCurrentAccount(account) || saving || (accountProfileIsInactive(account) && !account.is_active)">
-        <span>Konto aktiv</span>
-      </label>
-      @if (!account.is_active) {
-        <p class="account-hint">Für deaktivierte Konten wird keine E-Mail zum Zurücksetzen des Passworts versendet.</p>
+      @if (accountAccessWasBlocked(account)) {
+        <p class="account-hint">Der Zugang zu diesem Konto wurde früher gesperrt.</p>
+        <label class="account-active-field">
+          <input
+            type="checkbox"
+            [name]="'account-access-' + account.id"
+            [(ngModel)]="account.is_active"
+            (ngModelChange)="publishEditorActions()"
+            [disabled]="saving">
+          <span>Anmeldung wieder erlauben</span>
+        </label>
       } @else {
         <p class="account-hint">Anmeldung und Passwort-Zurücksetzen sind möglich, wenn die E-Mail-Adresse bestätigt ist.</p>
-      }
-      @if (account.profile_id !== null && accountProfileIsInactive(account)) {
-        <p class="account-hint">Das verknüpfte Familienmitglied ist inaktiv. Aktiviere zuerst das Familienprofil, bevor du dieses Login aktivieren kannst.</p>
       }
     </article>
   } @else if (selectedInvitationDetails; as invitation) {
@@ -100,7 +97,7 @@
         {{ saving ? 'Wird gesendet …' : 'Einladung per E-Mail senden' }}
       </button>
       @if (accountsLoaded && invitationsLoaded && inviteProfiles.length === 0) {
-        <p class="account-hint">Es gibt keine aktiven Familienmitglieder ohne verknüpftes Konto oder offene Einladung.</p>
+        <p class="account-hint">Es gibt keine passenden Familienmitglieder ohne verknüpftes Konto oder offene Einladung.</p>
       }
     </form>
   } @else if (error) {

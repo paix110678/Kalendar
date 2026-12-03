@@ -3,6 +3,20 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Version 1.4.4
+
+- [x] Familienkalender-Verbindungen mit gegenseitig bestätigter Namenssichtbarkeit und getrennten Familien im Mitgliederbaum ergänzen.
+- [x] Lesende Kalenderfreigaben je Familienmitglied anfragen, per E-Mail zustellen, erneut versenden und widerrufen; persönliche Sichtbarkeit und Farbe ermöglichen.
+- [x] Patchwork-Zugriffe und verspätete Antworten bei Änderungen, Widerrufen, Kontowechseln und ausgeblendeten Kalenderansichten absichern.
+- [x] Ein lokales, SMTP-freies Hilfsprogramm für bestätigte Testkonten ergänzen.
+
+Die offene Messung der Datenbanksperren unter realistischer Serverlast bleibt
+ausdrücklich ausstehend; die bisher dokumentierten lokalen Proben ersetzen sie
+nicht.
+
+Releaseprüfung für Version 1.4.4: 176 Backendtests, 175 Frontendtests und
+12 Screenshottests bestanden; der Produktions-Build war erfolgreich.
+
 ## Version 1.4.3
 
 - [x] Familienzugehörigkeit in Mitgliedseinstellungen und Mitgliederbaum anzeigen; eingeladene Konten im Baum separat und ohne Bearbeitung führen.

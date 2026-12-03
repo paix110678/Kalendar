@@ -35,7 +35,7 @@ export class SchoolComponent implements OnInit {
     this.calendarService.users$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((users) => {
       const account = this.authService.currentAccount;
       this.children = users.filter((user) =>
-        user.is_active && (user.role === 'child_10' || user.role === 'child_14')
+        (user.role === 'child_10' || user.role === 'child_14')
         && (account?.role === 'admin' || account?.role === 'adult'
           || ((account?.role === 'child' || account?.role === 'teen') && account.profile_id === user.id)),
       );

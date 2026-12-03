@@ -292,24 +292,18 @@ def _validate_profile_for_role(
     profile_id: int,
     role: str,
     *,
-    require_active: bool = False,
     db_file=None,
 ):
     conn = database.get_db_connection(db_file)
     try:
         profile = conn.execute(
-            "SELECT id, role, is_active FROM users WHERE id = ?",
+            "SELECT id, role FROM users WHERE id = ?",
             (profile_id,),
         ).fetchone()
     finally:
         conn.close()
     if profile is None:
         raise HTTPException(status_code=404, detail="Familienprofil nicht gefunden.")
-    if require_active and not profile["is_active"]:
-        raise HTTPException(
-            status_code=409,
-            detail="Das Familienprofil ist inaktiv. Aktiviere es zuerst, bevor du das Login aktivierst.",
-        )
     expected_profile_roles = {
         "admin": {"adult"},
         "adult": {"adult"},
@@ -697,7 +691,7 @@ def request_password_reset(payload: EmailPayload, request: Request):
         _update_password_reset_log(
             log_id,
             "account_inactive",
-            "Das Konto ist deaktiviert.",
+            "Der Zugang zum Konto ist gesperrt.",
             account,
         )
     elif not account["email_verified"]:
@@ -822,7 +816,6 @@ def accept_invitation(payload: AcceptInvitationPayload):
         _validate_profile_for_role(
             invitation["profile_id"],
             invitation["role"],
-            require_active=True,
             db_file=auth_database.get_family_db_path(invitation["db_key"]),
         )
         cursor = conn.execute(
@@ -1057,7 +1050,6 @@ def invite_account(
     _validate_profile_for_role(
         payload.profile_id,
         role,
-        require_active=True,
         db_file=actor.db_file,
     )
     conn = auth_database.get_auth_connection()
@@ -1200,7 +1192,6 @@ def resend_invitation(
         _validate_profile_for_role(
             invitation["profile_id"],
             invitation["role"],
-            require_active=True,
             db_file=actor.db_file,
         )
         conn.execute(
@@ -1243,17 +1234,18 @@ def update_account(
     conn = auth_database.get_auth_connection()
     try:
         target = conn.execute(
-            "SELECT id, family_id FROM accounts WHERE id = ?",
+            "SELECT id, family_id, is_active FROM accounts WHERE id = ?",
             (account_id,),
         ).fetchone()
         if target is None or target["family_id"] != actor.family_id:
             raise HTTPException(status_code=404, detail="Konto nicht gefunden.")
+        if target["is_active"] and not payload.is_active:
+            raise HTTPException(status_code=422, detail="Eine Zugangssperre kann hier nicht neu eingerichtet werden.")
         if account_id == actor.id and (payload.role != "admin" or not payload.is_active):
-            raise HTTPException(status_code=400, detail="Das eigene Admin-Konto kann hier nicht deaktiviert oder herabgestuft werden.")
+            raise HTTPException(status_code=400, detail="Das eigene Admin-Konto kann hier nicht herabgestuft werden.")
         _validate_profile_for_role(
             payload.profile_id,
             payload.role,
-            require_active=payload.is_active,
             db_file=actor.db_file,
         )
         if conn.execute(

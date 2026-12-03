@@ -22,12 +22,10 @@ import { PatchworkCalendar, PatchworkInvitation, PatchworkService, PatchworkShar
       <fieldset [disabled]="busy">
         <legend>Familienmitglieder für den Kalender freigeben</legend>
         @for (profile of profiles; track profile.id) {
-          @if (profile.is_active) {
-            <label>
-              <input type="checkbox" [checked]="selected.has(profile.id)" (change)="toggle(profile.id, $event)">
-              {{ profile.name }}
-            </label>
-          }
+          <label>
+            <input type="checkbox" [checked]="selected.has(profile.id)" (change)="toggle(profile.id, $event)">
+            {{ profile.name }}
+          </label>
         }
       </fieldset>
       <label>Berechtigung

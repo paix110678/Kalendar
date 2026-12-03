@@ -138,10 +138,6 @@ export class FamilyTasksComponent implements OnChanges {
       this.toastService.show(false, 'Bitte die Aufgabe über das Plus beim Familienmitglied hinzufügen.');
       return;
     }
-    if (!member.is_active) {
-      this.toastService.show(false, 'Dieses Familienmitglied ist inaktiv. Aktiviere es unter Einstellungen → Mitglieder, um Aufgaben zu speichern.');
-      return;
-    }
     if (!this.isValidDate(this.dueDate)) {
       this.toastService.show(false, 'Bitte einen gültigen Fälligkeitstag auswählen.');
       return;

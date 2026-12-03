@@ -120,4 +120,35 @@ describe('CalendarService account changes', () => {
     expect(users).toEqual([member]);
     state.next({ status: 'ready', account: null, error: null });
   });
+
+  it('does not replace a saved visibility choice with an older load response', () => {
+    const account: AuthAccount = {
+      id: 1, family_id: 'a', profile_id: 1, email: '', display_name: '',
+      role: 'adult', email_verified: true, is_active: true,
+    };
+    const state = new BehaviorSubject<AuthState>({ status: 'ready', account, error: null });
+    const oldVisibility = new Subject<{ hidden_profile_ids: number[] }>();
+    TestBed.configureTestingModule({
+      providers: [
+        CalendarService,
+        { provide: AuthService, useValue: { state$: state.asObservable(), get currentAccount() { return state.value.account; } } },
+        { provide: ApiService, useValue: {
+          getFamilyDataRevision: vi.fn(() => NEVER),
+          getCalendarVisibility: vi.fn(() => oldVisibility),
+          updateCalendarVisibility: vi.fn((ids: number[]) => of({ hidden_profile_ids: ids })),
+        } },
+      ],
+    });
+    const service = TestBed.inject(CalendarService);
+    let hidden: number[] = [];
+    service.hiddenCalendarProfiles$.subscribe((ids) => hidden = ids);
+    service.loadCalendarVisibility();
+    service.updateCalendarVisibility([1]).subscribe();
+    oldVisibility.next({ hidden_profile_ids: [] });
+    expect(hidden).toEqual([1]);
+    expect(service.calendarVisibilityReady).toBe(true);
+    state.next({ status: 'ready', account: null, error: null });
+    expect(hidden).toEqual([]);
+    expect(service.calendarVisibilityReady).toBe(false);
+  });
 });

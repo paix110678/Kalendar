@@ -91,7 +91,7 @@ export class AccountManagementComponent implements OnInit, OnChanges {
       ].filter((profileId): profileId is number => profileId !== null),
     );
     return this.familyProfiles.filter(
-      (profile) => profile.is_active && ['child_10', 'child_14'].includes(profile.role) && !linkedProfileIds.has(profile.id),
+      (profile) => ['child_10', 'child_14'].includes(profile.role) && !linkedProfileIds.has(profile.id),
     );
   }
 
@@ -306,10 +306,6 @@ export class AccountManagementComponent implements OnInit, OnChanges {
       ?? 'Kein Profil';
   }
 
-  accountProfileIsInactive(account: AuthAccount): boolean {
-    return this.familyProfiles.some((profile) => profile.id === account.profile_id && !profile.is_active);
-  }
-
   onRoleChanged(account: AuthAccount): void {
     account.profile_id = this.profileOptions(account)[0]?.id ?? null;
     this.publishEditorActions();
@@ -381,6 +377,10 @@ export class AccountManagementComponent implements OnInit, OnChanges {
 
   isCurrentAccount(account: AuthAccount): boolean {
     return this.authService.currentAccount?.id === account.id;
+  }
+
+  accountAccessWasBlocked(account: AuthAccount): boolean {
+    return this.savedAccountState?.id === account.id && !this.savedAccountState.is_active;
   }
 
   private get selectedAccount(): AuthAccount | null {

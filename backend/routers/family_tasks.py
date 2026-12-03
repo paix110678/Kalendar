@@ -240,7 +240,7 @@ def validate_relations(
     task_id: int | None = None,
 ) -> None:
     member = conn.execute(
-        "SELECT id FROM users WHERE id = ? AND is_active = 1",
+        "SELECT id FROM users WHERE id = ?",
         (payload.member_id,),
     ).fetchone()
     if member is None:

@@ -176,27 +176,6 @@ def ensure_linked_account_role(user_id: int, role: str, family_id: str):
         )
 
 
-def deactivate_linked_accounts(user_id: int, family_id: str):
-    conn = get_auth_connection()
-    try:
-        account_ids = conn.execute(
-            "SELECT id FROM accounts WHERE family_id = ? AND profile_id = ? AND is_active = 1",
-            (family_id, user_id),
-        ).fetchall()
-        if account_ids:
-            conn.execute(
-                "UPDATE accounts SET is_active = 0 WHERE family_id = ? AND profile_id = ?",
-                (family_id, user_id),
-            )
-            conn.executemany(
-                "DELETE FROM sessions WHERE account_id = ?",
-                [(account["id"],) for account in account_ids],
-            )
-            conn.commit()
-    finally:
-        conn.close()
-
-
 @router.get("/{user_id}/event-types")
 def get_person_event_types(
     user_id: int,
@@ -481,16 +460,16 @@ def update_user_profile(
             if "state_code" in payload.model_fields_set
             else user["state_code"]
         )
-        is_active = (
-            int(payload.is_active)
-            if "is_active" in payload.model_fields_set and payload.is_active is not None
-            else user["is_active"]
-        )
+        if payload.is_active is not None and int(payload.is_active) != user["is_active"]:
+            raise HTTPException(
+                status_code=422,
+                detail="Die Kalendersichtbarkeit wird in den persönlichen Anzeigeeinstellungen geändert.",
+            )
         conn.execute(
             """
             UPDATE users
             SET name = ?, role = ?, color_code = ?, current_points = ?,
-                status_school = ?, status_sport = ?, state_code = ?, is_active = ?
+                status_school = ?, status_sport = ?, state_code = ?
             WHERE id = ?
             """,
             (
@@ -501,7 +480,6 @@ def update_user_profile(
                 payload.status_school,
                 payload.status_sport,
                 state_code,
-                is_active,
                 user_id,
             ),
         )
@@ -531,8 +509,6 @@ def update_user_profile(
                 conn.execute("DELETE FROM time_blocks WHERE id = ?", (extra_block["id"],))
                 blocks_changed = True
             conn.execute("UPDATE users SET current_points = current_points + 20 WHERE id = ?", (user_id,))
-        if user["is_active"] and not is_active:
-            deactivate_linked_accounts(user_id, actor.family_id)
         conn.commit()
         updated_user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         serialized_user = dict(updated_user)

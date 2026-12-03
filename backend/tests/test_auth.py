@@ -3,13 +3,16 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import auth_database
 import backup_service
+import create_local_test_account
 import database
 import main
+from routers import auth
 from security import AccountContext
 
 
@@ -157,6 +160,76 @@ def _register_admin(client: TestClient, email: str, family_name: str, sent_email
     return response.json()
 
 
+def test_local_test_account_has_separate_family_and_can_sign_in_without_smtp(tmp_path, monkeypatch):
+    family_db = tmp_path / "calendar.sqlite3"
+    monkeypatch.setattr(database, "DB_FILE", str(family_db))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    monkeypatch.setenv("KALENDAR_COOKIE_SECURE", "false")
+    monkeypatch.delenv("KALENDAR_SMTP_HOST", raising=False)
+    monkeypatch.delenv("KALENDAR_SMTP_FROM", raising=False)
+    database.init_db()
+    auth_database.init_auth_db()
+    conn = auth_database.get_auth_connection()
+    conn.execute("INSERT INTO families (id, name, db_key, created_at) VALUES ('f', 'Familie', 'default', '2026')")
+    conn.execute(
+        """INSERT INTO accounts (family_id, email, display_name, password_hash, role, created_at)
+           VALUES ('f', 'existing@example.invalid', 'Person', 'hash', 'admin', '2026')"""
+    )
+    conn.commit()
+    conn.close()
+    payload = auth.RegisterPayload(
+        family_name="Caro", display_name="Caro", email="caro@example.invalid",
+        password="a-test-password-123",
+    )
+
+    client = TestClient(main.app)
+    registration = client.post("/api/auth/register", json=payload.model_dump())
+    assert registration.status_code == 503
+    create_local_test_account.create_test_account(payload)
+    response = client.post("/api/auth/login", json={"email": payload.email, "password": payload.password})
+    assert response.status_code == 200
+    account = response.json()
+    assert account["family_id"] != "f"
+    assert account["email_verified"] is True
+    assert client.get("/api/auth/family").json()["name"] == "Caro"
+    conn = database.get_db_connection(family_db)
+    assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    conn.close()
+    assert auth_database.get_family_db_path(auth_database.get_family(account["family_id"])["db_key"]).is_file()
+
+
+def test_local_test_account_rejects_real_addresses_and_missing_default_account(tmp_path, monkeypatch):
+    family_db = tmp_path / "calendar.sqlite3"
+    monkeypatch.setattr(database, "DB_FILE", str(family_db))
+    monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
+    monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
+    database.init_db()
+    auth_database.init_auth_db()
+    payload = auth.RegisterPayload(
+        family_name="Test", display_name="Test", email="test@example.com", password="a-test-password-123",
+    )
+    with pytest.raises(ValueError, match="invalid"):
+        create_local_test_account.create_test_account(payload)
+    with pytest.raises(ValueError, match="Standardkalender"):
+        create_local_test_account.create_test_account(payload.model_copy(update={"email": "test@example.invalid"}))
+    conn = auth_database.get_auth_connection()
+    assert conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
+    conn.close()
+
+
+def test_local_test_account_cli_does_not_expose_invalid_password(monkeypatch):
+    for key in ("KALENDAR_DB_PATH", "KALENDAR_AUTH_DB_PATH", "KALENDAR_TENANT_DB_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    answers = iter(["Caro", "Caro", "caro@example.invalid"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    monkeypatch.setattr(create_local_test_account.getpass, "getpass", lambda prompt: "secret")
+    with pytest.raises(SystemExit) as error:
+        create_local_test_account.main()
+    assert "password" in str(error.value)
+    assert "secret" not in str(error.value)
+
+
 def test_calendar_visibility_is_per_account_and_never_deactivates_profiles(tmp_path, monkeypatch):
     family_db = tmp_path / "calendar.sqlite3"
     monkeypatch.setattr(database, "DB_FILE", str(family_db))
@@ -165,7 +238,10 @@ def test_calendar_visibility_is_per_account_and_never_deactivates_profiles(tmp_p
     database.init_db()
     auth_database.init_auth_db()
     conn = database.get_db_connection(family_db)
-    conn.execute("INSERT INTO users (id, name, role, is_active) VALUES (10, 'Kind', 'child_10', 1)")
+    conn.executemany(
+        "INSERT INTO users (id, name, role, is_active) VALUES (?, ?, 'child_10', ?)",
+        [(10, 'Kind', 1), (11, 'Früher ausgeblendet', 0), (12, 'Anderes Kind', 1)],
+    )
     conn.commit()
     conn.close()
     conn = auth_database.get_auth_connection()
@@ -173,7 +249,8 @@ def test_calendar_visibility_is_per_account_and_never_deactivates_profiles(tmp_p
     conn.executemany(
         """INSERT INTO accounts (id, family_id, email, display_name, password_hash, role, profile_id, created_at)
            VALUES (?, 'f', ?, 'Person', 'hash', ?, ?, '2026')""",
-        [(1, 'admin@example.invalid', 'admin', None), (2, 'child@example.invalid', 'child', 10)],
+        [(1, 'admin@example.invalid', 'admin', None), (2, 'child@example.invalid', 'child', 10),
+         (3, 'adult@example.invalid', 'adult', None)],
     )
     conn.commit()
     conn.close()
@@ -181,7 +258,7 @@ def test_calendar_visibility_is_per_account_and_never_deactivates_profiles(tmp_p
     monkeypatch.setattr(main, "load_session", lambda token: (actor[0], "csrf"))
     monkeypatch.setattr(main, "check_csrf", lambda *args: True)
     client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
-    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": []}
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [11]}
     response = client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
                           json={"hidden_profile_ids": [10]})
     assert response.status_code == 200
@@ -189,12 +266,34 @@ def test_calendar_visibility_is_per_account_and_never_deactivates_profiles(tmp_p
     assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
                       json={"hidden_profile_ids": [999]}).status_code == 422
     assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [10]}
+    actor[0] = AccountContext(3, 'f', 'adult@example.invalid', 'Person', 'adult', None, False, Path(family_db))
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [11]}
+    assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
+                      json={"hidden_profile_ids": [11, 12]}).status_code == 200
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [11, 12]}
+    actor[0] = AccountContext(3, 'f', 'adult@example.invalid', 'Person', 'child', 10, False, Path(family_db))
+    assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
+                      json={"hidden_profile_ids": [10]}).status_code == 200
+    actor[0] = AccountContext(3, 'f', 'adult@example.invalid', 'Person', 'adult', None, False, Path(family_db))
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [10, 11, 12]}
     actor[0] = AccountContext(2, 'f', 'child@example.invalid', 'Kind', 'child', 10, False, Path(family_db))
     assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": []}
     assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
-                      json={"hidden_profile_ids": [10]}).status_code == 403
+                      json={"hidden_profile_ids": [10]}).status_code == 200
+    assert client.put("/api/config/calendar-visibility", headers={"X-CSRF-Token": "test"},
+                      json={"hidden_profile_ids": [11]}).status_code == 422
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [10]}
+    actor[0] = AccountContext(1, 'f', 'admin@example.invalid', 'Admin', 'admin', None, False, Path(family_db))
+    assert client.get("/api/config/calendar-visibility").json() == {"hidden_profile_ids": [10]}
+    response = client.post(
+        "/api/blocks", headers={"X-CSRF-Token": "test"},
+        json={"user_id": 11, "title": "Termin", "day_of_week": "Montag",
+              "start_time": "09:00", "end_time": "10:00", "type": "school"},
+    )
+    assert response.status_code == 200
     conn = database.get_db_connection(family_db)
     assert conn.execute("SELECT is_active FROM users WHERE id = 10").fetchone()[0] == 1
+    assert conn.execute("SELECT is_active FROM users WHERE id = 11").fetchone()[0] == 0
     conn.close()
     conn = auth_database.get_auth_connection()
     assert conn.execute("SELECT is_active FROM accounts WHERE id = 2").fetchone()[0] == 1
@@ -396,7 +495,7 @@ def test_family_isolation_roles_and_csrf(tmp_path, monkeypatch):
         assert second_client.get("/api/auth/invitations").json() == []
 
 
-def test_profile_can_be_deactivated_without_revalidating_unchanged_role(tmp_path, monkeypatch):
+def test_profile_visibility_cannot_be_changed_globally(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_FILE", str(tmp_path / "calendar.sqlite3"))
     monkeypatch.setattr(auth_database, "AUTH_DB_FILE", tmp_path / "auth.sqlite3")
     monkeypatch.setattr(auth_database, "TENANT_DB_DIR", tmp_path / "families")
@@ -447,18 +546,9 @@ def test_profile_can_be_deactivated_without_revalidating_unchanged_role(tmp_path
             json=profile,
             headers={"X-CSRF-Token": csrf or ""},
         )
-        assert response.status_code == 200
-        assert response.json()["user"]["is_active"] is False
+        assert response.status_code == 422
         assert validation_calls == []
-
-        invitation = client.post(
-            "/api/auth/invitations",
-            json={"email": "inactive@example.invalid", "profile_id": user_id},
-            headers={"X-CSRF-Token": csrf or ""},
-        )
-        assert invitation.status_code == 409
-        assert "Familienprofil ist inaktiv" in invitation.json()["detail"]
-        assert client.get("/api/auth/invitations").json() == []
+        assert next(user for user in client.get("/api/users").json() if user["id"] == user_id)["is_active"] is True
 
         response = client.put(
             f"/api/users/{user_id}/profile",
@@ -471,7 +561,7 @@ def test_profile_can_be_deactivated_without_revalidating_unchanged_role(tmp_path
         assert validation_calls[0][2]
 
 
-def test_linked_account_deactivation_requires_profile_transition_and_blocks_reactivation(
+def test_visibility_never_blocks_linked_accounts_and_legacy_blocks_can_be_released(
     tmp_path,
     monkeypatch,
 ):
@@ -533,14 +623,6 @@ def test_linked_account_deactivation_requires_profile_transition_and_blocks_reac
         finally:
             conn.close()
 
-        deactivation_calls: list[tuple[int, str]] = []
-        from routers.users import deactivate_linked_accounts
-
-        def track_deactivation(user_id: int, linked_family_id: str) -> None:
-            deactivation_calls.append((user_id, linked_family_id))
-            deactivate_linked_accounts(user_id, linked_family_id)
-
-        monkeypatch.setattr("routers.users.deactivate_linked_accounts", track_deactivation)
         profile = {
             "name": "Patrizia",
             "role": "child_10",
@@ -556,7 +638,7 @@ def test_linked_account_deactivation_requires_profile_transition_and_blocks_reac
             json=profile,
             headers={"X-CSRF-Token": csrf or ""},
         )
-        assert response.status_code == 200
+        assert response.status_code == 422
 
         conn = auth_database.get_auth_connection()
         try:
@@ -570,31 +652,24 @@ def test_linked_account_deactivation_requires_profile_transition_and_blocks_reac
             ).fetchone()[0]
         finally:
             conn.close()
-        assert account["is_active"] == 0
-        assert sessions == 0
-        assert deactivation_calls == [(profile_id, family_id)]
-
-        response = client.put(
-            f"/api/users/{profile_id}/profile",
-            json={**profile, "color_code": "#40c057"},
-            headers={"X-CSRF-Token": csrf or ""},
-        )
-        assert response.status_code == 200
-        assert deactivation_calls == [(profile_id, family_id)]
+        assert account["is_active"] == 1
+        assert sessions == 1
 
         response = client.put(
             f"/api/auth/accounts/{account_id}",
-            json={"role": "child", "profile_id": profile_id, "is_active": True},
+            json={"role": "child", "profile_id": profile_id, "is_active": False},
             headers={"X-CSRF-Token": csrf or ""},
         )
-        assert response.status_code == 409
+        assert response.status_code == 422
 
-        response = client.put(
-            f"/api/users/{profile_id}/profile",
-            json={**profile, "is_active": True},
-            headers={"X-CSRF-Token": csrf or ""},
-        )
-        assert response.status_code == 200
+        conn = auth_database.get_auth_connection()
+        conn.execute("UPDATE accounts SET is_active = 0 WHERE id = ?", (account_id,))
+        conn.commit()
+        conn.close()
+        conn = database.get_db_connection()
+        conn.execute("UPDATE users SET is_active = 0 WHERE id = ?", (profile_id,))
+        conn.commit()
+        conn.close()
         response = client.put(
             f"/api/auth/accounts/{account_id}",
             json={"role": "child", "profile_id": profile_id, "is_active": True},

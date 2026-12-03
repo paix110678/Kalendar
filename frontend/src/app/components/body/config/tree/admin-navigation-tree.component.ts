@@ -12,6 +12,7 @@ import { Category, User } from '../../../../services/calendar.service';
 import { AccountInvitationRecord, AuthAccount } from '../../../../services/auth.service';
 import { AdminNavigationAction, AdminTab } from '../menu/admin-navigation.component';
 import { FamilyCalendarTreeComponent } from './family-calendar-tree.component';
+import { SharedMemberSelection } from '../../../../services/patchwork.service';
 
 @Component({
   selector: 'app-admin-navigation-tree',
@@ -22,6 +23,8 @@ import { FamilyCalendarTreeComponent } from './family-calendar-tree.component';
 })
 export class AdminNavigationTreeComponent {
   @Input() activeUsers: User[] = [];
+  @Input() hiddenProfileIds: number[] = [];
+  @Input() visibilityLoaded = false;
   @Input() activeTab: AdminTab = 'users';
   @Input() accounts: AuthAccount[] = [];
   @Input() invitations: AccountInvitationRecord[] = [];
@@ -29,6 +32,8 @@ export class AdminNavigationTreeComponent {
   @Input() accountsError = '';
   @Input() selectedAccountItemId: string | null = null;
   @Input() selectedMemberId: number | null = null;
+  @Input() selectedSharedMember: SharedMemberSelection | null = null;
+  @Output() sharedMemberChange = new EventEmitter<SharedMemberSelection | null>();
   @Input() expandedSections: Record<
     'plans' | 'holidays' | 'categories' | 'system' | 'database',
     boolean
@@ -94,7 +99,7 @@ export class AdminNavigationTreeComponent {
   }
 
   get familyTaskMembers(): User[] {
-    return this.activeUsers.filter((user) => user.is_active);
+    return this.activeUsers;
   }
 
   getFamilyTasksForMember(memberId: number): FamilyTask[] {

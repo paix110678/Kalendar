@@ -38,6 +38,7 @@ import {
 } from './menu/admin-navigation.component';
 import { AdminNavigationTreeComponent } from './tree/admin-navigation-tree.component';
 import { ConfigMainComponent } from './main/config-main.component';
+import { SharedMemberSelection } from '../../../services/patchwork.service';
 
 @Component({
   selector: 'app-config',
@@ -66,6 +67,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
 
   public activeTab: AdminTab = 'users';
   public selectedMemberId: number | null = null;
+  public selectedSharedMember: SharedMemberSelection | null = null;
   public selectedAccountItemId: string | null = null;
   public accountTreeData: AccountTreeData = {
     accounts: [],
@@ -127,7 +129,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
 
   constructor(
     private apiService: ApiService,
-    private calendarService: CalendarService,
+    public readonly calendarService: CalendarService,
     private readonly authService: AuthService,
     private readonly toastService: ToastService,
   ) {}
@@ -690,6 +692,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
     this.editorActions = null;
     this.activeTab = 'users';
     this.selectedMemberId = null;
+    this.selectedSharedMember = null;
   }
 
   selectAccounts(): void {
@@ -709,5 +712,27 @@ export class ConfigComponent implements OnInit, OnDestroy {
     this.editorActions = null;
     this.activeTab = 'users';
     this.selectedMemberId = userId;
+    this.selectedSharedMember = null;
+  }
+
+  selectSharedMember(member: SharedMemberSelection | null): void {
+    if (!member || (this.selectedSharedMember?.connectionId === member.connectionId &&
+      this.selectedSharedMember.id === member.id)) {
+      this.selectedSharedMember = member;
+      return;
+    }
+    const select = () => {
+      this.editorActions = null;
+      this.selectedMemberId = null;
+      this.selectedSharedMember = member;
+    };
+    if (this.editorActions?.dirty && !this.editorActions.busy) {
+      this.toastService.beginWarning('Ungespeicherte Änderungen', 5000, () => {
+        this.editorActions?.cancel();
+        select();
+      }, () => {});
+    } else {
+      select();
+    }
   }
 }

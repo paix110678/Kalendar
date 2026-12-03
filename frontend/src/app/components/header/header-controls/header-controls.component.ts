@@ -36,6 +36,6 @@ export class HeaderControlsComponent {
   @Output() rewardDashboardOpened = new EventEmitter<User>();
 
   get hasActiveProfiles(): boolean {
-    return this.activeUsers.some((user) => user.is_active);
+    return this.activeUsers.length > 0;
   }
 }

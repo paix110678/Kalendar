@@ -136,7 +136,7 @@
 
   place-items: center;
 
-  color: #2b8a3e;
+  color: #1971c2;
 }
 
 .member-status svg {
@@ -155,7 +155,10 @@
   stroke-width: 2;
 }
 
-.member-inactive,
+.member-hidden {
+  color: #868e96;
+}
+
 .tree-error {
   color: #c92a2a;
 }

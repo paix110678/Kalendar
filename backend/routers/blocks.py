@@ -221,7 +221,7 @@ def create_time_block(
     cursor = conn.cursor()
 
     user = conn.execute(
-        "SELECT id, status_school FROM users WHERE id = ? AND is_active = 1",
+        "SELECT id, status_school FROM users WHERE id = ?",
         (payload.user_id,),
     ).fetchone()
     if user is None:
@@ -286,7 +286,7 @@ def update_block_owner(block_id: int, payload: TimeBlockOwnerUpdate):
 
         user = conn.execute("SELECT * FROM users WHERE id = ?", (block["user_id"],)).fetchone()
         new_user = conn.execute(
-            "SELECT id FROM users WHERE id = ? AND is_active = 1",
+            "SELECT id FROM users WHERE id = ?",
             (payload.user_id,),
         ).fetchone()
         if new_user is None:
@@ -328,7 +328,7 @@ def move_time_block(
         if actor.role not in {"admin", "adult"} and final_user_id != actor.profile_id:
             raise HTTPException(status_code=403, detail="Du kannst Zeitblöcke nicht anderen Personen zuordnen.")
         if conn.execute(
-            "SELECT 1 FROM users WHERE id = ? AND is_active = 1",
+            "SELECT 1 FROM users WHERE id = ?",
             (final_user_id,),
         ).fetchone() is None:
             raise HTTPException(status_code=404, detail="Nutzer nicht gefunden.")

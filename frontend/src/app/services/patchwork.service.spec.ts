@@ -9,6 +9,29 @@ import { PatchworkCalendar, PatchworkService, PatchworkShare } from './patchwork
 describe('PatchworkService', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('creates a mutual names invitation and sends explicit acceptance', () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(), PatchworkService,
+        { provide: AuthService, useValue: { state$: new BehaviorSubject({ account: null }) } },
+      ],
+    });
+    const service = TestBed.inject(PatchworkService);
+    const http = TestBed.inject(HttpTestingController);
+    service.inviteToFamilyCalendar('other@example.invalid').subscribe();
+    const invitation = http.expectOne('/api/patchwork/shares');
+    expect(invitation.request.body).toEqual({
+      email: 'other@example.invalid', profile_ids: [], permission: 'read',
+      individual: true, mutual_names: true, all_member_names: true,
+    });
+    invitation.flush({ id: 1, pending_registration: false });
+    service.accept(1, true, true).subscribe();
+    const acceptance = http.expectOne('/api/patchwork/shares/1/accept');
+    expect(acceptance.request.body).toEqual({ mutual_names: true, all_member_names: true });
+    acceptance.flush({ accepted: true });
+    http.verify();
+  });
+
   it('keeps working shares visible and removes failed or revoked shares', () => {
     vi.useFakeTimers();
     const account: AuthAccount = {

@@ -11,6 +11,8 @@
     <div class="config-tree-column">
       <app-admin-navigation-tree
         [activeUsers]="activeUsers"
+        [hiddenProfileIds]="(calendarService.hiddenCalendarProfiles$ | async) ?? []"
+        [visibilityLoaded]="calendarService.calendarVisibilityReady"
         [activeTab]="activeTab"
         [accounts]="accountTreeData.accounts"
         [invitations]="accountTreeData.invitations"
@@ -18,6 +20,7 @@
         [accountsError]="accountTreeData.error"
         [selectedAccountItemId]="selectedAccountItemId"
         [selectedMemberId]="selectedMemberId"
+        [selectedSharedMember]="selectedSharedMember"
         [expandedSections]="expandedSections"
         [savedPlans]="savedPlans"
         [selectedPlanId]="selectedPlanId"
@@ -49,7 +52,8 @@
         [databaseBackupsLoading]="databaseBackupsLoading"
         [databaseBackupsError]="databaseBackupsError"
         [selectedDatabaseBackupId]="selectedDatabaseBackupId"
-        (action)="onNavigationAction($event)">
+        (action)="onNavigationAction($event)"
+        (sharedMemberChange)="selectSharedMember($event)">
       </app-admin-navigation-tree>
     </div>
     }
@@ -62,6 +66,7 @@
         [activeUsers]="activeUsers"
         [selectedAccountItemId]="selectedAccountItemId"
         [selectedMemberId]="selectedMemberId"
+        [selectedSharedMember]="selectedSharedMember"
         [savedPlans]="savedPlans"
         [selectedPlanId]="selectedPlanId"
         [plansLoading]="plansLoading"

@@ -74,7 +74,7 @@ def claim_reward(
     try:
         conn.execute("BEGIN IMMEDIATE")
         user = conn.execute(
-            "SELECT current_points FROM users WHERE id = ? AND is_active = 1",
+            "SELECT current_points FROM users WHERE id = ?",
             (payload.user_id,),
         ).fetchone()
         reward = conn.execute(

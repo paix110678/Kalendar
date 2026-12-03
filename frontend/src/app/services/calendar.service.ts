@@ -132,6 +132,8 @@ export class CalendarService {
     this.headerPreferencesSubject.asObservable();
   private hiddenCalendarProfilesSubject = new BehaviorSubject<number[]>([]);
   public hiddenCalendarProfiles$ = this.hiddenCalendarProfilesSubject.asObservable();
+  public calendarVisibilityReady = false;
+  private calendarVisibilityVersion = 0;
   private savedPlansState = new BehaviorSubject<SettingsDataState<PlanDefinition[]>>({
     data: null,
     loading: false,
@@ -236,6 +238,8 @@ export class CalendarService {
       show_weather: true,
     });
     this.hiddenCalendarProfilesSubject.next([]);
+    this.calendarVisibilityReady = false;
+    this.calendarVisibilityVersion++;
     this.savedPlansState.next({ data: null, loading: false, error: null });
     this.savedHolidayDataState.next({ data: null, loading: false, error: null });
   }
@@ -438,19 +442,35 @@ export class CalendarService {
       .updateHeaderPreferences(preferences)
       .pipe(tap((savedPreferences) => this.headerPreferencesSubject.next(savedPreferences)));
   }
-  public loadCalendarVisibility(): void {
+  public refreshCalendarVisibility(): Observable<number[]> {
     const accountKey = this.loadedAccountKey;
-    this.apiService.getCalendarVisibility().pipe(takeUntil(this.familyContextChanged)).subscribe({
-      next: ({ hidden_profile_ids }) => {
-        if (this.loadedAccountKey === accountKey) this.hiddenCalendarProfilesSubject.next(hidden_profile_ids);
-      },
+    const version = this.calendarVisibilityVersion;
+    return this.apiService.getCalendarVisibility().pipe(
+      takeUntil(this.familyContextChanged),
+      map(({ hidden_profile_ids }) =>
+        this.calendarVisibilityVersion === version ? hidden_profile_ids : this.hiddenCalendarProfilesSubject.value),
+      tap((ids) => {
+        if (this.loadedAccountKey === accountKey && this.calendarVisibilityVersion === version) {
+          this.calendarVisibilityReady = true;
+          this.hiddenCalendarProfilesSubject.next(ids);
+        }
+      }),
+    );
+  }
+  public loadCalendarVisibility(): void {
+    this.refreshCalendarVisibility().subscribe({
       error: (error: unknown) => console.error('Kalendersichtbarkeit konnte nicht geladen werden:', error),
     });
   }
   public updateCalendarVisibility(hiddenProfileIds: number[]): Observable<number[]> {
     return this.apiService.updateCalendarVisibility(hiddenProfileIds).pipe(
+      takeUntil(this.familyContextChanged),
       map(({ hidden_profile_ids }) => hidden_profile_ids),
-      tap((ids) => this.hiddenCalendarProfilesSubject.next(ids)),
+      tap((ids) => {
+        this.calendarVisibilityVersion++;
+        this.calendarVisibilityReady = true;
+        this.hiddenCalendarProfilesSubject.next(ids);
+      }),
     );
   }
   public loadAllBlocks(): void {

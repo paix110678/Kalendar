@@ -6,12 +6,19 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.3`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.4`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.4
+
+- Die Familienkalender-Verbindungen zeigen die beteiligten Familien getrennt an. Beide Konten stimmen der gegenseitigen Namenssichtbarkeit ausdrücklich zu; Kalenderzugriff wird weiterhin pro Familienmitglied angefragt und freigegeben.
+- Freigabeanfragen werden per E-Mail zugestellt und können nach einem Versandfehler erneut gesendet werden. Sichtbarkeit und Farbe fremder Familienmitglieder lassen sich anschließend persönlich einstellen.
+- Kalenderzugriffe prüfen aktuelle Freigaben auch bei parallelen Änderungen und Widerrufen. Veraltete Anfragen und Anzeigen werden bei Kontowechsel, Abmeldung oder ausgeblendeter Kalenderansicht verworfen.
+- Ein lokales Hilfsprogramm ermöglicht bestätigte Testkonten mit `.invalid`-Adressen ohne SMTP-Versand.
 
 ## Version 1.4.3
 
 - Der Mitgliederbaum zeigt die eigene Familie und eingeladene Konten getrennt an; die aktuelle Familienzuordnung ist in den Mitgliedseinstellungen sichtbar.
-- Erwachsene können Konten anderer Familien zum Familienkalender einladen. Nach Annahme sind zunächst nur Mitgliedsnamen sichtbar; Kalendertermine werden einzeln angefragt und freigegeben.
+- Erwachsene können Konten anderer Familien per E-Mail einladen. Nach gegenseitiger Zustimmung sehen die beiden beteiligten Konten zunächst nur die Namen aller Familienmitglieder.
 - Verknüpfte Konten entscheiden über ihren eigenen Kalender. Bei Mitgliedern ohne Konto entscheidet ein Erwachsener der Familie; Freigaben können widerrufen werden. Bestehende Patchwork-Freigaben bleiben unverändert.
 - Beim Löschen eines Familienmitglieds ersetzt der einheitliche Toast mit Abbruchmöglichkeit den Browserdialog. Der Mitgliederabruf verwirft veraltete Antworten.
 
@@ -40,11 +47,11 @@ Der Color Picker bietet Standardfarben, gespeicherte eigene Farben und den direk
 
 Wetterstandorte werden in den Einstellungen ausschließlich über die Postleitzahl angelegt; Ort und Koordinaten werden ermittelt und nur lesbar angezeigt. Die Auswahl des Wetterstandorts erfolgt pro Konto in den Kontodetails im Kopfbereich.
 
-In den Kontodetails können Administratoren für ihr eigenes Konto festlegen, welche Familienmitglieder standardmäßig im Kalender angezeigt werden. Das verändert weder den Status eines Familienmitglieds noch dessen Konto. Das Auge im Kalenderkopf ändert die Sichtbarkeit vorübergehend. Bereits deaktivierte Familienmitglieder müssen ausdrücklich wieder aktiviert werden; ein zugehöriges deaktiviertes Konto wird separat unter **Einstellungen → Konten** aktiviert.
+In den Kontodetails kann jedes Konto die sichtbaren Familienmitglieder für die eigene Kalenderansicht festlegen. Das Auge im Kalenderkopf speichert dieselbe persönliche Auswahl. Die Sichtbarkeit ändert keine Konten oder Zugriffsrechte; Kinder, Jugendliche und Gäste sehen weiterhin nur die für sie zugelassenen Familienmitglieder. Früher ausgeblendete Mitglieder bleiben zunächst ausgeblendet und können persönlich eingeblendet werden. Vorher gesperrte Konten bleiben gesperrt, bis sie unter **Einstellungen → Konten** ausdrücklich wieder freigegeben werden.
 
 ### Patchwork-Freigaben
 
-Unter **Kontodetails → Familienkalender** können Erwachsene ein Konto einer anderen Familie einladen und persönliche Kalenderanfragen verwalten. Nach Annahme der Einladung kann die eingeladene Person aktive Familienmitglieder sehen und deren Kalender einzeln anfragen. Das verknüpfte Konto des jeweiligen Mitglieds oder, bei Mitgliedern ohne Konto, ein Erwachsener der Familie entscheidet über die Freigabe. Der Zugang ist lesend und kann widerrufen werden. Eingeladene Konten erscheinen unter **Einstellungen → Mitglieder** im separaten, schreibgeschützten Bereich **Familienkalender**. Für noch nicht registrierte Eingeladene ist E-Mail-Versand erforderlich.
+Unter **Kontodetails → Familienkalender** können Erwachsene ein Konto einer anderen Familie per E-Mail einladen. Nach Annahme sehen das einladende und das eingeladene Konto die Namen aller Mitglieder der jeweils anderen Familie; die Kalender bleiben getrennt. Unter **Einstellungen → Mitglieder** erscheinen die Familien getrennt. Beide beteiligten Konten können dort für einzelne fremde Mitglieder eine Freigabe erbitten und sehen, wenn eine Bestätigung aussteht. Das verknüpfte Konto des Mitglieds oder, bei Mitgliedern ohne Konto, ein Erwachsener der Familie erhält eine E-Mail und entscheidet über die lesende Freigabe. Erst danach lassen sich Sichtbarkeit und Farbe für den eigenen Kalender einstellen. Kalendertermine sind nicht automatisch freigegeben. Die Verbindung kann widerrufen werden. Ältere Einladungen behalten ihren bisherigen Sichtbarkeitsumfang; für zusätzliche Namenssichtbarkeit ist eine neue Einladung nötig. Für Einladungen an noch nicht registrierte Personen und für Freigabeanfragen ist E-Mail-Versand erforderlich. Eine gespeicherte Anfrage kann bei einem Versandfehler erneut gesendet werden.
 
 Daneben bleiben die bisherigen Patchwork-Freigaben bestehen:
 
@@ -52,7 +59,7 @@ Erwachsene finden die Freigaben in ihren Kontodetails und unter **Einstellungen 
 
 Angenommene Kalender erscheinen gemeinsam mit dem eigenen Kalender. Ihre Anzeige lässt sich pro Freigabe ausblenden, ohne den Zugriff zu ändern. Bearbeitbare fremde Kalendertermine werden in den Patchwork-Freigaben angelegt oder geändert; im Kalender selbst bleiben sie gesperrt. Es werden nur Eventarten angeboten, die bereits in sichtbaren Terminen freigegebener Familienmitglieder verwendet werden. Gibt es noch keine, muss die freigebende Familie zunächst einen solchen Termin anlegen. Änderungen und Widerrufe anderer Konten werden beim nächsten Abruf innerhalb von etwa zehn Sekunden übernommen.
 
-Eine Patchwork-Freigabe betrifft nur den Kalender; Schule, Sport, Einkauf, Rezepte und Einstellungen bleiben getrennt. Kinder und Jugendliche können weiterhin über die separate Familieneinladung ein Konto in ihrer Familie erhalten. Erwachsene und Gäste werden stattdessen über Patchwork eingeladen; ältere, noch nicht angenommene Erwachsenen- oder Gasteinladungen müssen neu als Patchwork-Freigabe erstellt werden. Bei einer Kalender-Wiederherstellung werden ausgehende Freigaben und offene Patchwork-Einladungen widerrufen und müssen erneut eingerichtet werden.
+Eine Patchwork-Freigabe betrifft nur den Kalender; Schule, Sport, Einkauf, Rezepte und Einstellungen bleiben getrennt. Kinder und Jugendliche können weiterhin über die separate Familieneinladung ein Konto in ihrer Familie erhalten. Erwachsene und Gäste werden stattdessen über Patchwork eingeladen; ältere, noch nicht angenommene Erwachsenen- oder Gasteinladungen müssen neu als Patchwork-Freigabe erstellt werden. Bei einer Kalender-Wiederherstellung werden ausgehende Freigaben und offene Patchwork-Einladungen sowie gegenseitige Namensverbindungen als eingeladene Familie widerrufen und müssen erneut eingerichtet werden.
 
 Das verschachtelte Komponentenlayout ist in [COMPONENTS.mmd](src/app/components/COMPONENTS.mmd) dargestellt.
 Der Frontend-Testlauf ist mit Vitest konfiguriert; die GitHub-Actions-Pipeline führt Frontend-Tests, Frontend-Build und Backend-Tests vor einem Deployment aus. Compose prüft die Backend- und Frontend-Healthchecks; bei fehlgeschlagenem Start oder Healthcheck werden die vorherigen Images wieder aktiviert.
@@ -120,6 +127,8 @@ Angular CLI does not come with an end-to-end testing framework by default. You c
 Die API verlangt eine Anmeldung. Für die erste Familie wird die erste Registrierung zum Admin; weitere Registrierungen legen eigene, getrennte Familienkalender an. Familienadmins laden Kinder und Jugendliche über **Einstellungen → Konten** ein; für Erwachsene und Gäste verwenden sie die Patchwork-Freigaben.
 
 Vor der Freigabe müssen im Backend mindestens `KALENDAR_PUBLIC_URL` mit der extern erreichbaren HTTPS-Adresse sowie `KALENDAR_SMTP_HOST` und `KALENDAR_SMTP_FROM` konfiguriert werden. Optional sind `KALENDAR_SMTP_PORT` (Standard `587`), `KALENDAR_SMTP_USER` und `KALENDAR_SMTP_PASSWORD`. Port `465` verwendet implizites TLS; andere Ports starten TLS vor dem Versand. Geheimnisse gehören in die Deployment-Umgebung, nicht in den Quellcode.
+
+Für lokale Tests ohne SMTP kann in einem Terminal im Repository mit `python backend\create_local_test_account.py` ein bestätigtes Testkonto mit eigenem Familienkalender angelegt werden. Das Werkzeug fragt Name, Testadresse mit der Endung `.invalid` und Passwort interaktiv ab; es verwendet nur die bestehenden lokalen Standarddatenbanken ohne Pfadüberschreibungen. Es versendet keine E-Mail und ist nicht für den öffentlichen Betrieb bestimmt. Die Registrierung in der Oberfläche benötigt weiterhin SMTP.
 
 Die Sitzungscookies sind standardmäßig nur über HTTPS zulässig (`KALENDAR_COOKIE_SECURE=true`). TLS muss am öffentlichen Reverse-Proxy terminiert werden. Die Backend-Ports sind in der Compose-Konfiguration nur an Loopback gebunden und sollen nicht direkt ins Internet veröffentlicht werden. `KALENDAR_CORS_ORIGINS` enthält kommasepariert die erlaubten Frontend-Ursprünge.
 

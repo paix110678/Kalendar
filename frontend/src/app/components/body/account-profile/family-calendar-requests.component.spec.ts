@@ -76,4 +76,17 @@ describe('FamilyCalendarRequestsComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Fremd');
   });
+
+  it('explains mutual name visibility before sending acceptance', () => {
+    patchwork.list.mockReturnValueOnce(of([{ ...share, mutual_names: true, all_member_names: true, accepted: false }]));
+    fixture.destroy();
+    fixture = TestBed.createComponent(FamilyCalendarRequestsComponent);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Namen aller Mitglieder der jeweils anderen Familie');
+    expect(element.textContent).toContain('Kalendertermine bleiben zunächst privat');
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Einladung annehmen')?.click();
+    expect(patchwork.accept).toHaveBeenCalledWith(5, true, true);
+  });
 });
