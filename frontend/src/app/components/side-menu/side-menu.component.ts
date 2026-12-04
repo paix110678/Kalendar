@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 
-export type SideMenuPage = 'Notizen' | 'Einkaufsliste' | 'Rezepte' | 'Schule' | 'Sport';
+export type SideMenuPage = 'Notizen' | 'Einkaufsliste' | 'Rezepte' | 'Schule' | 'Hausaufgabenhilfe' | 'Sport';
 
 @Component({
   selector: 'app-side-menu',
@@ -12,5 +12,5 @@ export class SideMenuComponent {
   @Input() activePage: SideMenuPage | null = null;
   @Output() pageSelected = new EventEmitter<SideMenuPage>();
 
-  readonly pages: SideMenuPage[] = ['Notizen', 'Einkaufsliste', 'Rezepte', 'Schule', 'Sport'];
+  readonly pages: SideMenuPage[] = ['Notizen', 'Einkaufsliste', 'Rezepte', 'Schule', 'Hausaufgabenhilfe', 'Sport'];
 }

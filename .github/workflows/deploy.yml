@@ -80,6 +80,10 @@ jobs:
       KALENDAR_SMTP_FROM: ${{ secrets.KALENDAR_SMTP_FROM }}
       KALENDAR_BOOTSTRAP_TOKEN: ${{ secrets.KALENDAR_BOOTSTRAP_TOKEN }}
       KALENDAR_SCHOOL_ENCRYPTION_KEY: ${{ secrets.KALENDAR_SCHOOL_ENCRYPTION_KEY }}
+      KALENDAR_HOMEWORK_OCR_ENABLED: "true"
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: gemma3:4b
+      PADDLEOCR_CPU_THREADS: "2"
       NOTES_ENCRYPTION_KEY: ${{ secrets.NOTES_ENCRYPTION_KEY }}
       NOTES_PREVIOUS_ENCRYPTION_KEY: ${{ secrets.NOTES_PREVIOUS_ENCRYPTION_KEY }}
     steps:
@@ -118,7 +122,7 @@ jobs:
           fi
 
           attempt=0
-          while [ "$attempt" -lt 30 ]; do
+          while [ "$attempt" -lt 180 ]; do
             backend_container="$(docker-compose ps -q backend)"
             frontend_container="$(docker-compose ps -q frontend)"
             if [ -n "$backend_container" ] && [ -n "$frontend_container" ]; then

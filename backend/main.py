@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 import database
 import auth_database
 import backup_service
+import homework as homework_service
 import uvicorn
 from security import (
     CSRF_COOKIE,
@@ -40,6 +41,7 @@ from routers import (
     school,
     sport,
     patchwork,
+    homework as homework_router,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -97,12 +99,23 @@ async def lifespan(_: FastAPI):
             "%s Datenbankbackup(s) konnten nicht für die Wiederherstellung geprüft werden.",
             len(backup_validation_failures),
         )
+    homework_ocr = None
+    if os.environ.get("KALENDAR_HOMEWORK_OCR_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }:
+        try:
+            homework_ocr = await asyncio.to_thread(homework_service.create_ocr_engine)
+            logger.info("PaddleOCR für die Hausaufgabenhilfe ist bereit.")
+        except Exception:
+            logger.exception("PaddleOCR konnte nicht initialisiert werden; Hausaufgabenhilfe bleibt nicht verfügbar.")
+    app.state.homework_ocr = homework_ocr
     weather_task = asyncio.create_task(hourly_weather_cron_task())
     reset_log_cleanup_task = asyncio.create_task(weekly_password_reset_log_cleanup_task())
     logger.info("Datenbank initialisiert; Wetter- und Protokollbereinigung geplant.")
     try:
         yield
     finally:
+        app.state.homework_ocr = None
         weather_task.cancel()
         reset_log_cleanup_task.cancel()
         try:
@@ -121,6 +134,7 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+app.state.homework_ocr = None
 
 PUBLIC_AUTH_ENDPOINTS = {
     ("POST", "/api/auth/register"),
@@ -236,6 +250,7 @@ app.include_router(recipes.router)
 app.include_router(school.router)
 app.include_router(sport.router)
 app.include_router(patchwork.router)
+app.include_router(homework_router.router)
 
 @app.get("/")
 def read_root():

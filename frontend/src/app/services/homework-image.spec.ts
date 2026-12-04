@@ -1,0 +1,46 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { compressHomeworkPhoto } from './homework-image';
+
+describe('compressHomeworkPhoto', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('scales a landscape image to a 1600px longest edge and returns JPEG', async () => {
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({
+      width: 4000,
+      height: 2000,
+      close,
+    }));
+    const context = {
+      fillStyle: '',
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    let dimensions = [0, 0];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+      function (this: HTMLCanvasElement, callback: BlobCallback) {
+        dimensions = [this.width, this.height];
+        callback(new Blob(['compressed'], { type: 'image/jpeg' }));
+      },
+    );
+
+    const result = await compressHomeworkPhoto(new File(['photo'], 'worksheet.png', { type: 'image/png' }));
+
+    expect(dimensions).toEqual([1600, 800]);
+    expect(result.type).toBe('image/jpeg');
+    expect(result.name).toBe('worksheet.jpg');
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('rejects unsupported image types before decoding', async () => {
+    const decode = vi.fn();
+    vi.stubGlobal('createImageBitmap', decode);
+    await expect(compressHomeworkPhoto(new File(['file'], 'worksheet.gif', { type: 'image/gif' })))
+      .rejects.toThrow('JPEG- oder PNG-Foto');
+    expect(decode).not.toHaveBeenCalled();
+  });
+});

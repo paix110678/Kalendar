@@ -35,6 +35,10 @@ Die neue Einladung verschiebt weder Konten noch Familienmitglieder zwischen Fami
 
 Erwachsene Familienkonten können in Schule und Sport ein Kind auswählen. Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Zeugnisse, Sportwerte und Ziele werden verschlüsselt gespeichert; Einrichtung und Sicherung des Schlüssels sind in der [Backend-Dokumentation](../backend/README.md#school-reports-and-sport-data) beschrieben.
 
+### Hausaufgabenhilfe
+
+Im eigenen Bereich **Hausaufgabenhilfe** können Erwachsene ein Kind auswählen; Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Nach der Fotoauswahl wird das Bild im Browser auf höchstens 1600 Pixel an der längsten Seite verkleinert. Fach, gewünschte Hilfe (**Erklären**, **Schrittweise lösen** oder **Zusammenfassen**) und ein optionaler Hinweis werden zusammen mit dem Foto an den eigenen Server gesendet. Die Antwort erscheint beim Erstellen und kann kopiert oder abgebrochen werden. Foto, erkannter Text und Antwort werden nicht automatisch gespeichert. Texterkennung und KI-Verarbeitung laufen lokal auf dem Raspberry Pi; Antworten können Fehler enthalten und sollten geprüft werden. Hinweise zu Ollama, Modell und Erststart stehen in der [Backend-Dokumentation](../backend/README.md#homework-assistance).
+
 Rezepte und Einkaufsliste sind innerhalb der Familie gemeinsam. Zutaten lassen sich aus Rezepten auf die Einkaufsliste übernehmen. Ein Doppelklick oder Doppeltipp streicht einen Artikel beziehungsweise stellt ihn wieder her; erst **Speichern** entfernt gestrichene Artikel. Die Markierung wird bereits vorher gespeichert. Automatische Angebotsvorschläge sind noch nicht angebunden; die Vorprüfung steht in [ANGEBOTE.md](../ANGEBOTE.md).
 
 ## Komponenten und Einstellungen

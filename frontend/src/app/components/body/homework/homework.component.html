@@ -1,0 +1,90 @@
+<main class="homework">
+  <header class="homework-header">
+    <div>
+      <h1>Hausaufgabenhilfe</h1>
+      <p>Aufgaben fotografieren und verständlich bearbeiten</p>
+    </div>
+  </header>
+
+  <div class="homework-content">
+    @if (children.length === 0) {
+      <p class="notice">Für dein Konto ist kein Familienmitglied als Kind verfügbar.</p>
+    } @else {
+      <section class="request-form" aria-labelledby="homework-form-title">
+        <h2 id="homework-form-title">Deine Aufgabe</h2>
+        <label class="child-select">
+          Familienmitglied
+          <select [ngModel]="selectedUserId" (ngModelChange)="selectChild($event)" [disabled]="busy">
+            @for (child of children; track child.id) {
+              <option [ngValue]="child.id">{{ child.name }}</option>
+            }
+          </select>
+        </label>
+
+        <label>
+          Fach (optional)
+          <input [(ngModel)]="subject" maxlength="100" placeholder="Zum Beispiel Mathematik" [disabled]="busy">
+        </label>
+
+        <label>
+          Was soll die Hilfe tun?
+          <select [(ngModel)]="mode" [disabled]="busy">
+            <option value="explain">Aufgabe erklären</option>
+            <option value="solve">Schrittweise lösen</option>
+            <option value="summarize">Text zusammenfassen</option>
+          </select>
+        </label>
+
+        <label class="photo-button">
+          {{ busy && !image ? 'Foto wird vorbereitet …' : 'Foto aufnehmen oder auswählen' }}
+          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+        </label>
+
+        @if (image; as photo) {
+          <div class="photo-preview">
+            <img [src]="imageUrl" alt="Vorschau des verkleinerten Aufgabenfotos">
+            <span>{{ photo.name }} · {{ (photo.size / 1024).toFixed(0) }} KB</span>
+          </div>
+        }
+
+        <label>
+          Zusätzlicher Hinweis (optional)
+          <textarea [(ngModel)]="hint" maxlength="1000" rows="3" placeholder="Was möchtest du besonders verstehen?" [disabled]="busy"></textarea>
+        </label>
+
+        <p class="privacy-note">
+          Das Foto und die Anfrage werden nur auf diesem Server verarbeitet und nicht gespeichert.
+          Texterkennung und KI laufen lokal auf dem Server. Prüfe die Antwort bitte selbst.
+        </p>
+
+        @if (error) {
+          <p class="error" role="alert">{{ error }}</p>
+        }
+        @if (status) {
+          <p class="status" role="status">{{ status }}</p>
+        }
+
+        <div class="actions">
+          @if (busy) {
+            <button type="button" class="secondary" (click)="cancel()">Abbrechen</button>
+          } @else {
+            <button type="button" class="secondary" (click)="reset()" [disabled]="!image && !answer">Neue Aufgabe</button>
+            <button type="button" class="primary" (click)="solve()" [disabled]="!image || selectedUserId === null">
+              Aufgabe bearbeiten
+            </button>
+          }
+        </div>
+      </section>
+
+      @if (answer) {
+        <section class="answer" aria-labelledby="answer-title">
+          <h2 id="answer-title">Antwort</h2>
+          <div class="answer-text">{{ answer }}</div>
+          <div class="actions">
+            <button type="button" class="secondary" (click)="copyAnswer()">Antwort kopieren</button>
+          </div>
+        </section>
+      }
+    }
+  </div>
+</main>

@@ -156,6 +156,7 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
       ['Einkaufsliste', 'app-shopping-list'],
       ['Rezepte', 'app-recipes'],
       ['Schule', 'app-school'],
+      ['Hausaufgabenhilfe', 'app-homework'],
       ['Sport', 'app-sport'],
     ]) {
       click(label);

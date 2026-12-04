@@ -13,6 +13,7 @@ import { NotesComponent } from './body/notes/notes.component';
 import { ShoppingListComponent } from './body/shopping-list/shopping-list.component';
 import { RecipesComponent } from './body/recipes/recipes.component';
 import { SchoolComponent } from './body/school/school.component';
+import { HomeworkComponent } from './body/homework/homework.component';
 import { SportComponent } from './body/sport/sport.component';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, map } from 'rxjs';
@@ -36,6 +37,7 @@ import { CrossTabSessionService } from '../services/cross-tab-session.service';
     ShoppingListComponent,
     RecipesComponent,
     SchoolComponent,
+    HomeworkComponent,
     SportComponent,
   ],
   templateUrl: './calendar-shell.component.html',

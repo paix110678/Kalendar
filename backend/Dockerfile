@@ -2,18 +2,24 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    HOME=/data \
     KALENDAR_DB_PATH=/data/kalender.db
 
 WORKDIR /app
 
 COPY requirements.txt .
+COPY requirements-homework.txt .
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu \
+    && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0 libgomp1 tesseract-ocr tesseract-ocr-deu \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir \
+        --index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/ \
+        paddlepaddle==2.6.2 \
+    && pip install --no-cache-dir -r requirements.txt -r requirements-homework.txt \
     && mkdir -p /data
 
-COPY main.py database.py auth_database.py security.py backup_service.py ocr.py private_data.py ./
+COPY main.py database.py auth_database.py security.py backup_service.py ocr.py homework.py private_data.py ./
 COPY routers ./routers
 
 EXPOSE 8000

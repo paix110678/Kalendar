@@ -10,7 +10,7 @@ const sessionEndpoints = new Set([
   '/api/auth/request-password-reset', '/api/auth/reset-password', '/api/auth/accept-invitation',
 ]);
 
-function csrfTokenFromCookie(): string | null {
+export function csrfTokenFromCookie(): string | null {
   if (typeof document === 'undefined') return null;
   const cookies = document.cookie
     .split(';')

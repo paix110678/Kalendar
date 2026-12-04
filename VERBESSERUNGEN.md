@@ -3,6 +3,22 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Hausaufgabenhilfe (Arbeitsstand)
+
+- [x] Eigenen angemeldeten Bereich für Erklären, schrittweises Lösen und Zusammenfassen ergänzen; Fotos im Browser verkleinern und weder Bilder noch Antworten speichern.
+- [x] Authentifizierte Multipart-API mit Größen-/Formatprüfung, deutschem PaddleOCR, lokalem Ollama, begrenzter Einzelwarteschlange und SSE ergänzen.
+- [x] Fotozugriff auf Erwachsene und das zugehörige Kinderkonto begrenzen; Sitzungsschutz, Anforderungsabbruch und lokale Verarbeitung dokumentieren.
+- [x] Backend (186 Tests), Frontend (183 Tests), Screenshot-Tests (12 Tests) und Produktionsbuild lokal prüfen.
+- [ ] Auf dem Raspberry Pi ARM64-Image, Modell-Cache, Ollama-Bindung/Firewall, Arbeitsspeicher, Antwortlatenz und Reverse-Proxy-Streaming abnehmen.
+
+Die Entwicklung und automatisierten Prüfungen laufen auf Windows/AMD64.
+Docker Engine ist hier nicht gestartet; eine reale ARM64-, RAM- oder
+Produktivnetzprüfung ist daher noch offen. PaddlePaddle 2.6.2 stellt einen
+offiziellen CPython-3.11-Linux-aarch64-CPU-Wheel bereit. Das erste Starten der
+PaddleOCR-Modelle benötigt einen Download und speichert diese im persistenten
+Backend-Datenvolume. Die Nutzdaten der Anfragen werden nicht an diesen
+Downloadserver gesendet.
+
 ## Version 1.4.4
 
 - [x] Familienkalender-Verbindungen mit gegenseitig bestätigter Namenssichtbarkeit und getrennten Familien im Mitgliederbaum ergänzen.

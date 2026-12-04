@@ -16,6 +16,12 @@ services:
       KALENDAR_CORS_ORIGINS: ${KALENDAR_CORS_ORIGINS:-https://famsolver.de}
       KALENDAR_BOOTSTRAP_TOKEN: ${KALENDAR_BOOTSTRAP_TOKEN:-}
       KALENDAR_SCHOOL_ENCRYPTION_KEY: ${KALENDAR_SCHOOL_ENCRYPTION_KEY:-}
+      KALENDAR_HOMEWORK_OCR_ENABLED: ${KALENDAR_HOMEWORK_OCR_ENABLED:-true}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma3:4b}
+      PADDLEOCR_CPU_THREADS: ${PADDLEOCR_CPU_THREADS:-2}
+      OMP_NUM_THREADS: ${PADDLEOCR_CPU_THREADS:-2}
+      OPENBLAS_NUM_THREADS: "1"
       NOTES_ENCRYPTION_KEY: ${NOTES_ENCRYPTION_KEY:-}
       NOTES_PREVIOUS_ENCRYPTION_KEY: ${NOTES_PREVIOUS_ENCRYPTION_KEY:-}
       KALENDAR_SMTP_HOST: ${KALENDAR_SMTP_HOST:-}
@@ -25,6 +31,8 @@ services:
       KALENDAR_SMTP_FROM: ${KALENDAR_SMTP_FROM:-}
     volumes:
       - backend-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: always
     healthcheck:
       test:
@@ -35,7 +43,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      start_period: 180s
 
   frontend:
     image: ${KALENDAR_FRONTEND_IMAGE:-kalendar_frontend:dev}

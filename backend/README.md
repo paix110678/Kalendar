@@ -275,6 +275,50 @@ plain text; simple value suggestions must be explicitly accepted and checked,
 and other values can be transferred manually. No provider account is connected
 and no medical interpretation is performed.
 
+## Homework assistance
+
+The **Hausaufgabenhilfe** accepts a JPEG or PNG and the subject, mode and
+optional learner hint as multipart form data. The browser resizes the photo to
+at most 1600 pixels on its longest edge before upload. The backend checks the
+actual image format, an 8 MiB file limit, a 20 megapixel limit and profile
+permissions. Photos, recognized text, prompts and answers are not written to
+the application database or logs.
+
+The feature uses PaddleOCR with German recognition and streams a German
+learning-oriented response from local Ollama. PaddleOCR is loaded once during
+backend startup. The existing Tesseract flow for school, sport and recipes is
+unchanged. The active mode can explain a task, solve it step by step or
+summarize its text. Model answers can be wrong and should be checked.
+
+The backend image installs the CPU packages in `requirements-homework.txt`.
+PaddlePaddle 2.6.2 provides a CPython 3.11 Linux ARM64 CPU wheel through the
+official Paddle package index. The first enabled startup downloads PaddleOCR
+model files into `/data/.paddleocr`; this is part of the persistent
+`backend-data` volume. That initial model download needs internet access, but
+image contents and prompts are sent only to the local PaddleOCR and Ollama
+processes. OCR initialization errors are logged and the rest of the
+application remains available; the feature returns 503 until OCR is ready.
+Pi memory use, OCR latency and full ARM64 image startup still need validation
+on the target Raspberry Pi.
+
+Compose enables the feature with `KALENDAR_HOMEWORK_OCR_ENABLED=true` and
+defaults to `OLLAMA_MODEL=gemma3:4b`, `PADDLEOCR_CPU_THREADS=2` and
+`OLLAMA_BASE_URL=http://host.docker.internal:11434`. Pull the chosen model on
+the Pi first, for example `ollama pull gemma3:4b`. The Ollama host daemon must
+listen only on the Docker host-gateway address (commonly `172.17.0.1:11434`),
+not on a public interface or loopback alone; verify the gateway on the Pi with
+`docker network inspect bridge`. Restrict access to that bridge with the host
+firewall. Compose maps `host.docker.internal` to the host gateway and does not
+publish port 11434. Do not set `OLLAMA_HOST=0.0.0.0:11434`.
+
+The OCR/LLM pipeline permits one active request and one waiting request per
+backend process. Further requests receive 503 and can be retried. The default
+Uvicorn command uses one worker; adding workers or replicas would require a
+shared, process-wide queue to preserve the Raspberry Pi memory limit. The
+homework Nginx route disables buffering and allows up to 360 seconds for
+streaming; any external reverse proxy must also pass `text/event-stream`
+without buffering and allow the same processing time.
+
 ## Personal notes
 
 Notes belong to the family profile linked to the signed-in account; other
