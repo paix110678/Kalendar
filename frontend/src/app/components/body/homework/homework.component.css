@@ -51,9 +51,15 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .privacy-note, .notice { color: #64748b; font-size: 14px; line-height: 1.5; }
 .error { color: #b42318; }
 .status { color: #276749; font-size: 14px; }
+.spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border: 2px solid #a6c8b7; border-top-color: #276749; border-radius: 50%; vertical-align: middle; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 .answer { margin-top: 16px; }
 .answer h2 { margin-bottom: 12px; }
 .answer-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.answer p, .saved-exercise details { margin: 10px 0; overflow-wrap: anywhere; }
+.saved-exercise { padding: 14px 0; border-top: 1px solid #e1d8c8; }
+.saved-exercise h3 { margin: 0 0 8px; font-size: 16px; }
 .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 @media (max-width: 480px) {

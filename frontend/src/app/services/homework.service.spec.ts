@@ -78,4 +78,22 @@ describe('HomeworkService', () => {
     await expect(iterator.next()).rejects.toThrow('Anmeldung wird geprüft');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('sends exercise requests as authenticated JSON and streams the result', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(
+      'event: token\ndata: {"text":"2 + 2?"}\n\nevent: done\ndata: {"text":"Fertig"}\n\n',
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    configure();
+    const events = [];
+    for await (const event of service.createExercise(10, 'Mathematik', 'leicht', new AbortController().signal)) {
+      events.push(event);
+    }
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toContain('/profiles/10/exercise');
+    expect(JSON.parse(options?.body as string)).toEqual({ subject: 'Mathematik', hint: 'leicht' });
+    expect(new Headers(options?.headers).get('X-Expected-Account')).toBe('7');
+    expect(events[0]).toEqual({ type: 'token', text: '2 + 2?' });
+  });
 });

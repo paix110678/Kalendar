@@ -3,6 +3,13 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Version 1.4.6 – Übungsaufgaben
+
+- [x] Übungsaufgabe durch die lokale KI erstellen und eine fotografierte Lösung anhand der Aufgabe prüfen; bisherige Bildhilfe beibehalten.
+- [x] Versandzeitpunkt, Warte- und Verarbeitungsstatus in der Oberfläche anzeigen.
+- [x] Übungsaufgaben und einzelne KI-Bewertungen mit Prozentwert, Schwächen, Tipps und Erklärung verschlüsselt speichern; Wiederholen und Löschen ermöglichen.
+- [ ] Erkennung handschriftlicher Lösungen und Rückmeldungen der KI auf dem Raspberry Pi praktisch prüfen.
+
 ## Version 1.4.5 – Hausaufgabenhilfe
 
 - [x] Eigenen angemeldeten Bereich für Erklären, schrittweises Lösen und Zusammenfassen ergänzen; Fotos im Browser verkleinern und weder Bilder noch Antworten speichern.

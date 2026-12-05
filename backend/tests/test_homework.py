@@ -83,6 +83,152 @@ def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():
     with pytest.raises(homework.HomeworkServiceError):
         homework.build_prompt("", "unknown", "", "Text")
 
+    check = homework.build_prompt("Mathematik", "check", "", "4", "2 + 2?")
+    assert "<uebungsaufgabe>\n2 + 2?\n</uebungsaufgabe>" in check
+    assert "<aufgabentext>\n4\n</aufgabentext>" in check
+
+
+def test_exercise_creation_streams_without_solution(monkeypatch):
+    prompts = []
+
+    async def fake_ollama(prompt):
+        prompts.append(prompt)
+        yield "2 + 2?"
+
+    monkeypatch.setattr(homework, "stream_ollama", fake_ollama)
+
+    async def collect():
+        return [event async for event in homework.generate_exercise("Mathematik", "leicht")]
+
+    events = asyncio.run(collect())
+    assert events[-2:] == [("token", "2 + 2?"), ("done", "Fertig.")]
+    assert "Nenne keine Lösung" in prompts[0]
+    assert "Mathematik" in prompts[0]
+
+
+def test_exercise_endpoint_requires_access_and_subject(tmp_path, monkeypatch):
+    db_path = tmp_path / "exercise.sqlite3"
+    database.init_db(db_path)
+    conn = database.get_db_connection(db_path)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+    conn.commit()
+    conn.close()
+    import main
+    monkeypatch.setattr(main, "load_session", lambda token: (_actor(db_path), "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+
+    async def fake_exercise(subject, hint):
+        assert subject == "Mathematik"
+        yield "token", "2 + 2?"
+        yield "done", "Fertig."
+
+    monkeypatch.setattr(homework, "generate_exercise", fake_exercise)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    headers = {"X-CSRF-Token": "test"}
+    response = client.post("/api/homework/profiles/10/exercise", headers=headers, json={"subject": "Mathematik"})
+    assert response.status_code == 200
+    assert 'event: token\ndata: {"text": "2 + 2?"}' in response.text
+    assert 'event: done\ndata: {"text": "1"}' in response.text
+    saved = client.get("/api/homework/profiles/10/exercises").json()
+    assert saved[0]["exercise"] == "2 + 2?"
+    conn = database.get_db_connection(db_path)
+    assert "2 + 2" not in conn.execute("SELECT encrypted_data FROM homework_exercises").fetchone()[0]
+    conn.close()
+    assert client.post("/api/homework/profiles/10/exercise", headers=headers, json={"subject": " "}).status_code == 422
+    monkeypatch.setattr(main, "load_session", lambda token: (_actor(db_path, role="guest"), "csrf"))
+    assert client.post("/api/homework/profiles/10/exercise", headers=headers, json={"subject": "Mathematik"}).status_code == 404
+
+
+def test_check_sends_exercise_and_solution_to_ocr_pipeline(tmp_path, monkeypatch):
+    db_path = tmp_path / "check.sqlite3"
+    database.init_db(db_path)
+    conn = database.get_db_connection(db_path)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+    conn.commit()
+    conn.close()
+    import main
+    from routers import homework as homework_router
+    conn = database.get_db_connection(db_path)
+    conn.execute(
+        "INSERT INTO homework_exercises (id, user_id, encrypted_data) VALUES (?, ?, ?)",
+        (1, 10, homework_router._encrypt({"subject": "Mathematik", "hint": "", "exercise": "2 + 2?"})),
+    )
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(main, "load_session", lambda token: (_actor(db_path), "csrf"))
+    monkeypatch.setattr(main, "check_csrf", lambda *args: True)
+    monkeypatch.setattr(main.app.state, "homework_ocr", object())
+    prompts = []
+
+    async def recognize(engine, content):
+        assert content == _png()
+        return "4"
+
+    async def stream(prompt, *, json_mode=False):
+        assert json_mode
+        prompts.append(prompt)
+        yield '{"percent": 100, "weaknesses": "Keine", "tips": "Weiter so", "explanation": "2 + 2 ist 4."}'
+
+    monkeypatch.setattr(homework, "recognize", recognize)
+    monkeypatch.setattr(homework, "stream_ollama", stream)
+    client = TestClient(main.app, cookies={"kalendar_session": "test", "kalendar_csrf": "test"})
+    headers = {"X-CSRF-Token": "test"}
+    files = {"image": ("loesung.png", _png(), "image/png")}
+    data = {"subject": "Mathematik", "mode": "check", "hint": "", "exercise": "1"}
+    response = client.post("/api/homework/profiles/10/solve", headers=headers, files=files, data=data)
+    assert response.status_code == 200
+    assert 'event: done' in response.text
+    assert "2 + 2?" in prompts[0]
+    assert "Erkannte Lösung:\n4" in prompts[0]
+    again = client.post("/api/homework/profiles/10/solve", headers=headers, files=files, data=data)
+    assert 'event: done' in again.text
+    saved = client.get("/api/homework/profiles/10/exercises").json()
+    assert saved[0]["exercise"] == "2 + 2?"
+    assert [attempt["percent"] for attempt in saved[0]["attempts"]] == [100, 100]
+    conn = database.get_db_connection(db_path)
+    encrypted = conn.execute("SELECT encrypted_data FROM homework_attempts").fetchone()[0]
+    assert "Weiter so" not in encrypted
+    conn.close()
+    monkeypatch.setattr(main, "load_session", lambda token: (_actor(db_path, role="child", profile_id=11), "csrf"))
+    assert client.get("/api/homework/profiles/10/exercises").status_code == 404
+    assert client.delete("/api/homework/profiles/10/exercises/1", headers=headers).status_code == 404
+    monkeypatch.setattr(main, "load_session", lambda token: (_actor(db_path), "csrf"))
+
+    async def invalid_stream(prompt, *, json_mode=False):
+        yield '{"percent": 101, "weaknesses": "x", "tips": "y", "explanation": "z"}'
+
+    monkeypatch.setattr(homework, "stream_ollama", invalid_stream)
+    invalid = client.post("/api/homework/profiles/10/solve", headers=headers, files=files, data=data)
+    assert "event: error" in invalid.text
+    assert len(client.get("/api/homework/profiles/10/exercises").json()[0]["attempts"]) == 2
+
+    async def uncertain_stream(prompt, *, json_mode=False):
+        yield '{"percent": null, "weaknesses": "Nicht lesbar", "tips": "Foto wiederholen", "explanation": "Text fehlt"}'
+
+    monkeypatch.setattr(homework, "stream_ollama", uncertain_stream)
+    uncertain = client.post("/api/homework/profiles/10/solve", headers=headers, files=files, data=data)
+    assert "event: done" in uncertain.text
+    assert client.get("/api/homework/profiles/10/exercises").json()[0]["attempts"][0]["percent"] is None
+    assert client.delete("/api/homework/profiles/10/exercises/1", headers=headers).status_code == 204
+    conn = database.get_db_connection(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM homework_attempts").fetchone()[0] == 0
+    conn.close()
+    data["exercise"] = ""
+    assert client.post("/api/homework/profiles/10/solve", headers=headers, files=files, data=data).status_code == 422
+
+
+def test_deleting_profile_removes_exercises_and_attempts(tmp_path):
+    db_path = tmp_path / "homework-delete.sqlite3"
+    database.init_db(db_path)
+    conn = database.get_db_connection(db_path)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+    conn.execute("INSERT INTO homework_exercises (id, user_id, encrypted_data) VALUES (1, 10, 'encrypted')")
+    conn.execute("INSERT INTO homework_attempts (exercise_id, encrypted_data) VALUES (1, 'encrypted')")
+    database.delete_user_profile_data(conn, 10)
+    assert conn.execute("SELECT COUNT(*) FROM homework_exercises").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM homework_attempts").fetchone()[0] == 0
+    conn.close()
+
 
 def test_ollama_url_rejects_public_hosts_and_accepts_local_host(monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://host.docker.internal:11434")

@@ -53,6 +53,11 @@ def delete_user_profile_data(conn, user_id, schema="main"):
         (user_id,),
     )
     conn.execute(
+        f"DELETE FROM {schema}.homework_attempts WHERE exercise_id IN (SELECT id FROM {schema}.homework_exercises WHERE user_id = ?)",
+        (user_id,),
+    )
+    conn.execute(f"DELETE FROM {schema}.homework_exercises WHERE user_id = ?", (user_id,))
+    conn.execute(
         f"DELETE FROM {schema}.sport_profile_items WHERE user_id = ?",
         (user_id,),
     )
@@ -290,6 +295,24 @@ def _init_db_connection(conn):
             user_id INTEGER NOT NULL,
             encrypted_data TEXT NOT NULL,
             FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS homework_exercises (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            encrypted_data TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS homework_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exercise_id INTEGER NOT NULL,
+            encrypted_data TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(exercise_id) REFERENCES homework_exercises(id)
         )
     """)
     cursor.execute("""

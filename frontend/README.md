@@ -6,7 +6,13 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.5`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.6`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.6
+
+- Die lokale KI erstellt Übungsaufgaben und prüft fotografierte oder ausgewählte Lösungen.
+- Übungsaufgaben und einzelne Bewertungen mit Prozentwert, Schwächen, Tipps und Erklärungen werden verschlüsselt gespeichert und können erneut geübt oder gelöscht werden.
+- Der Bearbeitungsstatus und der Zeitpunkt der Übermittlung an die KI sind sichtbar. KI-Bewertungen können Fehler enthalten und sind keine Schulnoten.
 
 ## Version 1.4.5
 
@@ -43,7 +49,9 @@ Erwachsene Familienkonten können in Schule und Sport ein Kind auswählen. Kinde
 
 ### Hausaufgabenhilfe
 
-Im eigenen Bereich **Hausaufgabenhilfe** können Erwachsene ein Kind auswählen; Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Ein Zeugnis oder Zeugnis-Schlüssel ist nicht erforderlich. Du kannst ein Foto aufnehmen oder eine vorhandene JPEG- oder PNG-Datei auswählen; diese Möglichkeiten gibt es auch für Schule, Rezepte und Sport. Das Aufgabenbild wird im Browser auf höchstens 1600 Pixel an der längsten Seite verkleinert. Fach, gewünschte Hilfe (**Erklären**, **Schrittweise lösen** oder **Zusammenfassen**) und ein optionaler Hinweis werden zusammen mit dem Bild an den eigenen Server gesendet. Die Antwort erscheint beim Erstellen und kann kopiert oder abgebrochen werden. Bild, erkannter Text und Antwort werden nicht automatisch gespeichert. Texterkennung und KI-Verarbeitung laufen lokal auf dem Raspberry Pi; Antworten können Fehler enthalten und sollten geprüft werden. Hinweise zur separaten KI-Konfiguration, zu Ollama und zum Erststart stehen in der [Backend-Dokumentation](../backend/README.md#homework-assistance).
+Im eigenen Bereich **Hausaufgabenhilfe** können Erwachsene ein Kind auswählen; Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Ein Zeugnis oder Zeugnis-Schlüssel ist nicht erforderlich. Du kannst ein Foto aufnehmen oder eine vorhandene JPEG- oder PNG-Datei auswählen; diese Möglichkeiten gibt es auch für Schule, Rezepte und Sport. Das Aufgabenbild wird im Browser auf höchstens 1600 Pixel an der längsten Seite verkleinert. Für vorhandene Aufgaben stehen **Erklären**, **Schrittweise lösen** und **Zusammenfassen** zur Verfügung; die Antwort erscheint beim Erstellen und kann kopiert werden. Bilder und erkannter Bildtext werden nicht gespeichert. Texterkennung und KI-Verarbeitung laufen lokal auf dem Raspberry Pi; Antworten können Fehler enthalten und sollten geprüft werden. Hinweise zur separaten KI-Konfiguration, zu Ollama und zum Erststart stehen in der [Backend-Dokumentation](../backend/README.md#homework-assistance).
+
+Für eine Übungsaufgabe Fach und optional ein Thema eingeben und **Übungsaufgabe erstellen** wählen. Dabei gehen diese Angaben an die lokale KI. Die fertige Aufgabe wird verschlüsselt gespeichert und kann später erneut geübt oder samt Bewertungen gelöscht werden. Danach die Aufgabe lösen, die Lösung fotografieren oder eine Bilddatei auswählen und **Lösung prüfen** wählen. Erst dann wird das Bild zum Server gesendet; die lokale KI erhält den erkannten Text zusammen mit der Übungsaufgabe. Jeder Versuch speichert eine eigene geschätzte Prozentbewertung, Hinweise auf Schwächen, Tipps und Erklärungen; bei unsicherer Lesbarkeit kann die Bewertung ausbleiben. Handschrift kann falsch oder gar nicht erkannt werden, und auch die KI-Prüfung kann Fehler enthalten. Über **Vorhandene Aufgabe bearbeiten** bleibt die bisherige Bildhilfe verfügbar. Der Status zeigt Verarbeitung und Wartezeit an.
 
 Rezepte und Einkaufsliste sind innerhalb der Familie gemeinsam. Zutaten lassen sich aus Rezepten auf die Einkaufsliste übernehmen. Ein Doppelklick oder Doppeltipp streicht einen Artikel beziehungsweise stellt ihn wieder her; erst **Speichern** entfernt gestrichene Artikel. Die Markierung wird bereits vorher gespeichert. Automatische Angebotsvorschläge sind noch nicht angebunden; die Vorprüfung steht in [ANGEBOTE.md](../ANGEBOTE.md).
 

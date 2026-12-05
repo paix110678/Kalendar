@@ -281,7 +281,7 @@ The **Hausaufgabenhilfe** accepts a JPEG or PNG and the subject, mode and
 optional learner hint as multipart form data. The browser resizes the photo to
 at most 1600 pixels on its longest edge before upload. The backend checks the
 actual image format, an 8 MiB file limit, a 20 megapixel limit and profile
-permissions. Photos, recognized text, prompts and answers are not written to
+permissions. Photos and recognized solution text are not written to
 the application database or logs. A child family profile and the usual profile
 permissions are required, but no school report or school encryption key is needed.
 
@@ -290,6 +290,23 @@ learning-oriented response from local Ollama. PaddleOCR is loaded once during
 backend startup. The existing Tesseract flow for school, sport and recipes is
 unchanged. The active mode can explain a task, solve it step by step or
 summarize its text. Model answers can be wrong and should be checked.
+The practice workflow first streams a newly generated exercise without a photo.
+On a separate request it uses OCR on the uploaded solution and sends the
+recognized text together with that exercise to Ollama for feedback. Handwriting
+may not be recognized correctly; the model's evaluation is not authoritative.
+Both requests share the same inference gate. Completed exercises and individual
+evaluations (percentage or “not reliably assessable”, weaknesses, tips and
+explanation) are encrypted and saved per child profile; they can be reopened,
+repeated or deleted with all their evaluations. Adults in the same family and
+the linked child or teen account have access. Removing a child profile also
+removes its exercises and evaluations. Family database backups include them.
+They use the same persistent encryption key and key rotation settings as
+personal notes (`NOTES_ENCRYPTION_KEY`, optionally
+`NOTES_PREVIOUS_ENCRYPTION_KEY`, or the `.notes_key` file). Back up that key
+separately from the database; without it the saved data cannot be read. This
+does not require `KALENDAR_SCHOOL_ENCRYPTION_KEY`. A missing or invalid model
+evaluation is reported rather than saved as a successful score. Scores are
+estimates, not school grades; OCR and the model can both make mistakes.
 
 The backend image installs the CPU packages in `requirements-homework.txt`.
 PaddlePaddle 2.6.2 provides a CPython 3.11 Linux ARM64 CPU wheel through the

@@ -2,7 +2,7 @@
   <header class="homework-header">
     <div>
       <h1>Hausaufgabenhilfe</h1>
-      <p>Aufgaben fotografieren und verständlich bearbeiten</p>
+      <p>Üben oder Aufgaben mit einem Bild bearbeiten</p>
     </div>
   </header>
 
@@ -22,10 +22,19 @@
         </label>
 
         <label>
-          Fach (optional)
+          Was möchtest du tun?
+          <select [ngModel]="workflow" (ngModelChange)="changeWorkflow($event)" [disabled]="busy">
+            <option value="practice">Übungsaufgabe erstellen und Lösung prüfen</option>
+            <option value="photo">Vorhandene Aufgabe bearbeiten</option>
+          </select>
+        </label>
+
+        <label>
+          Fach {{ workflow === 'photo' ? '(optional)' : '' }}
           <input [(ngModel)]="subject" maxlength="100" placeholder="Zum Beispiel Mathematik" [disabled]="busy">
         </label>
 
+        @if (workflow === 'photo') {
         <label>
           Was soll die Hilfe tun?
           <select [(ngModel)]="mode" [disabled]="busy">
@@ -34,7 +43,32 @@
             <option value="summarize">Text zusammenfassen</option>
           </select>
         </label>
+        }
 
+        <label>
+          {{ workflow === 'practice' ? 'Thema oder Schwierigkeitswunsch (optional)' : 'Zusätzlicher Hinweis (optional)' }}
+          <textarea [(ngModel)]="hint" maxlength="1000" rows="3" placeholder="Was möchtest du besonders verstehen?" [disabled]="busy"></textarea>
+        </label>
+
+        @if (workflow === 'practice') {
+          <p class="notice">1. Erstelle eine Übungsaufgabe. Fach und Hinweis werden dazu an die lokale KI gesendet.</p>
+          <button type="button" class="primary" (click)="createExercise()" [disabled]="busy || !subject.trim()">
+            Übungsaufgabe erstellen
+          </button>
+          @if (exercise) {
+            <section class="exercise" aria-labelledby="exercise-title">
+              <h2 id="exercise-title">Deine Übungsaufgabe</h2>
+              <div class="answer-text">{{ exercise }}</div>
+            </section>
+          }
+          @if (exerciseReady) {
+            <p class="notice">2. Löse die Aufgabe und fotografiere deine Lösung oder wähle eine Bilddatei aus. Erst mit „Lösung prüfen“ wird das Bild gesendet.</p>
+          }
+        } @else {
+          <p class="notice">Wähle ein Bild. Erst mit „Aufgabe bearbeiten“ wird es zur Texterkennung und anschließend an die lokale KI gesendet.</p>
+        }
+
+        @if (workflow === 'photo' || exerciseReady) {
         <div class="photo-actions">
           <label class="photo-button">Foto aufnehmen
             <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
@@ -50,35 +84,45 @@
             <span>{{ photo.name }} · {{ (photo.size / 1024).toFixed(0) }} KB</span>
           </div>
         }
-
-        <label>
-          Zusätzlicher Hinweis (optional)
-          <textarea [(ngModel)]="hint" maxlength="1000" rows="3" placeholder="Was möchtest du besonders verstehen?" [disabled]="busy"></textarea>
-        </label>
+        }
 
         <p class="privacy-note">
-          Das Foto und die Anfrage werden nur auf diesem Server verarbeitet und nicht gespeichert.
-          Texterkennung und KI laufen lokal auf dem Server. Prüfe die Antwort bitte selbst.
+          Übungsaufgaben und Bewertungen werden verschlüsselt auf dem Server gespeichert. Erwachsene der Familie
+          und das zugehörige Kinderkonto können sie sehen. Bilder werden nicht gespeichert.
+          KI-Bewertungen können falsch sein und sind keine Schulnoten.
         </p>
 
         @if (error) {
           <p class="error" role="alert">{{ error }}</p>
         }
         @if (status) {
-          <p class="status" role="status">{{ status }}</p>
+          <p class="status" role="status">@if (busy) { <span class="spinner" aria-hidden="true"></span> }{{ status }}</p>
         }
 
         <div class="actions">
           @if (busy) {
             <button type="button" class="secondary" (click)="cancel()">Abbrechen</button>
           } @else {
-            <button type="button" class="secondary" (click)="reset()" [disabled]="!image && !answer">Neue Aufgabe</button>
-            <button type="button" class="primary" (click)="solve()" [disabled]="!image || selectedUserId === null">
-              Aufgabe bearbeiten
-            </button>
+            <button type="button" class="secondary" (click)="reset()" [disabled]="!image && !answer && !exercise">Eingaben zurücksetzen</button>
+            @if (workflow === 'photo' || exerciseReady) {
+              <button type="button" class="primary" (click)="solve()" [disabled]="!image || selectedUserId === null">
+                {{ workflow === 'practice' ? 'Lösung prüfen' : 'Aufgabe bearbeiten' }}
+              </button>
+            }
           }
         </div>
       </section>
+
+      @if (evaluation; as result) {
+        <section class="answer" aria-labelledby="evaluation-title">
+          <h2 id="evaluation-title">Deine Bewertung</h2>
+          <p><strong>Ergebnis:</strong> {{ result.percent === null ? 'Nicht sicher bewertbar' : result.percent + ' %' }}</p>
+          <p><strong>Was du noch üben kannst:</strong> {{ result.weaknesses }}</p>
+          <p><strong>Tipps:</strong> {{ result.tips }}</p>
+          <p><strong>Erklärung:</strong> {{ result.explanation }}</p>
+          <p class="notice">Die KI kann sich irren. Bitte prüfe die Rückmeldung.</p>
+        </section>
+      }
 
       @if (answer) {
         <section class="answer" aria-labelledby="answer-title">
@@ -89,6 +133,30 @@
           </div>
         </section>
       }
+
+      <section class="answer" aria-labelledby="saved-title">
+        <h2 id="saved-title">Gespeicherte Übungsaufgaben</h2>
+        @if (loadingExercises) { <p role="status">Übungsaufgaben werden geladen …</p> }
+        @if (!loadingExercises && savedExercises.length === 0) { <p class="notice">Noch keine Übungsaufgaben gespeichert.</p> }
+        @for (saved of savedExercises; track saved.id) {
+          <article class="saved-exercise">
+            <h3>{{ saved.subject }}</h3>
+            <p class="answer-text">{{ saved.exercise }}</p>
+            <div class="photo-actions">
+              <button type="button" class="secondary" (click)="repeatExercise(saved)" [disabled]="busy">Erneut üben</button>
+              <button type="button" class="secondary" (click)="deleteExercise(saved)" [disabled]="busy">Aufgabe löschen</button>
+            </div>
+            @for (attempt of saved.attempts; track attempt.id) {
+              <details>
+                <summary>{{ attempt.created_at }} · {{ attempt.percent === null ? 'Nicht sicher bewertbar' : attempt.percent + ' %' }}</summary>
+                <p><strong>Was du noch üben kannst:</strong> {{ attempt.weaknesses }}</p>
+                <p><strong>Tipps:</strong> {{ attempt.tips }}</p>
+                <p><strong>Erklärung:</strong> {{ attempt.explanation }}</p>
+              </details>
+            }
+          </article>
+        }
+      </section>
     }
   </div>
 </main>
