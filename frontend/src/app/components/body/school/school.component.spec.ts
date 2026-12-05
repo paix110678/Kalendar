@@ -53,6 +53,18 @@ describe('SchoolComponent', () => {
     expect(listReports).toHaveBeenLastCalledWith(11);
   });
 
+  it('offers camera capture and existing image files', () => {
+    fixture.componentInstance.newReport();
+    fixture.detectChanges();
+    const inputs = fixture.nativeElement.querySelectorAll('input[type="file"]') as NodeListOf<HTMLInputElement>;
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0].getAttribute('capture')).toBe('environment');
+    expect(inputs[1].hasAttribute('capture')).toBe(false);
+    const readPhoto = vi.spyOn(fixture.componentInstance, 'readPhoto');
+    inputs[1].dispatchEvent(new Event('change'));
+    expect(readPhoto).toHaveBeenCalledOnce();
+  });
+
   it('lets the user review recognized subjects and save their goals', () => {
     const component = fixture.componentInstance;
     component.newReport();

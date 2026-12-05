@@ -35,10 +35,14 @@
           </select>
         </label>
 
-        <label class="photo-button">
-          {{ busy && !image ? 'Foto wird vorbereitet …' : 'Foto aufnehmen oder auswählen' }}
-          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
-        </label>
+        <div class="photo-actions">
+          <label class="photo-button">Foto aufnehmen
+            <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+          </label>
+          <label class="photo-button">Bilddatei auswählen
+            <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
+          </label>
+        </div>
 
         @if (image; as photo) {
           <div class="photo-preview">

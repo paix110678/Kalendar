@@ -10,8 +10,7 @@ import auth_database
 import database
 from ocr import recognize_image
 from private_data import private_data_cipher
-from routers.school import check_school_access
-from security import AccountContext, require_authenticated
+from security import AccountContext, check_child_profile_access, require_authenticated
 
 router = APIRouter(prefix="/api/sport", tags=["Sport"])
 logger = logging.getLogger(__name__)
@@ -98,13 +97,13 @@ def list_people(actor: AccountContext = Depends(require_authenticated)):
 
 
 def prepare_profile(conn, actor: AccountContext, user_id: int) -> None:
-    check_school_access(conn, actor, user_id)
+    check_child_profile_access(conn, actor, user_id)
     if not auth_database.AUTH_DB_FILE.is_file():
         raise HTTPException(status_code=503, detail="Die Kontodaten sind nicht verfügbar.")
     conn.execute("ATTACH DATABASE ? AS sport_auth", (str(auth_database.AUTH_DB_FILE),))
     conn.execute("BEGIN IMMEDIATE")
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         account = conn.execute(
             """SELECT id FROM sport_auth.accounts
                WHERE family_id = ? AND profile_id = ? AND role IN ('child', 'teen')""",
@@ -297,7 +296,7 @@ def delete_profile_goal(user_id: int, item_id: int, actor: AccountContext = Depe
 async def recognize_profile(user_id: int, request: Request, actor: AccountContext = Depends(require_authenticated)):
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         private_data_cipher()
     finally:
         conn.close()

@@ -3,12 +3,13 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
-## Hausaufgabenhilfe (Arbeitsstand)
+## Version 1.4.5 – Hausaufgabenhilfe
 
 - [x] Eigenen angemeldeten Bereich für Erklären, schrittweises Lösen und Zusammenfassen ergänzen; Fotos im Browser verkleinern und weder Bilder noch Antworten speichern.
 - [x] Authentifizierte Multipart-API mit Größen-/Formatprüfung, deutschem PaddleOCR, lokalem Ollama, begrenzter Einzelwarteschlange und SSE ergänzen.
 - [x] Fotozugriff auf Erwachsene und das zugehörige Kinderkonto begrenzen; Sitzungsschutz, Anforderungsabbruch und lokale Verarbeitung dokumentieren.
 - [x] Backend (186 Tests), Frontend (183 Tests), Screenshot-Tests (12 Tests) und Produktionsbuild lokal prüfen.
+- [x] Hausaufgabenhilfe von der Zeugnisverwaltung entkoppeln; Kamera und Bilddateiauswahl separat anbieten und KI-Einstellungen in `ai.env` auslagern.
 - [ ] Auf dem Raspberry Pi ARM64-Image, Modell-Cache, Ollama-Bindung/Firewall, Arbeitsspeicher, Antwortlatenz und Reverse-Proxy-Streaming abnehmen.
 
 Die Entwicklung und automatisierten Prüfungen laufen auf Windows/AMD64.

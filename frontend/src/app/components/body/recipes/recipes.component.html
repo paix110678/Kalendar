@@ -22,9 +22,14 @@
         <label>Rezeptname
           <input [(ngModel)]="draft.title" maxlength="100" placeholder="Zum Beispiel Gemüsesuppe" [disabled]="busy">
         </label>
-        <label class="photo-button">Rezeptfoto einlesen
-          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
-        </label>
+        <div class="photo-actions">
+          <label class="photo-button">Rezept fotografieren
+            <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+          </label>
+          <label class="photo-button">Bilddatei auswählen
+            <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
+          </label>
+        </div>
         <p class="hint">Das Foto wird auf deinem Server eingelesen und nicht gespeichert. Bitte prüfe den erkannten Text und alle Vorschläge.</p>
         @if (recognizedText) {
           <label>Erkannter Text

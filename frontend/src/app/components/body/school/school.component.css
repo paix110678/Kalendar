@@ -50,6 +50,7 @@ textarea { resize: vertical; font-weight: 400; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
 .photo-button, .primary, .secondary, .remove { align-self: flex-start; padding: 9px 14px; border: 0; border-radius: 7px; font: inherit; font-size: 14px; cursor: pointer; }
 .photo-button, .primary { background: #25835d; color: white; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .photo-button { position: relative; overflow: hidden; }
 .photo-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .photo-button:focus-within { outline: 2px solid #3879ba; outline-offset: 2px; }

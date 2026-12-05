@@ -282,7 +282,8 @@ optional learner hint as multipart form data. The browser resizes the photo to
 at most 1600 pixels on its longest edge before upload. The backend checks the
 actual image format, an 8 MiB file limit, a 20 megapixel limit and profile
 permissions. Photos, recognized text, prompts and answers are not written to
-the application database or logs.
+the application database or logs. A child family profile and the usual profile
+permissions are required, but no school report or school encryption key is needed.
 
 The feature uses PaddleOCR with German recognition and streams a German
 learning-oriented response from local Ollama. PaddleOCR is loaded once during
@@ -301,10 +302,23 @@ application remains available; the feature returns 503 until OCR is ready.
 Pi memory use, OCR latency and full ARM64 image startup still need validation
 on the target Raspberry Pi.
 
-Compose enables the feature with `KALENDAR_HOMEWORK_OCR_ENABLED=true` and
-defaults to `OLLAMA_MODEL=gemma3:4b`, `PADDLEOCR_CPU_THREADS=2` and
-`OLLAMA_BASE_URL=http://host.docker.internal:11434`. Pull the chosen model on
-the Pi first, for example `ollama pull gemma3:4b`. The Ollama host daemon must
+Compose reads the AI settings from the separate [ai.env](../ai.env). It enables
+the feature by default and configures the Ollama model and local address, plus
+PaddleOCR and OpenMP thread counts. Keep both thread counts aligned and use
+1–4 PaddleOCR threads. To preserve custom settings across GitHub deployments,
+copy the file outside the runner checkout, edit the copy, and set the repository
+Actions variable `KALENDAR_AI_ENV_FILE` to its absolute path on the Pi. For
+manual Compose use, set the same environment variable to that path; without it
+Compose reads the repository's `ai.env`. The file must exist on the host. After
+editing it, recreate the backend with `docker-compose up -d backend` using the
+same `KALENDAR_AI_ENV_FILE`; a running container does not reload the file.
+Existing shell values for the individual AI variables are no longer picked up
+by Compose: put them in the selected file instead. Direct, non-Compose backend
+execution still uses those environment variables. Generation parameters such
+as context size and output limit are fixed in `homework.py`.
+
+Pull the chosen model on the Pi first, for example `ollama pull gemma3:4b`.
+The Ollama host daemon must
 listen only on the Docker host-gateway address (commonly `172.17.0.1:11434`),
 not on a public interface or loopback alone; verify the gateway on the Pi with
 `docker network inspect bridge`. Restrict access to that bridge with the host

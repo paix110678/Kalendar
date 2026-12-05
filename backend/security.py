@@ -28,6 +28,18 @@ class AccountContext:
     db_file: Path
 
 
+def check_child_profile_access(conn, actor: AccountContext, user_id: int) -> None:
+    user = conn.execute(
+        "SELECT id, role FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if user is None or user["role"] not in {"child_10", "child_14"}:
+        raise HTTPException(status_code=404, detail="Familienmitglied nicht gefunden.")
+    if actor.role not in {"admin", "adult"} and not (
+        actor.role in {"child", "teen"} and actor.profile_id == user_id
+    ):
+        raise HTTPException(status_code=404, detail="Familienmitglied nicht gefunden.")
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 

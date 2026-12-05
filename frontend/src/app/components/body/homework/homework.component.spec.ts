@@ -58,6 +58,16 @@ describe('HomeworkComponent', () => {
     expect(component.selectedUserId).toBe(11);
   });
 
+  it('offers both camera capture and existing image files', () => {
+    const inputs = fixture.nativeElement.querySelectorAll('input[type="file"]') as NodeListOf<HTMLInputElement>;
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0].getAttribute('capture')).toBe('environment');
+    expect(inputs[1].hasAttribute('capture')).toBe(false);
+    const readPhoto = vi.spyOn(fixture.componentInstance, 'readPhoto').mockResolvedValue();
+    inputs[1].dispatchEvent(new Event('change'));
+    expect(readPhoto).toHaveBeenCalledOnce();
+  });
+
   it('streams the answer without creating a stored report', async () => {
     const component = fixture.componentInstance;
     component.image = new File(['photo'], 'task.jpg', { type: 'image/jpeg' });

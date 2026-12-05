@@ -177,7 +177,8 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
         asyncio.run(collect())
 
 
-def test_homework_stream_requires_school_profile_access_and_does_not_store_data(tmp_path, monkeypatch):
+def test_homework_stream_needs_no_report_or_school_key_and_requires_profile_access(tmp_path, monkeypatch):
+    monkeypatch.delenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", raising=False)
     db_path = tmp_path / "homework.sqlite3"
     database.init_db(db_path)
     conn = database.get_db_connection(db_path)
@@ -218,6 +219,27 @@ def test_homework_stream_requires_school_profile_access_and_does_not_store_data(
     assert response.headers["x-accel-buffering"] == "no"
     assert 'event: token\ndata: {"text": "Die Antwort"}' in response.text
     assert "aufgabe.png" not in response.text
+
+    child = _actor(db_path, role="child", profile_id=10)
+    monkeypatch.setattr(main, "load_session", lambda token: (child, "csrf"))
+    child_response = client.post(
+        "/api/homework/profiles/10/solve",
+        headers={"X-CSRF-Token": "test"},
+        files={"image": ("aufgabe.png", _png(), "image/png")},
+        data={"subject": "Mathematik", "mode": "solve", "hint": "Bitte erklären"},
+    )
+    assert child_response.status_code == 200
+    assert 'event: token\ndata: {"text": "Die Antwort"}' in child_response.text
+
+    other_child = _actor(db_path, role="child", profile_id=11)
+    monkeypatch.setattr(main, "load_session", lambda token: (other_child, "csrf"))
+    denied_child = client.post(
+        "/api/homework/profiles/10/solve",
+        headers={"X-CSRF-Token": "test"},
+        files={"image": ("aufgabe.png", _png(), "image/png")},
+        data={"subject": "", "mode": "explain", "hint": ""},
+    )
+    assert denied_child.status_code == 404
 
     guest = _actor(db_path, role="guest", profile_id=10)
     monkeypatch.setattr(main, "load_session", lambda token: (guest, "csrf"))

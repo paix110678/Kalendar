@@ -9,8 +9,7 @@ from starlette.responses import StreamingResponse
 
 import database
 import homework
-from routers.school import check_school_access
-from security import AccountContext, require_authenticated
+from security import AccountContext, check_child_profile_access, require_authenticated
 
 router = APIRouter(prefix="/api/homework", tags=["Homework"])
 logger = logging.getLogger(__name__)
@@ -40,7 +39,7 @@ async def solve_homework(
 
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
     finally:
         conn.close()
 

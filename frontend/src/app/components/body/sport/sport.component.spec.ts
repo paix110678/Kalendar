@@ -96,4 +96,16 @@ describe('SportComponent', () => {
     expect(component.suggestions[0]).toEqual({ name: 'Schritte', value: 4500, unit: '' });
     expect(saveEntry).not.toHaveBeenCalled();
   });
+
+  it('offers camera capture and existing image files', () => {
+    fixture.componentInstance.newEntry();
+    fixture.detectChanges();
+    const inputs = fixture.nativeElement.querySelectorAll('input[type="file"]') as NodeListOf<HTMLInputElement>;
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0].getAttribute('capture')).toBe('environment');
+    expect(inputs[1].hasAttribute('capture')).toBe(false);
+    const readPhoto = vi.spyOn(fixture.componentInstance, 'readPhoto');
+    inputs[1].dispatchEvent(new Event('change'));
+    expect(readPhoto).toHaveBeenCalledOnce();
+  });
 });

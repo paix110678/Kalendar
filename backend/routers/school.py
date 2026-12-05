@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 import database
 from ocr import recognize_image
 from private_data import private_data_cipher
-from security import AccountContext, require_authenticated
+from security import AccountContext, check_child_profile_access, require_authenticated
 
 router = APIRouter(prefix="/api/school", tags=["School"])
 logger = logging.getLogger(__name__)
@@ -41,18 +41,6 @@ class SchoolReportPayload(BaseModel):
         return title
 
 
-def check_school_access(conn, actor: AccountContext, user_id: int) -> None:
-    user = conn.execute(
-        "SELECT id, role FROM users WHERE id = ?", (user_id,)
-    ).fetchone()
-    if user is None or user["role"] not in {"child_10", "child_14"}:
-        raise HTTPException(status_code=404, detail="Familienmitglied nicht gefunden.")
-    if actor.role not in {"admin", "adult"} and not (
-        actor.role in {"child", "teen"} and actor.profile_id == user_id
-    ):
-        raise HTTPException(status_code=404, detail="Familienmitglied nicht gefunden.")
-
-
 def serialize_report(row, cipher: Fernet) -> dict:
     try:
         data = SchoolReportPayload.model_validate_json(
@@ -68,7 +56,7 @@ def serialize_report(row, cipher: Fernet) -> dict:
 def list_reports(user_id: int, actor: AccountContext = Depends(require_authenticated)):
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         cipher = private_data_cipher()
         rows = conn.execute(
             "SELECT id, encrypted_data FROM school_reports WHERE user_id = ? ORDER BY id DESC",
@@ -87,7 +75,7 @@ def create_report(
 ):
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         encrypted = private_data_cipher().encrypt(payload.model_dump_json().encode("utf-8")).decode("ascii")
         cursor = conn.execute(
             "INSERT INTO school_reports (user_id, encrypted_data) VALUES (?, ?)",
@@ -108,7 +96,7 @@ def update_report(
 ):
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         encrypted = private_data_cipher().encrypt(payload.model_dump_json().encode("utf-8")).decode("ascii")
         cursor = conn.execute(
             "UPDATE school_reports SET encrypted_data = ? WHERE id = ? AND user_id = ?",
@@ -130,7 +118,7 @@ def delete_report(
 ):
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         cursor = conn.execute(
             "DELETE FROM school_reports WHERE id = ? AND user_id = ?",
             (report_id, user_id),
@@ -150,7 +138,7 @@ async def recognize_report(
 ):
     conn = database.get_db_connection()
     try:
-        check_school_access(conn, actor, user_id)
+        check_child_profile_access(conn, actor, user_id)
         private_data_cipher()
     finally:
         conn.close()

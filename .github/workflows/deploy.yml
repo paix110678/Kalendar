@@ -70,7 +70,7 @@ jobs:
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.4.4
+      KALENDAR_VERSION: 1.4.5
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}
       KALENDAR_SMTP_HOST: ${{ secrets.KALENDAR_SMTP_HOST }}
@@ -80,10 +80,7 @@ jobs:
       KALENDAR_SMTP_FROM: ${{ secrets.KALENDAR_SMTP_FROM }}
       KALENDAR_BOOTSTRAP_TOKEN: ${{ secrets.KALENDAR_BOOTSTRAP_TOKEN }}
       KALENDAR_SCHOOL_ENCRYPTION_KEY: ${{ secrets.KALENDAR_SCHOOL_ENCRYPTION_KEY }}
-      KALENDAR_HOMEWORK_OCR_ENABLED: "true"
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
-      OLLAMA_MODEL: gemma3:4b
-      PADDLEOCR_CPU_THREADS: "2"
+      KALENDAR_AI_ENV_FILE: ${{ vars.KALENDAR_AI_ENV_FILE || './ai.env' }}
       NOTES_ENCRYPTION_KEY: ${{ secrets.NOTES_ENCRYPTION_KEY }}
       NOTES_PREVIOUS_ENCRYPTION_KEY: ${{ secrets.NOTES_PREVIOUS_ENCRYPTION_KEY }}
     steps:

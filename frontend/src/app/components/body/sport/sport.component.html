@@ -29,9 +29,14 @@
             <label>Datum<input type="date" [(ngModel)]="entry.date" [disabled]="busy"></label>
             <label>Quelle (freiwillig)<input [(ngModel)]="entry.source" maxlength="100" placeholder="Zum Beispiel Garmin oder Fitbit" [disabled]="busy"></label>
           </div>
-          <label class="photo-button">Screenshot oder Foto einlesen
-            <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
-          </label>
+          <div class="photo-actions">
+            <label class="photo-button">Foto aufnehmen
+              <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+            </label>
+            <label class="photo-button">Bilddatei auswählen
+              <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
+            </label>
+          </div>
           <p class="hint">Die Texterkennung läuft auf deinem Server. Das Bild wird nicht gespeichert. Prüfe den Text und alle Vorschläge; fehlende Werte kannst du selbst übertragen.</p>
           <label>Erkannter Text<textarea [(ngModel)]="entry.recognized_text" maxlength="30000" rows="5" [disabled]="busy" placeholder="Hier erscheint der Text aus dem Bild."></textarea></label>
           @if (suggestions.length > 0) {

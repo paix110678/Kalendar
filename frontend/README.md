@@ -6,7 +6,13 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.4`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.5`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.5
+
+- Die Hausaufgabenhilfe verarbeitet Aufgabenbilder lokal mit PaddleOCR und Ollama, ohne ein Zeugnis vorauszusetzen.
+- In Hausaufgabenhilfe, Schule, Rezepten und Sport stehen Kamera und Bilddateiauswahl getrennt zur Verfügung.
+- Die KI-Einstellungen stehen in der separaten `ai.env`; Hinweise zum Deployment enthält die [Backend-Dokumentation](../backend/README.md#homework-assistance).
 
 ## Version 1.4.4
 
@@ -37,7 +43,7 @@ Erwachsene Familienkonten können in Schule und Sport ein Kind auswählen. Kinde
 
 ### Hausaufgabenhilfe
 
-Im eigenen Bereich **Hausaufgabenhilfe** können Erwachsene ein Kind auswählen; Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Nach der Fotoauswahl wird das Bild im Browser auf höchstens 1600 Pixel an der längsten Seite verkleinert. Fach, gewünschte Hilfe (**Erklären**, **Schrittweise lösen** oder **Zusammenfassen**) und ein optionaler Hinweis werden zusammen mit dem Foto an den eigenen Server gesendet. Die Antwort erscheint beim Erstellen und kann kopiert oder abgebrochen werden. Foto, erkannter Text und Antwort werden nicht automatisch gespeichert. Texterkennung und KI-Verarbeitung laufen lokal auf dem Raspberry Pi; Antworten können Fehler enthalten und sollten geprüft werden. Hinweise zu Ollama, Modell und Erststart stehen in der [Backend-Dokumentation](../backend/README.md#homework-assistance).
+Im eigenen Bereich **Hausaufgabenhilfe** können Erwachsene ein Kind auswählen; Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Ein Zeugnis oder Zeugnis-Schlüssel ist nicht erforderlich. Du kannst ein Foto aufnehmen oder eine vorhandene JPEG- oder PNG-Datei auswählen; diese Möglichkeiten gibt es auch für Schule, Rezepte und Sport. Das Aufgabenbild wird im Browser auf höchstens 1600 Pixel an der längsten Seite verkleinert. Fach, gewünschte Hilfe (**Erklären**, **Schrittweise lösen** oder **Zusammenfassen**) und ein optionaler Hinweis werden zusammen mit dem Bild an den eigenen Server gesendet. Die Antwort erscheint beim Erstellen und kann kopiert oder abgebrochen werden. Bild, erkannter Text und Antwort werden nicht automatisch gespeichert. Texterkennung und KI-Verarbeitung laufen lokal auf dem Raspberry Pi; Antworten können Fehler enthalten und sollten geprüft werden. Hinweise zur separaten KI-Konfiguration, zu Ollama und zum Erststart stehen in der [Backend-Dokumentation](../backend/README.md#homework-assistance).
 
 Rezepte und Einkaufsliste sind innerhalb der Familie gemeinsam. Zutaten lassen sich aus Rezepten auf die Einkaufsliste übernehmen. Ein Doppelklick oder Doppeltipp streicht einen Artikel beziehungsweise stellt ihn wieder her; erst **Speichern** entfernt gestrichene Artikel. Die Markierung wird bereits vorher gespeichert. Automatische Angebotsvorschläge sind noch nicht angebunden; die Vorprüfung steht in [ANGEBOTE.md](../ANGEBOTE.md).
 
