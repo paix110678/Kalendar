@@ -70,7 +70,8 @@ jobs:
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.4.8
+      KALENDAR_VERSION: 1.4.9
+      COMPOSE_HTTP_TIMEOUT: "300"
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}
       KALENDAR_SMTP_HOST: ${{ secrets.KALENDAR_SMTP_HOST }}
@@ -105,13 +106,14 @@ jobs:
               echo "Restoring the previous images."
               KALENDAR_BACKEND_IMAGE="$previous_backend_image" \
                 KALENDAR_FRONTEND_IMAGE="$previous_frontend_image" \
-                docker-compose up -d --no-build
+                docker-compose up -d --no-build backend frontend
             else
               echo "No complete previous image pair is available for rollback."
             fi
           }
 
-          if ! docker-compose up -d --build --remove-orphans; then
+          docker-compose stop ollama-model
+          if ! docker-compose up -d --build --remove-orphans ollama backend frontend; then
             echo "Container startup failed."
             docker-compose ps
             restore_previous_images
@@ -140,6 +142,12 @@ jobs:
             exit 1
           fi
 
+          echo "Starting the local Ollama model initializer; the calendar remains available."
+          if ! docker-compose up -d --no-deps ollama-model; then
+            docker-compose logs ollama-model
+            echo "Could not start Ollama model initialization; the calendar remains available."
+            exit 1
+          fi
           echo "Waiting for the local Ollama model; the calendar remains available."
           attempt=0
           while [ "$attempt" -lt 900 ]; do

@@ -341,8 +341,9 @@ Compose starts Ollama as a separate internal CPU service, with no published
 port. The `ollama-model` initializer checks for the configured model and
 downloads it if absent; model files persist in the `ollama-data` volume. No
 host Ollama installation is required. The initial image and model download
-require internet access and several gigabytes of free disk space. The calendar
-can start while the download runs; the deployment reports an error if model
+require internet access and several gigabytes of free disk space. Deployment
+starts the model initializer after the calendar is healthy; the calendar
+remains available while the download runs. The deployment reports an error if model
 preparation fails or exceeds 30 minutes. Inspect with
 `docker-compose logs ollama-model` and retry using
 `docker-compose up -d ollama-model`. The backend connects to

@@ -3,6 +3,11 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Version 1.4.9 – Robusteres Pi-Deployment
+
+- [x] Modellbereitstellung erst nach erfolgreichem Kalenderstart beginnen und Docker-Compose-Zeitlimit erhöhen.
+- [ ] Deployment, Modell-Download und KI-Antwort auf dem Raspberry Pi erneut prüfen.
+
 ## Version 1.4.8 – Ollama-Modellbereitstellung
 
 - [x] Ollama aktualisieren, nachdem der Modellserver das ältere Image beim Pi-Deployment mit HTTP 412 abgelehnt hat.
