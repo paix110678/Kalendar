@@ -2,7 +2,7 @@ version: "2.4"
 
 services:
   ollama:
-    image: ollama/ollama:0.6.8
+    image: ollama/ollama:0.40.21
     environment:
       OLLAMA_NUM_PARALLEL: "1"
       OLLAMA_MAX_LOADED_MODELS: "1"
