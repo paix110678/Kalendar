@@ -3,6 +3,11 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Version 1.4.7 – Ollama-Deployment
+
+- [x] Ollama als internen Compose-Dienst mit persistentem Modell-Volume einrichten; Modell beim Deployment automatisch laden und Fehler melden.
+- [ ] Image-Download, Modellbereitstellung und tatsächliche KI-Antwort auf dem Raspberry Pi prüfen.
+
 ## Version 1.4.6 – Übungsaufgaben
 
 - [x] Übungsaufgabe durch die lokale KI erstellen und eine fotografierte Lösung anhand der Aufgabe prüfen; bisherige Bildhilfe beibehalten.

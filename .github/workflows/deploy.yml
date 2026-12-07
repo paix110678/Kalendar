@@ -70,7 +70,7 @@ jobs:
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.4.6
+      KALENDAR_VERSION: 1.4.7
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}
       KALENDAR_SMTP_HOST: ${{ secrets.KALENDAR_SMTP_HOST }}
@@ -126,14 +126,39 @@ jobs:
               backend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$backend_container")"
               frontend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$frontend_container")"
               if [ "$backend_health" = "healthy" ] && [ "$frontend_health" = "healthy" ]; then
-                exit 0
+                break
               fi
             fi
             attempt=$((attempt + 1))
             sleep 2
           done
 
-          docker-compose ps
-          restore_previous_images
-          echo "Deployment health check failed."
+          if [ "$attempt" -ge 180 ]; then
+            docker-compose ps
+            restore_previous_images
+            echo "Deployment health check failed."
+            exit 1
+          fi
+
+          echo "Waiting for the local Ollama model; the calendar remains available."
+          attempt=0
+          while [ "$attempt" -lt 900 ]; do
+            model_container="$(docker-compose ps -a -q ollama-model)"
+            if [ -n "$model_container" ]; then
+              model_status="$(docker inspect --format '{{.State.Status}}' "$model_container")"
+              if [ "$model_status" = "exited" ]; then
+                model_exit="$(docker inspect --format '{{.State.ExitCode}}' "$model_container")"
+                docker-compose logs ollama-model
+                if [ "$model_exit" = "0" ]; then
+                  exit 0
+                fi
+                echo "Ollama model initialization failed; the calendar remains available."
+                exit 1
+              fi
+            fi
+            attempt=$((attempt + 1))
+            sleep 2
+          done
+          docker-compose logs ollama-model
+          echo "Ollama model initialization timed out; the calendar remains available."
           exit 1

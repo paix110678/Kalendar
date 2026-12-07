@@ -19,7 +19,7 @@ RUN apt-get update \
     && pip install --no-cache-dir -r requirements.txt -r requirements-homework.txt \
     && mkdir -p /data
 
-COPY main.py database.py auth_database.py security.py backup_service.py ocr.py homework.py private_data.py ./
+COPY main.py database.py auth_database.py security.py backup_service.py ocr.py homework.py ollama_init.py private_data.py ./
 COPY routers ./routers
 
 EXPOSE 8000

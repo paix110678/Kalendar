@@ -320,7 +320,7 @@ Pi memory use, OCR latency and full ARM64 image startup still need validation
 on the target Raspberry Pi.
 
 Compose reads the AI settings from the separate [ai.env](../ai.env). It enables
-the feature by default and configures the Ollama model and local address, plus
+the feature by default and configures the Ollama model, plus
 PaddleOCR and OpenMP thread counts. Keep both thread counts aligned and use
 1–4 PaddleOCR threads. To preserve custom settings across GitHub deployments,
 copy the file outside the runner checkout, edit the copy, and set the repository
@@ -329,18 +329,27 @@ manual Compose use, set the same environment variable to that path; without it
 Compose reads the repository's `ai.env`. The file must exist on the host. After
 editing it, recreate the backend with `docker-compose up -d backend` using the
 same `KALENDAR_AI_ENV_FILE`; a running container does not reload the file.
+Run `docker-compose up -d ollama-model` with the same environment after changing
+the model so the new model is downloaded. The regular deployment starts this
+initializer automatically.
 Existing shell values for the individual AI variables are no longer picked up
 by Compose: put them in the selected file instead. Direct, non-Compose backend
 execution still uses those environment variables. Generation parameters such
 as context size and output limit are fixed in `homework.py`.
 
-Pull the chosen model on the Pi first, for example `ollama pull gemma3:4b`.
-The Ollama host daemon must
-listen only on the Docker host-gateway address (commonly `172.17.0.1:11434`),
-not on a public interface or loopback alone; verify the gateway on the Pi with
-`docker network inspect bridge`. Restrict access to that bridge with the host
-firewall. Compose maps `host.docker.internal` to the host gateway and does not
-publish port 11434. Do not set `OLLAMA_HOST=0.0.0.0:11434`.
+Compose starts Ollama as a separate internal CPU service, with no published
+port. The `ollama-model` initializer checks for the configured model and
+downloads it if absent; model files persist in the `ollama-data` volume. No
+host Ollama installation is required. The initial image and model download
+require internet access and several gigabytes of free disk space. The calendar
+can start while the download runs; the deployment reports an error if model
+preparation fails or exceeds 30 minutes. Inspect with
+`docker-compose logs ollama-model` and retry using
+`docker-compose up -d ollama-model`. The backend connects to
+`http://ollama:11434` on the Compose network; Compose deliberately overrides
+any old `OLLAMA_BASE_URL` in the AI settings file. Do not publish port 11434.
+Ollama itself may be listening inside the container, but is not exposed on the
+host. Pi memory use and real model initialization still require verification.
 
 The OCR/LLM pipeline permits one active request and one waiting request per
 backend process. Further requests receive 503 and can be retried. The default
