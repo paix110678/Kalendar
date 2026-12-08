@@ -179,7 +179,7 @@ def test_versioned_migration_preserves_legacy_data_and_survives_backup_restore(t
     try:
         assert [tuple(row) for row in conn.execute(
             "SELECT version, name FROM kalendar_schema_migrations"
-        )] == [(1, "notes_user_index")]
+        )] == [(1, "notes_user_index"), (2, "ai_agents"), (3, "vocabulary_lessons"), (4, "vocabulary_settings"), (5, "vocabulary_training"), (6, "vocabulary_photos"), (7, "vocabulary_weaknesses")]
         assert tuple(conn.execute("SELECT id, user_id, title, content FROM notes").fetchone()) == (
             8, 7, "encrypted title", "encrypted body"
         )
@@ -302,7 +302,7 @@ def test_concurrent_initialization_of_legacy_database(tmp_path):
     conn = database.get_db_connection(path)
     try:
         assert tuple(conn.execute("SELECT id, name FROM users").fetchone()) == (7, "Alt")
-        assert conn.execute("SELECT COUNT(*) FROM kalendar_schema_migrations").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM kalendar_schema_migrations").fetchone()[0] == 7
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:
         conn.close()
@@ -331,7 +331,7 @@ def test_versioned_migration_rolls_back_schema_and_marker_on_failure():
         database._run_schema_migrations(conn)
         assert [tuple(row) for row in conn.execute(
             "SELECT version, name FROM kalendar_schema_migrations"
-        )] == [(1, "notes_user_index")]
+        )] == [(1, "notes_user_index"), (2, "ai_agents"), (3, "vocabulary_lessons"), (4, "vocabulary_settings"), (5, "vocabulary_training"), (6, "vocabulary_photos"), (7, "vocabulary_weaknesses")]
     finally:
         conn.close()
 
@@ -404,13 +404,14 @@ def test_versioned_migration_serializes_concurrent_initialization(tmp_path):
     conn = sqlite3.connect(path)
     try:
         assert conn.execute("SELECT version, name FROM kalendar_schema_migrations").fetchall() == [
-            (1, "notes_user_index")
+            (1, "notes_user_index"), (2, "ai_agents"), (3, "vocabulary_lessons"),
+            (4, "vocabulary_settings"), (5, "vocabulary_training"), (6, "vocabulary_photos"), (7, "vocabulary_weaknesses")
         ]
     finally:
         conn.close()
 
 
-@pytest.mark.parametrize("version,name", [(2, "future"), (1, "unexpected")])
+@pytest.mark.parametrize("version,name", [(8, "future"), (1, "unexpected")])
 def test_unknown_migration_is_rejected_before_initialization_changes_db(tmp_path, version, name):
     path = tmp_path / "calendar.sqlite3"
     database.init_db(path)
@@ -473,7 +474,7 @@ def test_newer_backup_migration_is_rejected_without_changing_live_data(tmp_path,
     backup_bytes = backup_path.read_bytes()
     payload = backup_service._load_backup(backup_path)
     migrations = next(table for table in payload["tables"] if table["name"] == "kalendar_schema_migrations")
-    migrations["rows"].append([2, "future"])
+    migrations["rows"].append([8, "future"])
     original = path.read_bytes()
     original_backups = {item.name for item in backup_path.parent.iterdir()}
 

@@ -6,7 +6,13 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.9`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.10`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.10
+
+- KI-Agenten lassen sich unter **Einstellungen → KI** verwalten und als Lehrer für die KI-Auswertung im Vokabeltrainer auswählen.
+- Der Vokabeltrainer bietet Lektionen, Übungen, Schulbuchscan, optionale Lösungsfoto-Auswertung und bestätigte Übungsschwerpunkte.
+- Ein Eltern-Posteingang, nachträgliche Korrekturen und das adaptive Niveau folgen später; ein Praxistest auf dem Raspberry Pi steht aus.
 
 ## Version 1.4.9
 
@@ -60,7 +66,48 @@ Die neue Einladung verschiebt weder Konten noch Familienmitglieder zwischen Fami
 
 Erwachsene Familienkonten können in Schule und Sport ein Kind auswählen. Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Zeugnisse, Sportwerte und Ziele werden verschlüsselt gespeichert; Einrichtung und Sicherung des Schlüssels sind in der [Backend-Dokumentation](../backend/README.md#school-reports-and-sport-data) beschrieben.
 
+### Vokabeltrainer
+
+Im Bereich **Vokabeltrainer** wählen Erwachsene ein Kind, legen eine Lektion
+mit Sprache an und tragen Wortpaare mit optionalem Beispiel ein. Wortpaare
+können bearbeitet oder nach Bestätigung aus der Lektion entfernt werden; sie
+bleiben verschlüsselt im Verlauf gespeichert. Kinder und Jugendliche sehen nur
+die Lektionen ihres eigenen Profils. Für jede Sprache und jedes Kind kann ein
+zuvor unter **Einstellungen → KI** angelegter Lehrer ausgewählt werden.
+Diese Auswahl beeinflusst die KI-Auswertung neuer Übungen, aber noch nicht
+die Auswahl oder Erstellung der Fragen. Für dieselbe Sprache muss die Schreibweise einschließlich Groß- und
+Kleinschreibung in den Lektionen übereinstimmen. Sind fünf unterschiedliche
+Wörter fällig, kann das Kind sie auf Papier übersetzen und anschließend
+selbst mit den Lösungen vergleichen und bewerten. Eine abgeschlossene Übung
+kann frühestens am nächsten Kalendertag wiederholt werden. Optional kann ein
+Lösungsfoto nach Kontrolle der Vorschau mit der lokalen KI ausgewertet werden.
+Der Vorschlag ist vor dem Abschluss veränderbar. Bei erfolgreicher Auswertung
+wird das Foto ab Upload höchstens 24 Stunden verschlüsselt gespeichert und
+kann von Erwachsenen im Übungsverlauf angesehen werden. Der Eltern-Posteingang
+und nachträgliche Korrekturen abgeschlossener Übungen folgen später.
+
+Bei **Fast richtig** oder **Falsch** können bis zu zwei Themen für die
+Antwort ausgewählt werden. Vorgeschlagene KI-Themen lassen sich ändern oder
+entfernen; ohne ausgewähltes Thema entsteht kein neuer Übungsschwerpunkt.
+Aktive Schwerpunkte werden angezeigt und bis zu zwei passende fällige Wörter
+pro neuer Übung bevorzugt. Die Werte sind keine Noten. Das adaptive Niveau
+folgt später.
+
+Erwachsene können unter **Vokabelseite fotografieren** eine Schulbuchseite
+aufnehmen oder auswählen. Das Foto wird im Browser auf höchstens 896 Pixel
+an der längsten Seite verkleinert und zur lokalen KI gesendet. Das Buchfoto
+wird nicht dauerhaft gespeichert; nur ausdrücklich bestätigte Wortpaare
+werden verschlüsselt übernommen. Die Vorschläge können Fehler enthalten und
+müssen vor dem Speichern geprüft werden.
+
 ### Hausaufgabenhilfe
+
+Unter **Einstellungen → KI** können Erwachsene familienbezogene KI-Agenten mit
+Namen und einer Beschreibung als Systemprompt anlegen, bearbeiten und löschen.
+Die Beschreibung wird unverschlüsselt in der Familiendatenbank und in
+Kalenderbackups gespeichert; dort keine persönlichen oder sensiblen Angaben
+eintragen. Der gewählte Lehrer beeinflusst die KI-Auswertung der Lösungsfotos;
+Hausaufgabenhilfe, Ernährung und Sport sind noch nicht mit Agenten verbunden.
 
 Im eigenen Bereich **Hausaufgabenhilfe** können Erwachsene ein Kind auswählen; Kinder- und Jugendkonten sehen nur ihr verknüpftes Familienmitglied. Ein Zeugnis oder Zeugnis-Schlüssel ist nicht erforderlich. Du kannst ein Foto aufnehmen oder eine vorhandene JPEG- oder PNG-Datei auswählen; diese Möglichkeiten gibt es auch für Schule, Rezepte und Sport. Das Aufgabenbild wird im Browser auf höchstens 1600 Pixel an der längsten Seite verkleinert. Für vorhandene Aufgaben stehen **Erklären**, **Schrittweise lösen** und **Zusammenfassen** zur Verfügung; die Antwort erscheint beim Erstellen und kann kopiert werden. Bilder und erkannter Bildtext werden nicht gespeichert. Texterkennung und KI-Verarbeitung laufen lokal auf dem Raspberry Pi; Antworten können Fehler enthalten und sollten geprüft werden. Hinweise zur separaten KI-Konfiguration, zu Ollama und zum Erststart stehen in der [Backend-Dokumentation](../backend/README.md#homework-assistance).
 

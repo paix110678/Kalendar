@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 
-export type SideMenuPage = 'Notizen' | 'Einkaufsliste' | 'Rezepte' | 'Schule' | 'Hausaufgabenhilfe' | 'Sport';
+export type SideMenuPage = 'Notizen' | 'Einkaufsliste' | 'Rezepte' | 'Schule' | 'Hausaufgabenhilfe' | 'Vokabeltrainer' | 'Sport';
 
 @Component({
   selector: 'app-side-menu',
@@ -10,7 +10,8 @@ export type SideMenuPage = 'Notizen' | 'Einkaufsliste' | 'Rezepte' | 'Schule' | 
 })
 export class SideMenuComponent {
   @Input() activePage: SideMenuPage | null = null;
+  @Input() showVocabulary = true;
   @Output() pageSelected = new EventEmitter<SideMenuPage>();
 
-  readonly pages: SideMenuPage[] = ['Notizen', 'Einkaufsliste', 'Rezepte', 'Schule', 'Hausaufgabenhilfe', 'Sport'];
+  readonly pages: SideMenuPage[] = ['Notizen', 'Einkaufsliste', 'Rezepte', 'Schule', 'Hausaufgabenhilfe', 'Vokabeltrainer', 'Sport'];
 }

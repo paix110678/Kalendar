@@ -1,0 +1,38 @@
+<div class="import">
+  <h3>Vokabelseite fotografieren</h3>
+  <p>Die lokale KI schlägt Wortpaare für {{ language }} und Deutsch vor. Bitte prüfe alle Vorschläge vor dem Speichern.</p>
+  <p>Das Buchfoto wird nur für die Verarbeitung verwendet und nicht dauerhaft gespeichert.</p>
+  <div class="actions">
+    <label class="photo-button">Foto aufnehmen<input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy"></label>
+    <label class="photo-button">Bilddatei auswählen<input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy"></label>
+  </div>
+  @if (reading) { <p role="status">Foto wird vorbereitet …</p> }
+  @if (imageUrl) {
+    <img [src]="imageUrl" alt="Vorschau der Vokabelseite">
+    <p>Achte auf gute Beleuchtung und darauf, dass beide Spalten vollständig und lesbar sind.</p>
+    <button class="primary" type="button" (click)="scan()" [disabled]="busy">Vokabeln erkennen</button>
+  }
+  @if (status) { <p role="status">{{ status }}</p> }
+  @if (error) { <p class="error" role="alert">{{ error }}</p> }
+  @if (scanning) {
+    <p>Die lokale KI benötigt möglicherweise etwas Zeit. Bitte warte.</p>
+    <button class="secondary" type="button" (click)="cancelScan()">Abbrechen</button>
+  }
+  @if (rows; as suggestions) {
+    @if (suggestions.length) {
+      <h4>Vorschläge prüfen</h4>
+      @for (row of suggestions; track $index; let i = $index) {
+        <div class="pair">
+          <strong>Wortpaar {{ i + 1 }}</strong>
+          <div class="fields">
+            <label>{{ language }} <input [(ngModel)]="row.foreign" maxlength="150" [disabled]="busy"></label>
+            <label>Deutsch <input [(ngModel)]="row.translation" maxlength="150" [disabled]="busy"></label>
+          </div>
+          <label>Beispiel (optional) <input [(ngModel)]="row.example" maxlength="300" [disabled]="busy"></label>
+          <button class="secondary" type="button" (click)="remove(i)" [disabled]="busy" [attr.aria-label]="'Vorschlag ' + (i + 1) + ' entfernen'">Entfernen</button>
+        </div>
+      }
+      <button class="primary" type="button" (click)="save()" [disabled]="busy">Geprüfte Wortpaare speichern</button>
+    }
+  }
+</div>

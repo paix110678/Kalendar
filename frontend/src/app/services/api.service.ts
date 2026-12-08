@@ -3,6 +3,14 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { User, TimeBlock, Reward, Category } from './calendar.service';
 
+export interface AiAgent {
+  id: number;
+  name: string;
+  system_prompt: string;
+}
+
+export type AiAgentPayload = Pick<AiAgent, 'name' | 'system_prompt'>;
+
 export interface PlanHour {
   start_time: string;
   end_time: string;
@@ -284,6 +292,17 @@ export class ApiService {
     ? `${window.location.protocol}//${window.location.hostname}:8000/api`
     : '/api';
   constructor(private http: HttpClient) {}
+
+  getAiAgents(): Observable<AiAgent[]> { return this.http.get<AiAgent[]>(`${this.apiBase}/ai-agents`); }
+  createAiAgent(payload: AiAgentPayload): Observable<AiAgent> {
+    return this.http.post<AiAgent>(`${this.apiBase}/ai-agents`, payload);
+  }
+  updateAiAgent(id: number, payload: AiAgentPayload): Observable<AiAgent> {
+    return this.http.put<AiAgent>(`${this.apiBase}/ai-agents/${id}`, payload);
+  }
+  deleteAiAgent(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.apiBase}/ai-agents/${id}`);
+  }
 
   getFamilyDataRevision(): Observable<number> {
     return this.http.get<{ revision: number }>(`${this.apiBase}/sync/version`).pipe(

@@ -1,0 +1,27 @@
+:host {
+  display: block;
+  color: inherit;
+  font-family: inherit;
+}
+
+.admin-section {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+h3, p { margin: 0; }
+.agent-form { display: grid; gap: 12px; }
+label { display: grid; gap: 4px; font-size: 0.9rem; font-weight: 600; }
+input, textarea {
+  width: min(100%, 420px);
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid #228be6;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 400;
+}
+textarea { resize: vertical; }
+input:focus-visible, textarea:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
+.form-error { color: #a61b1b; }

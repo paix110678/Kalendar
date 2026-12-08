@@ -1,6 +1,29 @@
 <aside class="navigation-tree-frame">
   <nav class="navigation-tree" [attr.aria-label]="title">
     @switch (activeTab) {
+      @case ('ai') {
+        <button type="button" class="tree-item"
+          [class.tree-item-active]="selectedAiAgentId === null"
+          (click)="emit('aiAgent')">
+          <span class="item-marker">＋</span><span class="item-name">Agent anlegen</span>
+        </button>
+        @if (aiAgentsLoading) {
+          <p class="tree-message" role="status">Agenten werden geladen …</p>
+        } @else if (aiAgentsError) {
+          <p class="tree-message tree-error" role="alert">{{ aiAgentsError }}</p>
+          <button type="button" class="retry-button" (click)="emit('refreshAiAgents')">Erneut versuchen</button>
+        } @else if (aiAgents.length === 0) {
+          <p class="tree-message">Keine Agenten vorhanden</p>
+        } @else {
+          @for (agent of aiAgents; track agent.id) {
+            <button type="button" class="tree-item"
+              [class.tree-item-active]="selectedAiAgentId === agent.id"
+              (click)="emit('aiAgent', agent.id)">
+              <span class="item-marker">●</span><span class="item-name">{{ agent.name }}</span>
+            </button>
+          }
+        }
+      }
       @case ('users') {
         <app-family-calendar-tree [selected]="selectedSharedMember" (selectedChange)="sharedMemberChange.emit($event)">
         @if (activeUsers.length === 0) {

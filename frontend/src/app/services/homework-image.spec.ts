@@ -43,4 +43,25 @@ describe('compressHomeworkPhoto', () => {
       .rejects.toThrow('JPEG- oder PNG-Foto');
     expect(decode).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [4000, 2000, 896, 448],
+    [2000, 4000, 448, 896],
+  ])('limits vocabulary photo %s × %s to 896 pixels', async (width, height, expectedWidth, expectedHeight) => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width, height, close: vi.fn() }));
+    const fillRect = vi.fn();
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      { fillRect, drawImage } as unknown as CanvasRenderingContext2D,
+    );
+    let dimensions = [0, 0];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+      function (this: HTMLCanvasElement, callback: BlobCallback) {
+        dimensions = [this.width, this.height];
+        callback(new Blob(['photo'], { type: 'image/jpeg' }));
+      },
+    );
+    await compressHomeworkPhoto(new File(['photo'], 'solution.png', { type: 'image/png' }), 896);
+    expect(dimensions).toEqual([expectedWidth, expectedHeight]);
+  });
 });

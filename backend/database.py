@@ -57,6 +57,18 @@ def delete_user_profile_data(conn, user_id, schema="main"):
         (user_id,),
     )
     conn.execute(f"DELETE FROM {schema}.homework_exercises WHERE user_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_weakness_events WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_word_weaknesses WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_weaknesses WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_ai_reviews WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_photo_keys WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_commands WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_attempts WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_tests WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_word_events WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_words WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_lessons WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_settings WHERE profile_id = ?", (user_id,))
     conn.execute(
         f"DELETE FROM {schema}.sport_profile_items WHERE user_id = ?",
         (user_id,),
@@ -140,6 +152,7 @@ def init_db(db_file=None):
         _read_schema_migrations(conn)
         _init_db_connection(conn)
         _run_schema_migrations(conn)
+        _install_family_data_revision_triggers(conn.cursor())
         conn.commit()
         print("✅ System-Datenbank erfolgreich geprüft!")
     except Exception:
@@ -942,8 +955,6 @@ def _init_db_connection(conn):
 
     cursor.execute("DROP TABLE IF EXISTS holiday_settings")
 
-    _install_family_data_revision_triggers(cursor)
-
 def _install_family_data_revision_triggers(cursor):
     cursor.execute(
         """
@@ -967,6 +978,12 @@ def _install_family_data_revision_triggers(cursor):
         "family_task_comments",
         "shopping_list_items",
         "recipes",
+        "ai_agents",
+        "vocab_lessons",
+        "vocab_words",
+        "vocab_settings",
+        "vocab_tests",
+        "vocab_attempts",
         "task_participants",
         "task_event_type_migrations",
         "time_blocks",
@@ -1119,8 +1136,364 @@ def _create_notes_user_index(conn):
     _verify_notes_user_index(conn)
 
 
+def _create_ai_agents(conn):
+    conn.execute(
+        """CREATE TABLE ai_agents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            system_prompt TEXT NOT NULL
+        )"""
+    )
+
+
+def _verify_ai_agents(conn):
+    table = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE",
+        ("ai_agents",),
+    ).fetchone()
+    columns = [
+        (row[1], row[2].upper(), row[3], row[5], row[6])
+        for row in conn.execute('PRAGMA table_xinfo("ai_agents")')
+    ]
+    if table is None or table[0] != "table" or columns != [
+        ("id", "INTEGER", 0, 1, 0),
+        ("name", "TEXT", 1, 0, 0),
+        ("system_prompt", "TEXT", 1, 0, 0),
+    ]:
+        raise SchemaMigrationError("Migration 2: KI-Agententabelle fehlt oder hat ein unerwartetes Schema.")
+
+
+def _create_vocabulary_tables(conn):
+    conn.execute(
+        """CREATE TABLE vocab_lessons (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            encrypted_title TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE vocab_words (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lesson_id INTEGER NOT NULL REFERENCES vocab_lessons(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            encrypted_content TEXT NOT NULL,
+            box_level INTEGER NOT NULL CHECK (box_level BETWEEN 1 AND 3),
+            due_date TEXT NOT NULL,
+            archived_at TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE vocab_word_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            word_id INTEGER NOT NULL REFERENCES vocab_words(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            type TEXT NOT NULL,
+            encrypted_snapshot TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute(
+        "CREATE INDEX idx_vocab_words_due ON vocab_words (profile_id, language, due_date)"
+    )
+
+
+def _verify_vocabulary_tables(conn):
+    expected = {
+        "vocab_lessons": [
+            ("id", "INTEGER", 0, 1, 0), ("profile_id", "INTEGER", 1, 0, 0),
+            ("language", "TEXT", 1, 0, 0), ("encrypted_title", "TEXT", 1, 0, 0),
+            ("created_at", "TEXT", 1, 0, 0),
+        ],
+        "vocab_words": [
+            ("id", "INTEGER", 0, 1, 0), ("lesson_id", "INTEGER", 1, 0, 0),
+            ("profile_id", "INTEGER", 1, 0, 0), ("language", "TEXT", 1, 0, 0),
+            ("encrypted_content", "TEXT", 1, 0, 0), ("box_level", "INTEGER", 1, 0, 0),
+            ("due_date", "TEXT", 1, 0, 0), ("archived_at", "TEXT", 0, 0, 0),
+        ],
+        "vocab_word_events": [
+            ("id", "INTEGER", 0, 1, 0), ("word_id", "INTEGER", 1, 0, 0),
+            ("profile_id", "INTEGER", 1, 0, 0), ("type", "TEXT", 1, 0, 0),
+            ("encrypted_snapshot", "TEXT", 1, 0, 0), ("created_at", "TEXT", 1, 0, 0),
+        ],
+    }
+    for name, columns in expected.items():
+        table = conn.execute(
+            "SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)
+        ).fetchone()
+        if table is None or table[0] != "table" or [
+            (row[1], row[2].upper(), row[3], row[5], row[6])
+            for row in conn.execute(f'PRAGMA table_xinfo("{name}")')
+        ] != columns:
+            raise SchemaMigrationError("Migration 3: Vokabeltabellen fehlen oder haben ein unerwartetes Schema.")
+    index = conn.execute(
+        "SELECT type, tbl_name FROM sqlite_master WHERE name = 'idx_vocab_words_due'"
+    ).fetchone()
+    if index is None or tuple(index) != ("index", "vocab_words") or [
+        row[2] for row in conn.execute('PRAGMA index_info("idx_vocab_words_due")')
+    ] != ["profile_id", "language", "due_date"]:
+        raise SchemaMigrationError("Migration 3: Vokabelindex fehlt oder hat eine unerwartete Definition.")
+
+
+def _create_vocabulary_settings(conn):
+    conn.execute(
+        """CREATE TABLE vocab_settings (
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            agent_id INTEGER REFERENCES ai_agents(id),
+            PRIMARY KEY (profile_id, language)
+        )"""
+    )
+
+
+def _verify_vocabulary_settings(conn):
+    table = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", ("vocab_settings",)
+    ).fetchone()
+    columns = [
+        (row[1], row[2].upper(), row[3], row[5], row[6])
+        for row in conn.execute('PRAGMA table_xinfo("vocab_settings")')
+    ]
+    if table is None or table[0] != "table" or columns != [
+        ("profile_id", "INTEGER", 1, 1, 0), ("language", "TEXT", 1, 2, 0),
+        ("agent_id", "INTEGER", 0, 0, 0),
+    ]:
+        raise SchemaMigrationError("Migration 4: Vokabeleinstellungen fehlen oder haben ein unerwartetes Schema.")
+
+
+def _create_vocabulary_training(conn):
+    conn.execute(
+        """CREATE TABLE vocab_tests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            encrypted_snapshot TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            last_completed_date TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE vocab_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            test_id INTEGER NOT NULL REFERENCES vocab_tests(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN ('draft', 'review', 'completed', 'cancelled')),
+            version INTEGER NOT NULL,
+            started_at TEXT NOT NULL,
+            completed_at TEXT,
+            completed_date TEXT,
+            encrypted_results TEXT
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE vocab_commands (
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            command_id TEXT NOT NULL,
+            encrypted_request TEXT NOT NULL,
+            attempt_id INTEGER NOT NULL REFERENCES vocab_attempts(id),
+            PRIMARY KEY (profile_id, command_id)
+        )"""
+    )
+    conn.execute(
+        """CREATE UNIQUE INDEX idx_vocab_open_attempt ON vocab_attempts (profile_id, language)
+           WHERE state IN ('draft', 'review')"""
+    )
+    conn.execute("CREATE INDEX idx_vocab_attempts_test ON vocab_attempts (test_id, id)")
+
+
+def _verify_vocabulary_training(conn):
+    expected = {
+        "vocab_tests": [
+            ("id", "INTEGER", 0, 1, 0), ("profile_id", "INTEGER", 1, 0, 0),
+            ("language", "TEXT", 1, 0, 0), ("encrypted_snapshot", "TEXT", 1, 0, 0),
+            ("created_at", "TEXT", 1, 0, 0), ("last_completed_date", "TEXT", 0, 0, 0),
+        ],
+        "vocab_attempts": [
+            ("id", "INTEGER", 0, 1, 0), ("test_id", "INTEGER", 1, 0, 0),
+            ("profile_id", "INTEGER", 1, 0, 0), ("language", "TEXT", 1, 0, 0),
+            ("state", "TEXT", 1, 0, 0), ("version", "INTEGER", 1, 0, 0),
+            ("started_at", "TEXT", 1, 0, 0), ("completed_at", "TEXT", 0, 0, 0),
+            ("completed_date", "TEXT", 0, 0, 0),
+            ("encrypted_results", "TEXT", 0, 0, 0),
+        ],
+        "vocab_commands": [
+            ("profile_id", "INTEGER", 1, 1, 0), ("command_id", "TEXT", 1, 2, 0),
+            ("encrypted_request", "TEXT", 1, 0, 0), ("attempt_id", "INTEGER", 1, 0, 0),
+        ],
+    }
+    for name, columns in expected.items():
+        table = conn.execute(
+            "SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)
+        ).fetchone()
+        if table is None or table[0] != "table" or [
+            (row[1], row[2].upper(), row[3], row[5], row[6])
+            for row in conn.execute(f'PRAGMA table_xinfo("{name}")')
+        ] != columns:
+            raise SchemaMigrationError("Migration 5: Übungstabellen fehlen oder haben ein unerwartetes Schema.")
+    for name, table, columns, unique, partial in [
+        ("idx_vocab_open_attempt", "vocab_attempts", ["profile_id", "language"], 1, 1),
+        ("idx_vocab_attempts_test", "vocab_attempts", ["test_id", "id"], 0, 0),
+    ]:
+        indexes = conn.execute(f'PRAGMA index_list("{table}")').fetchall()
+        match = [row for row in indexes if row[1] == name]
+        if (len(match) != 1 or match[0][2] != unique or match[0][4] != partial
+                or [row[2] for row in conn.execute(f'PRAGMA index_info("{name}")')] != columns):
+            raise SchemaMigrationError("Migration 5: Übungsindex fehlt oder hat eine unerwartete Definition.")
+    index_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_vocab_open_attempt'"
+    ).fetchone()
+    if index_sql is None or " ".join(index_sql[0].lower().split()) != (
+        "create unique index idx_vocab_open_attempt on vocab_attempts (profile_id, language) "
+        "where state in ('draft', 'review')"
+    ):
+        raise SchemaMigrationError("Migration 5: Übungsindex hat eine unerwartete Definition.")
+
+
+def _create_vocabulary_photo_support(conn):
+    conn.execute(
+        """CREATE TABLE vocab_photo_keys (
+            attempt_id INTEGER PRIMARY KEY REFERENCES vocab_attempts(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            photo_key TEXT NOT NULL UNIQUE
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE vocab_ai_reviews (
+            attempt_id INTEGER PRIMARY KEY REFERENCES vocab_attempts(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            encrypted_feedback TEXT NOT NULL
+        )"""
+    )
+
+
+def _verify_vocabulary_photo_support(conn):
+    expected = {
+        "vocab_photo_keys": [
+            ("attempt_id", "INTEGER", 0, 1, 0), ("profile_id", "INTEGER", 1, 0, 0),
+            ("photo_key", "TEXT", 1, 0, 0),
+        ],
+        "vocab_ai_reviews": [
+            ("attempt_id", "INTEGER", 0, 1, 0), ("profile_id", "INTEGER", 1, 0, 0),
+            ("encrypted_feedback", "TEXT", 1, 0, 0),
+        ],
+    }
+    for name, columns in expected.items():
+        table = conn.execute("SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if table is None or table[0] != "table" or [
+            (row[1], row[2].upper(), row[3], row[5], row[6])
+            for row in conn.execute(f'PRAGMA table_xinfo("{name}")')
+        ] != columns:
+            raise SchemaMigrationError("Migration 6: Fototabellen fehlen oder haben ein unerwartetes Schema.")
+        references = {
+            (row[3], row[2], row[4]) for row in conn.execute(f'PRAGMA foreign_key_list("{name}")')
+        }
+        if references != {("attempt_id", "vocab_attempts", "id"), ("profile_id", "users", "id")}:
+            raise SchemaMigrationError("Migration 6: Foto-Fremdschlüssel fehlen oder sind ungültig.")
+    indexes = conn.execute('PRAGMA index_list("vocab_photo_keys")').fetchall()
+    if not any(
+        index[2] == 1 and index[4] == 0
+        and [row[2] for row in conn.execute("SELECT * FROM pragma_index_info(?)", (index[1],))] == ["photo_key"]
+        for index in indexes
+    ):
+        raise SchemaMigrationError("Migration 6: Der Fotoindex fehlt oder ist ungültig.")
+
+
+def _create_vocabulary_weaknesses(conn):
+    categories = "('akzente', 'doppelkonsonanten', 'artikel', 'endungen', 'rechtschreibung', 'wortbedeutung', 'sonstiges')"
+    conn.execute(
+        f"""CREATE TABLE vocab_weakness_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            attempt_id INTEGER NOT NULL REFERENCES vocab_attempts(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            word_id INTEGER NOT NULL REFERENCES vocab_words(id),
+            word_event_id INTEGER NOT NULL REFERENCES vocab_word_events(id),
+            category TEXT NOT NULL CHECK (category IN {categories}),
+            change INTEGER NOT NULL CHECK (change IN (-1, 1, 2)),
+            UNIQUE (attempt_id, word_id, category)
+        )"""
+    )
+    conn.execute(
+        f"""CREATE TABLE vocab_weaknesses (
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            category TEXT NOT NULL CHECK (category IN {categories}),
+            score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 10),
+            active INTEGER NOT NULL CHECK (active IN (0, 1)),
+            resolved INTEGER NOT NULL CHECK (resolved IN (0, 1)),
+            last_increased_event_id INTEGER NOT NULL,
+            PRIMARY KEY (profile_id, language, category),
+            CHECK ((active = 1 AND score > 0 AND resolved = 0) OR (active = 0 AND score < 4))
+        )"""
+    )
+    conn.execute(
+        f"""CREATE TABLE vocab_word_weaknesses (
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            word_id INTEGER NOT NULL REFERENCES vocab_words(id),
+            word_event_id INTEGER NOT NULL REFERENCES vocab_word_events(id),
+            category TEXT NOT NULL CHECK (category IN {categories}),
+            PRIMARY KEY (profile_id, word_id, category)
+        )"""
+    )
+
+
+def _verify_vocabulary_weaknesses(conn):
+    expected = {
+        "vocab_weakness_events": [
+            ("id", "INTEGER", 0, 1, 0), ("attempt_id", "INTEGER", 1, 0, 0),
+            ("profile_id", "INTEGER", 1, 0, 0), ("language", "TEXT", 1, 0, 0),
+            ("word_id", "INTEGER", 1, 0, 0), ("word_event_id", "INTEGER", 1, 0, 0),
+            ("category", "TEXT", 1, 0, 0), ("change", "INTEGER", 1, 0, 0),
+        ],
+        "vocab_weaknesses": [
+            ("profile_id", "INTEGER", 1, 1, 0), ("language", "TEXT", 1, 2, 0),
+            ("category", "TEXT", 1, 3, 0), ("score", "INTEGER", 1, 0, 0),
+            ("active", "INTEGER", 1, 0, 0), ("resolved", "INTEGER", 1, 0, 0),
+            ("last_increased_event_id", "INTEGER", 1, 0, 0),
+        ],
+        "vocab_word_weaknesses": [
+            ("profile_id", "INTEGER", 1, 1, 0), ("word_id", "INTEGER", 1, 2, 0),
+            ("word_event_id", "INTEGER", 1, 0, 0), ("category", "TEXT", 1, 3, 0),
+        ],
+    }
+    for name, columns in expected.items():
+        table = conn.execute("SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if table is None or table[0] != "table" or [
+            (row[1], row[2].upper(), row[3], row[5], row[6])
+            for row in conn.execute(f'PRAGMA table_xinfo("{name}")')
+        ] != columns:
+            raise SchemaMigrationError("Migration 7: Schwerpunktdaten fehlen oder haben ein unerwartetes Schema.")
+        expected_references = {("profile_id", "users", "id")}
+        if name in ("vocab_weakness_events", "vocab_word_weaknesses"):
+            expected_references.update({
+                ("word_id", "vocab_words", "id"), ("word_event_id", "vocab_word_events", "id"),
+            })
+        if name == "vocab_weakness_events":
+            expected_references.add(("attempt_id", "vocab_attempts", "id"))
+        references = {(row[3], row[2], row[4]) for row in conn.execute(f'PRAGMA foreign_key_list("{name}")')}
+        if references != expected_references:
+            raise SchemaMigrationError("Migration 7: Schwerpunkt-Fremdschlüssel fehlen oder sind ungültig.")
+    indexes = conn.execute('PRAGMA index_list("vocab_weakness_events")').fetchall()
+    if not any(
+        index[2] == 1 and index[4] == 0
+        and [row[2] for row in conn.execute("SELECT * FROM pragma_index_info(?)", (index[1],))]
+        == ["attempt_id", "word_id", "category"]
+        for index in indexes
+    ):
+        raise SchemaMigrationError("Migration 7: Der Schwerpunktindex fehlt oder ist ungültig.")
+
+
 _SCHEMA_MIGRATIONS = (
     (1, "notes_user_index", _create_notes_user_index),
+    (2, "ai_agents", _create_ai_agents),
+    (3, "vocabulary_lessons", _create_vocabulary_tables),
+    (4, "vocabulary_settings", _create_vocabulary_settings),
+    (5, "vocabulary_training", _create_vocabulary_training),
+    (6, "vocabulary_photos", _create_vocabulary_photo_support),
+    (7, "vocabulary_weaknesses", _create_vocabulary_weaknesses),
 )
 
 
@@ -1150,6 +1523,18 @@ def _read_schema_migrations(conn):
         raise SchemaMigrationError("Die Datenbank enthält unbekannte oder unvollständige Migrationen.")
     if applied:
         _verify_notes_user_index(conn)
+    if len(applied) >= 2:
+        _verify_ai_agents(conn)
+    if len(applied) >= 3:
+        _verify_vocabulary_tables(conn)
+    if len(applied) >= 4:
+        _verify_vocabulary_settings(conn)
+    if len(applied) >= 5:
+        _verify_vocabulary_training(conn)
+    if len(applied) >= 6:
+        _verify_vocabulary_photo_support(conn)
+    if len(applied) >= 7:
+        _verify_vocabulary_weaknesses(conn)
     return applied
 
 

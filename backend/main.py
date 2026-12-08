@@ -12,6 +12,7 @@ import database
 import auth_database
 import backup_service
 import homework as homework_service
+import vocabulary_photos
 import uvicorn
 from security import (
     CSRF_COOKIE,
@@ -42,6 +43,8 @@ from routers import (
     sport,
     patchwork,
     homework as homework_router,
+    ai_agents,
+    vocabulary as vocabulary_router,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -85,6 +88,15 @@ async def weekly_password_reset_log_cleanup_task():
             logger.info("Wöchentliche Bereinigung: %s Passwort-Reset-Protokolle entfernt.", deleted)
 
 
+async def vocabulary_photo_cleanup_task():
+    while True:
+        try:
+            await asyncio.to_thread(vocabulary_photos.cleanup)
+        except Exception:
+            logger.exception("Bereinigung der Lösungsfotos fehlgeschlagen.")
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info("Familien-Kalender API wird gestartet.")
@@ -111,6 +123,7 @@ async def lifespan(_: FastAPI):
     app.state.homework_ocr = homework_ocr
     weather_task = asyncio.create_task(hourly_weather_cron_task())
     reset_log_cleanup_task = asyncio.create_task(weekly_password_reset_log_cleanup_task())
+    photo_cleanup_task = asyncio.create_task(vocabulary_photo_cleanup_task())
     logger.info("Datenbank initialisiert; Wetter- und Protokollbereinigung geplant.")
     try:
         yield
@@ -118,8 +131,13 @@ async def lifespan(_: FastAPI):
         app.state.homework_ocr = None
         weather_task.cancel()
         reset_log_cleanup_task.cancel()
+        photo_cleanup_task.cancel()
         try:
             await weather_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await photo_cleanup_task
         except asyncio.CancelledError:
             pass
         try:
@@ -227,7 +245,10 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["Content-Type", "X-CSRF-Token", "X-Expected-Account"],
+    allow_headers=[
+        "Content-Type", "X-CSRF-Token", "X-Expected-Account",
+        "X-Vocabulary-Version", "X-Vocabulary-Photo-Token",
+    ],
     expose_headers=["X-CSRF-Token"],
 )
 
@@ -251,6 +272,8 @@ app.include_router(school.router)
 app.include_router(sport.router)
 app.include_router(patchwork.router)
 app.include_router(homework_router.router)
+app.include_router(ai_agents.router)
+app.include_router(vocabulary_router.router)
 
 @app.get("/")
 def read_root():

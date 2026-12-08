@@ -1,0 +1,24 @@
+<section class="admin-section">
+  <h3>{{ selectedId === null ? '✨ Agent anlegen' : '✨ Agent bearbeiten' }}</h3>
+  <p>Diese Agenten gehören zu deiner Familie und werden noch nicht in KI-Funktionen verwendet.</p>
+  <div class="agent-form">
+    <label>
+      <span>Name</span>
+      <input type="text" [(ngModel)]="name" (ngModelChange)="publishActions()"
+        maxlength="100" required [disabled]="busy">
+    </label>
+    <label>
+      <span>Beschreibung</span>
+      <textarea [(ngModel)]="description" (ngModelChange)="publishActions()"
+        maxlength="10000" rows="10" required [disabled]="busy"
+        aria-describedby="agent-description-hint"></textarea>
+    </label>
+    <small id="agent-description-hint">
+      Die Beschreibung wird als Systemprompt gespeichert. Name und Beschreibung werden
+      unverschlüsselt im Familienbackup gespeichert. Bitte keine persönlichen oder sensiblen Daten eingeben.
+    </small>
+    @if (error) {
+      <p class="form-error" role="alert">{{ error }}</p>
+    }
+  </div>
+</section>

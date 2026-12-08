@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictInt, ValidationError
 from cryptography.fernet import InvalidToken
-from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 from starlette.responses import StreamingResponse
 
@@ -18,6 +17,7 @@ from security import AccountContext, check_child_profile_access, require_authent
 router = APIRouter(prefix="/api/homework", tags=["Homework"])
 logger = logging.getLogger(__name__)
 inference_gate = homework.InferenceGate()
+_inference_tasks: set[asyncio.Task] = set()
 MAX_FORM_OVERHEAD_BYTES = 16 * 1024
 MAX_SUBJECT_LENGTH = 100
 MAX_HINT_LENGTH = 1000
@@ -105,26 +105,49 @@ def _check_profile(actor: AccountContext, user_id: int) -> None:
         conn.close()
 
 
-async def _stream_response(events: AsyncIterator[tuple[str, str]]) -> StreamingResponse:
+async def _stream_response(events: AsyncIterator[tuple[str, str]], closed: asyncio.Event) -> StreamingResponse:
     await inference_gate.acquire()
+    queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue(maxsize=32)
 
-    async def stream():
+    async def emit(event: tuple[str, str] | None):
+        if not closed.is_set():
+            await queue.put(event)
+
+    async def work():
         try:
             async for event, value in events:
-                yield _sse(event, value)
+                await emit((event, value))
         except asyncio.CancelledError:
             raise
         except homework.HomeworkServiceError as error:
             logger.info("Hausaufgabenanfrage abgebrochen: %s", error.detail)
-            yield _sse("error", error.detail)
+            await emit(("error", error.detail))
         except Exception:
             logger.exception("Unerwarteter Fehler bei der Hausaufgabenhilfe.")
-            yield _sse("error", "Die Aufgabe konnte nicht bearbeitet werden. Bitte versuche es erneut.")
+            await emit(("error", "Die Aufgabe konnte nicht bearbeitet werden. Bitte versuche es erneut."))
+        finally:
+            inference_gate.release()
+            await emit(None)
+
+    task = asyncio.create_task(work())
+    _inference_tasks.add(task)
+    task.add_done_callback(_inference_tasks.discard)
+
+    async def stream():
+        try:
+            while True:
+                event = await queue.get()
+                if event is None:
+                    break
+                yield _sse(*event)
+        finally:
+            closed.set()
+            while not queue.empty():
+                queue.get_nowait()
 
     return StreamingResponse(
         stream(), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
-        background=BackgroundTask(inference_gate.release),
     )
 
 
@@ -134,6 +157,7 @@ async def create_exercise(user_id: int, payload: ExerciseRequest, actor: Account
     if not payload.subject.strip():
         raise HTTPException(status_code=422, detail="Bitte ein Fach eingeben.")
     subject, hint = payload.subject.strip(), payload.hint.strip()
+    closed = asyncio.Event()
 
     async def generate():
         parts = []
@@ -148,6 +172,8 @@ async def create_exercise(user_id: int, payload: ExerciseRequest, actor: Account
             exercise = "".join(parts).strip()
             if not exercise:
                 raise homework.HomeworkServiceError("Das lokale KI-Modell hat keine Aufgabe geliefert.")
+            if closed.is_set():
+                return
             conn = database.get_db_connection(actor.db_file)
             try:
                 conn.execute("BEGIN IMMEDIATE")
@@ -162,10 +188,12 @@ async def create_exercise(user_id: int, payload: ExerciseRequest, actor: Account
                 conn.close()
             yield "done", str(exercise_id)
 
-    return await _stream_response(generate())
+    return await _stream_response(generate(), closed)
 
 
-async def evaluate_exercise(engine, content: bytes, actor: AccountContext, user_id: int, exercise_id: int):
+async def evaluate_exercise(
+    engine, content: bytes, actor: AccountContext, user_id: int, exercise_id: int, closed: asyncio.Event,
+):
     conn = database.get_db_connection(actor.db_file)
     try:
         check_child_profile_access(conn, actor, user_id)
@@ -199,6 +227,8 @@ async def evaluate_exercise(engine, content: bytes, actor: AccountContext, user_
         evaluation = Evaluation.model_validate_json("".join(parts))
     except (ValidationError, ValueError):
         raise homework.HomeworkServiceError("Die KI konnte keine gültige Bewertung erstellen. Bitte versuche es erneut.") from None
+    if closed.is_set():
+        return
     conn = database.get_db_connection(actor.db_file)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -270,8 +300,9 @@ async def solve_homework(
     finally:
         await form.close()
 
+    closed = asyncio.Event()
     if mode == "check":
-        events = evaluate_exercise(engine, content, actor, user_id, int(exercise))
+        events = evaluate_exercise(engine, content, actor, user_id, int(exercise), closed)
     else:
         events = homework.generate_answer(engine, content, subject, mode, hint)
-    return await _stream_response(events)
+    return await _stream_response(events, closed)

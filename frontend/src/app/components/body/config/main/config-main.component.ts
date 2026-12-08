@@ -26,6 +26,8 @@ import { FamilyTaskListComponent } from './family-task-list/family-task-list.com
 import { PlatformStatisticsComponent } from './platform-statistics/platform-statistics.component';
 import { SharedMemberComponent } from './shared-member.component';
 import { SharedMemberSelection } from '../../../../services/patchwork.service';
+import { AiAgent } from '../../../../services/api.service';
+import { AiAgentsComponent } from './ai-agents/ai-agents.component';
 
 @Component({
   selector: 'app-config-main',
@@ -44,12 +46,18 @@ import { SharedMemberSelection } from '../../../../services/patchwork.service';
     FamilyTaskListComponent,
     PlatformStatisticsComponent,
     SharedMemberComponent,
+    AiAgentsComponent,
   ],
   templateUrl: './config-main.component.html',
   styleUrl: './config-main.component.css',
 })
 export class ConfigMainComponent {
   @Input() activeTab: AdminTab = 'users';
+  @Input() aiAgents: AiAgent[] = [];
+  @Input() selectedAiAgentId: number | null = null;
+  @Input() aiAgentsLoading = false;
+  @Input() aiAgentsError = '';
+  @Input() canManageAi = false;
   @Input() isAdmin = false;
   @Input() isPlatformAdmin = false;
   @Input() activeUsers: User[] = [];
@@ -84,6 +92,8 @@ export class ConfigMainComponent {
   @Input() selectedFamilyTaskListMemberId: number | null = null;
 
   @Output() editorActionsChange = new EventEmitter<AdminEditorActions | null>();
+  @Output() aiAgentsChange = new EventEmitter<AiAgent[]>();
+  @Output() selectedAiAgentIdChange = new EventEmitter<number | null>();
   @Output() accountTreeDataChange = new EventEmitter<AccountTreeData>();
   @Output() accountTreeItemChange = new EventEmitter<string | null>();
   @Output() memberClosed = new EventEmitter<void>();

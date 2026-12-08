@@ -2,6 +2,7 @@
   <app-admin-navigation
     [activeTab]="activeTab"
     [isAdmin]="isAdmin"
+    [canManageAi]="canManageAi"
     [isPlatformAdmin]="isPlatformAdmin"
     (action)="onNavigationAction($event)">
   </app-admin-navigation>
@@ -14,6 +15,10 @@
         [hiddenProfileIds]="(calendarService.hiddenCalendarProfiles$ | async) ?? []"
         [visibilityLoaded]="calendarService.calendarVisibilityReady"
         [activeTab]="activeTab"
+        [aiAgents]="aiAgents"
+        [selectedAiAgentId]="selectedAiAgentId"
+        [aiAgentsLoading]="aiAgentsLoading"
+        [aiAgentsError]="aiAgentsError"
         [accounts]="accountTreeData.accounts"
         [invitations]="accountTreeData.invitations"
         [accountsLoading]="accountTreeData.loading || accountTreeData.invitationsLoading"
@@ -61,6 +66,11 @@
     <div class="config-main-column" [class.config-main-full-width]="activeTab === 'plans' && planSetupViewActive">
       <app-config-main
         [activeTab]="activeTab"
+        [aiAgents]="aiAgents"
+        [selectedAiAgentId]="selectedAiAgentId"
+        [aiAgentsLoading]="aiAgentsLoading"
+        [aiAgentsError]="aiAgentsError"
+        [canManageAi]="canManageAi"
         [isAdmin]="isAdmin"
         [isPlatformAdmin]="isPlatformAdmin"
         [activeUsers]="activeUsers"
@@ -94,6 +104,8 @@
         [selectedFamilyTaskParentId]="selectedFamilyTaskParentId"
         [selectedFamilyTaskListMemberId]="selectedFamilyTaskListMemberId"
         (editorActionsChange)="onEditorActionsChanged($event)"
+        (aiAgentsChange)="aiAgents = $event"
+        (selectedAiAgentIdChange)="selectedAiAgentId = $event"
         (planSetupViewChange)="planSetupViewActive = $event"
         (accountTreeDataChange)="accountTreeData = $event"
         (accountTreeItemChange)="selectedAccountItemId = $event"

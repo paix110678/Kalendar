@@ -11,7 +11,8 @@ export type AdminTab =
   | 'system'
   | 'database'
   | 'tasks'
-  | 'statistics';
+  | 'statistics'
+  | 'ai';
 
 export interface AdminNavigationAction {
   type:
@@ -35,6 +36,9 @@ export interface AdminNavigationAction {
     | 'database'
     | 'backup'
     | 'statistics'
+    | 'ai'
+    | 'aiAgent'
+    | 'refreshAiAgents'
     | 'refreshPlans'
     | 'refreshHolidays'
     | 'refreshTasks'
@@ -55,6 +59,7 @@ export interface AdminNavigationAction {
 export class AdminNavigationComponent {
   @Input() activeTab: AdminTab = 'users';
   @Input() isAdmin = false;
+  @Input() canManageAi = false;
   @Input() isPlatformAdmin = false;
 
   @Output() action = new EventEmitter<AdminNavigationAction>();

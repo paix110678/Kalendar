@@ -31,6 +31,7 @@
 
           <app-side-menu
             [activePage]="activeMenuPage"
+            [showVocabulary]="['admin', 'adult', 'child', 'teen'].includes(account.role)"
             (pageSelected)="openMenuPage($event, calendarGrid)">
           </app-side-menu>
 
@@ -79,6 +80,7 @@
                 @case ('Rezepte') { <app-recipes></app-recipes> }
                 @case ('Schule') { <app-school></app-school> }
                 @case ('Hausaufgabenhilfe') { <app-homework></app-homework> }
+                @case ('Vokabeltrainer') { <app-vocabulary></app-vocabulary> }
                 @case ('Sport') { <app-sport></app-sport> }
               }
             }

@@ -14,6 +14,7 @@ import { ShoppingListComponent } from './body/shopping-list/shopping-list.compon
 import { RecipesComponent } from './body/recipes/recipes.component';
 import { SchoolComponent } from './body/school/school.component';
 import { HomeworkComponent } from './body/homework/homework.component';
+import { VocabularyComponent } from './body/vocabulary/vocabulary.component';
 import { SportComponent } from './body/sport/sport.component';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, map } from 'rxjs';
@@ -38,6 +39,7 @@ import { CrossTabSessionService } from '../services/cross-tab-session.service';
     RecipesComponent,
     SchoolComponent,
     HomeworkComponent,
+    VocabularyComponent,
     SportComponent,
   ],
   templateUrl: './calendar-shell.component.html',
@@ -96,6 +98,7 @@ export class CalendarShellComponent {
   }
 
   public openMenuPage(page: SideMenuPage, calendarGrid: CalendarGridComponent): void {
+    if (page === 'Vokabeltrainer' && !['admin', 'adult', 'child', 'teen'].includes(this.authService.currentAccount?.role ?? '')) return;
     this.showErrorReport = false;
     this.showAccountProfile = false;
     this.showAdminPage = false;

@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import ipaddress
 import io
 import json
@@ -46,7 +47,7 @@ class InferenceGate:
                 if self._waiting >= self._max_waiting:
                     raise HTTPException(
                         status_code=503,
-                        detail="Die Hausaufgabenhilfe ist gerade ausgelastet. Bitte versuche es gleich erneut.",
+                        detail="Die lokale KI ist gerade ausgelastet. Bitte versuche es gleich erneut.",
                     )
                 self._waiting += 1
                 queued = True
@@ -176,7 +177,10 @@ def build_prompt(subject: str, mode: str, hint: str, recognized_text: str, exerc
     )
 
 
-async def stream_ollama(prompt: str, *, json_mode: bool = False) -> AsyncIterator[str]:
+async def stream_ollama(
+    prompt: str, *, json_mode: bool = False, image: bytes | None = None,
+    json_schema: dict | None = None,
+) -> AsyncIterator[str]:
     base_url = _ollama_url()
     model = os.environ.get("OLLAMA_MODEL", "gemma3:4b").strip()
     if not model or len(model) > 100:
@@ -194,6 +198,11 @@ async def stream_ollama(prompt: str, *, json_mode: bool = False) -> AsyncIterato
             }
             if json_mode:
                 payload["format"] = "json"
+            if json_schema is not None:
+                payload["format"] = json_schema
+                payload["options"]["num_predict"] = 4096
+            if image is not None:
+                payload["images"] = [base64.b64encode(image).decode("ascii")]
             async with client.stream(
                 "POST",
                 f"{base_url}/api/generate",

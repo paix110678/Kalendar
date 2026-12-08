@@ -40,6 +40,15 @@
     >
       ✅ Aufgaben
     </button>
+    @if (canManageAi) {
+      <button
+        type="button"
+        class="top-navigation-button"
+        [class.top-navigation-active]="activeTab === 'ai'"
+        (click)="emit('ai')">
+        ✨ KI
+      </button>
+    }
     @if (isAdmin) {
       <button
         type="button"

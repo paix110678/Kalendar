@@ -2,7 +2,8 @@ const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 30_000_000;
 const MAX_IMAGE_SIDE = 1600;
 
-export async function compressHomeworkPhoto(source: File): Promise<File> {
+export async function compressHomeworkPhoto(source: File, maxSide = MAX_IMAGE_SIDE): Promise<File> {
+  if (!Number.isInteger(maxSide) || maxSide < 1) throw new Error('Ungültige Bildgröße.');
   if (!['image/jpeg', 'image/png'].includes(source.type)) {
     throw new Error('Bitte ein JPEG- oder PNG-Foto auswählen.');
   }
@@ -30,7 +31,7 @@ export async function compressHomeworkPhoto(source: File): Promise<File> {
     if (!width || !height || width * height > MAX_SOURCE_PIXELS) {
       throw new Error('Die Auflösung des Fotos ist zu hoch. Bitte wähle ein kleineres Bild.');
     }
-    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
+    const scale = Math.min(1, maxSide / Math.max(width, height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));

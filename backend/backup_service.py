@@ -735,6 +735,8 @@ def _restore_validated_payload(payload: dict, backup_id: str) -> dict:
         conn = sqlite3.connect(staged_db_path)
         conn.row_factory = sqlite3.Row
         try:
+            conn.execute("DELETE FROM vocab_photo_keys")
+            conn.commit()
             result = conn.execute("PRAGMA integrity_check").fetchone()[0]
             if result != "ok":
                 raise InvalidBackupError(f"SQLite-Integritätsprüfung fehlgeschlagen: {result}")

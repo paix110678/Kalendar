@@ -13,6 +13,7 @@ import { AccountInvitationRecord, AuthAccount } from '../../../../services/auth.
 import { AdminNavigationAction, AdminTab } from '../menu/admin-navigation.component';
 import { FamilyCalendarTreeComponent } from './family-calendar-tree.component';
 import { SharedMemberSelection } from '../../../../services/patchwork.service';
+import { AiAgent } from '../../../../services/api.service';
 
 @Component({
   selector: 'app-admin-navigation-tree',
@@ -26,6 +27,10 @@ export class AdminNavigationTreeComponent {
   @Input() hiddenProfileIds: number[] = [];
   @Input() visibilityLoaded = false;
   @Input() activeTab: AdminTab = 'users';
+  @Input() aiAgents: AiAgent[] = [];
+  @Input() selectedAiAgentId: number | null = null;
+  @Input() aiAgentsLoading = false;
+  @Input() aiAgentsError = '';
   @Input() accounts: AuthAccount[] = [];
   @Input() invitations: AccountInvitationRecord[] = [];
   @Input() accountsLoading = false;
@@ -89,6 +94,7 @@ export class AdminNavigationTreeComponent {
       accounts: 'Konten',
       statistics: 'Statistik',
       familyTasks: 'Aufgaben',
+      ai: 'KI-Agenten',
     }[this.activeTab];
   }
 

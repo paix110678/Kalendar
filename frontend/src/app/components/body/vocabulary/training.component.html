@@ -1,0 +1,178 @@
+<section class="training" aria-labelledby="training-title">
+  <h2 id="training-title">Üben · {{ language }}</h2>
+  <p>Schreibe die fünf Übersetzungen nummeriert auf Papier. Bewerte sie selbst oder lass dir einen KI-Vorschlag erstellen.</p>
+  @if (error) { <p class="error" role="alert">{{ error }}</p> }
+  @if (message) { <p class="success" role="status">{{ message }}</p> }
+  @if (loading) { <p role="status">Übungen werden geladen …</p> }
+  @if (progressError) {
+    <p class="error" role="alert">{{ progressError }}</p>
+    <button type="button" class="secondary" (click)="loadProgress()">Schwerpunkte erneut laden</button>
+  }
+  @if (progress; as currentProgress) {
+    @if (currentProgress.items.length) {
+      <div class="focus" aria-label="Übungsschwerpunkte">
+        <h3>Deine Übungsschwerpunkte</h3>
+        <p>Die Werte helfen bei der Auswahl passender Wörter. Sie sind keine Noten.</p>
+        <ul>
+          @for (topic of currentProgress.items; track topic.category) {
+            @if (topic.score > 0 || topic.state === 'resolved') {
+              <li>
+                {{ categoryLabel(topic.category) }}:
+                @if (topic.state === 'resolved') { Geschafft! }
+                @else if (topic.state === 'active') { Wird gezielt geübt · {{ topic.score }}/10 }
+                @else { Im Blick · {{ topic.score }}/10 }
+                @if (currentProgress.focus === topic.category) { (aktueller Schwerpunkt) }
+              </li>
+            }
+          }
+        </ul>
+      </div>
+    }
+  }
+  @if (!historyLoaded && !loading) {
+    <button type="button" class="secondary" (click)="loadHistory(true)">Erneut laden</button>
+  }
+  @if (historyLoaded && !hasOpen) {
+    <button type="button" class="primary" (click)="start()" [disabled]="busy || loading">Neue Übung starten</button>
+    <p>Es werden fünf unterschiedliche fällige Wörter benötigt.</p>
+  }
+  @if (attempt; as current) {
+    @if (current.focus_category) {
+      <p>Schwerpunkt dieser Übung: {{ categoryLabel(current.focus_category) }}.</p>
+    }
+    @if (current.state === 'draft') {
+      <h3>Deine Aufgaben</h3>
+      <p>Übersetze diese Wörter in {{ language }}:</p>
+      <ol>
+        @for (item of current.items; track item.position) { <li>{{ item.question }}</li> }
+      </ol>
+    }
+    @if (current.state === 'draft') {
+      <div class="photo">
+        <h3>Foto auswerten (optional)</h3>
+        <p>Für die KI-Auswertung wird das Foto hochgeladen. Bei erfolgreicher Auswertung bleibt es ab dem Upload höchstens 24 Stunden verschlüsselt auf dem Server. Erwachsene können es ansehen.</p>
+        <div class="actions">
+          <label class="photo-button">Foto aufnehmen<input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy || photoLoading"></label>
+          <label class="photo-button">Bilddatei auswählen<input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy || photoLoading"></label>
+        </div>
+        @if (photoLoading) { <p role="status">Foto wird vorbereitet …</p> }
+        @if (photoError) { <p class="error" role="alert">{{ photoError }}</p> }
+        @if (photoUrl) {
+          <img [src]="photoUrl" alt="Vorschau des Lösungsfotos">
+          <p>Prüfe, ob das Blatt hell, gerade und vollständig zu sehen ist.</p>
+          <div class="actions">
+            <button type="button" class="secondary" (click)="removePhoto()" [disabled]="busy">Foto entfernen</button>
+            <button type="button" class="primary" (click)="evaluatePhoto()" [disabled]="busy || loading">Mit KI auswerten</button>
+          </div>
+        }
+      </div>
+    }
+    @if (current.state === 'draft') {
+      <div class="actions">
+        <button type="button" class="secondary" (click)="cancel()" [disabled]="busy || loading">Abbrechen</button>
+        <button type="button" class="primary" (click)="reveal()" [disabled]="busy || loading">Lösungen anzeigen</button>
+      </div>
+    }
+    @if (current.state === 'review' || current.state === 'completed') {
+      <h3>{{ current.state === 'review' ? 'Vergleiche deine Antworten' : 'Dein Ergebnis' }}</h3>
+      @if (current.feedback; as feedback) {
+        <p>Vorschlag von {{ current.teacher_name || 'deinem KI-Lehrer' }}: Die KI kann sich beim Lesen und Bewerten irren. Prüfe jede Antwort.</p>
+        @if (feedback.handwriting.stars !== null) { <p>Schriftbild: {{ feedback.handwriting.stars }} von 5 Sternen (unverbindliche Einschätzung).</p> }
+        @if (feedback.handwriting.tip) { <p>{{ feedback.handwriting.tip }}</p> }
+        <p>{{ imageNotice(feedback.image_notice) }}</p>
+        @if (feedback.focus_rule) { <p>Merke: {{ feedback.focus_rule }}</p> }
+        @if (isAdult) {
+          <button type="button" class="secondary" (click)="showStoredPhoto()" [disabled]="storedPhotoLoading">Lösungsfoto ansehen, falls verfügbar</button>
+          @if (storedPhotoUrl) {
+            <div class="photo">
+              <img [src]="storedPhotoUrl" alt="Gespeichertes Lösungsfoto">
+              <button type="button" class="secondary" (click)="removeStoredPhoto()">Foto schließen</button>
+            </div>
+          }
+        }
+      }
+      @for (item of current.items; track item.position) {
+        <div class="item">
+          <strong>{{ item.position }}. {{ item.question }} → {{ item.solution }}</strong>
+          @if (current.feedback; as feedback) {
+            @if (feedback.items[item.position - 1]; as suggestion) {
+              <p>Erkannt: {{ suggestion.recognized || 'nicht lesbar' }} · KI-Vorschlag: {{ label(suggestion.status) }}</p>
+              @if (suggestion.comment) { <p>{{ suggestion.comment }}</p> }
+              @if (suggestion.explanation) { <p>{{ suggestion.explanation }}</p> }
+              @if (suggestion.mnemonic) { <p>Eselsbrücke: {{ suggestion.mnemonic }}</p> }
+              @if (current.state === 'completed' && item.status !== suggestion.status) { <p>Deine Bewertung weicht vom KI-Vorschlag ab.</p> }
+            }
+          }
+          @if (current.state === 'review') {
+            <fieldset [disabled]="busy">
+              <legend>Wie war deine Antwort?</legend>
+              @for (option of options; track option.value) {
+                <label><input type="radio" [name]="'rating-' + item.position" [checked]="ratings[item.position] === option.value" (change)="rate(item.position, option.value)"> {{ option.label }}</label>
+              }
+            </fieldset>
+            @if (ratings[item.position] === 'fast' || ratings[item.position] === 'falsch') {
+              <fieldset [disabled]="busy">
+                <legend>Was möchtest du üben? Optional, höchstens zwei Themen.</legend>
+                @for (category of categories; track category.value) {
+                  <label>
+                    <input #categoryInput type="checkbox"
+                      [checked]="(selectedCategories[item.position] || []).includes(category.value)"
+                      [disabled]="(selectedCategories[item.position] || []).length >= 2 && !(selectedCategories[item.position] || []).includes(category.value)"
+                      (change)="toggleCategory(item.position, category.value, categoryInput.checked)">
+                    {{ category.label }}
+                  </label>
+                }
+              </fieldset>
+            }
+          } @else {
+            <p>{{ label(item.status) }}</p>
+            @if (item.categories?.length) {
+              <p>Ausgewählte Themen:
+                @for (category of item.categories; track category; let last = $last) {
+                  {{ categoryLabel(category) }}{{ last ? '' : ', ' }}
+                }
+              </p>
+            }
+            @if (item.progress_updated === false) {
+              <p>Das Wort wurde inzwischen geändert oder entfernt. Sein Lernstand wurde nicht aktualisiert.</p>
+            }
+          }
+        </div>
+      }
+      @if (current.state === 'review') {
+        <div class="actions">
+          <button type="button" class="secondary" (click)="cancel()" [disabled]="busy || loading">Abbrechen</button>
+          <button type="button" class="primary" (click)="complete()" [disabled]="busy || loading || !canComplete">Übung abschließen</button>
+        </div>
+        @if (!canComplete) { <p>Bitte bewerte alle fünf Antworten.</p> }
+      }
+    }
+  }
+  @if (history.length) {
+    <h3>Bisherige Übungen</h3>
+    <p>Eine abgeschlossene Übung kann frühestens am nächsten Kalendertag wiederholt werden.</p>
+    <button type="button" class="secondary" (click)="loadHistory()" [disabled]="busy || loading">Verlauf aktualisieren</button>
+    <ul class="history">
+      @for (entry of history; track entry.attempt_id) {
+        <li>
+          <span>
+            @switch (entry.state) {
+              @case ('draft') { Offen }
+              @case ('review') { Bewertung offen }
+              @case ('completed') { Abgeschlossen am {{ entry.completed_date }} }
+              @case ('cancelled') { Abgebrochen }
+            }
+          </span>
+          <div class="actions">
+            @if (entry.state !== 'cancelled') {
+              <button type="button" class="secondary" (click)="open(entry.attempt_id)" [disabled]="busy || loading">{{ entry.state === 'completed' ? 'Ansehen' : 'Fortsetzen' }}</button>
+            }
+            @if (entry.state === 'completed' || entry.state === 'cancelled') {
+              <button type="button" class="secondary" (click)="repeat(entry)" [disabled]="busy || loading || !entry.can_repeat || hasOpen">Wiederholen</button>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+  }
+</section>

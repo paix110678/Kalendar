@@ -39,6 +39,7 @@ import {
 import { AdminNavigationTreeComponent } from './tree/admin-navigation-tree.component';
 import { ConfigMainComponent } from './main/config-main.component';
 import { SharedMemberSelection } from '../../../services/patchwork.service';
+import { AiAgent } from '../../../services/api.service';
 
 @Component({
   selector: 'app-config',
@@ -55,6 +56,10 @@ import { SharedMemberSelection } from '../../../services/patchwork.service';
   encapsulation: ViewEncapsulation.None,
 })
 export class ConfigComponent implements OnInit, OnDestroy {
+  public aiAgents: AiAgent[] = [];
+  public selectedAiAgentId: number | null = null;
+  public aiAgentsLoading = false;
+  public aiAgentsError = '';
   @Input() activeUsers: User[] = [];
   @Input() activeRewards: any[] = [];
 
@@ -138,6 +143,10 @@ export class ConfigComponent implements OnInit, OnDestroy {
     return this.authService.currentAccount?.role === 'admin';
   }
 
+  get canManageAi(): boolean {
+    return this.isAdmin || this.authService.currentAccount?.role === 'adult';
+  }
+
   get isPlatformAdmin(): boolean {
     return this.authService.currentAccount?.is_platform_admin === true;
   }
@@ -196,6 +205,7 @@ export class ConfigComponent implements OnInit, OnDestroy {
   }
 
   onNavigationAction(action: AdminNavigationAction): void {
+    if (this.activeTab === 'ai' && this.editorActions?.busy) return;
     if (this.editorActions?.dirty && !this.editorActions.busy) {
       if (this.pendingNavigationToastId !== null) {
         this.toastService.cancelAction(this.pendingNavigationToastId);
@@ -230,6 +240,21 @@ export class ConfigComponent implements OnInit, OnDestroy {
       this.planSetupViewActive = false;
     }
     switch (action.type) {
+      case 'ai':
+        if (!this.canManageAi) return;
+        this.editorActions = null;
+        this.activeTab = 'ai';
+        this.selectedAiAgentId = null;
+        this.refreshAiAgents();
+        break;
+      case 'aiAgent':
+        if (!this.canManageAi || this.activeTab !== 'ai') return;
+        if (this.selectedAiAgentId === (typeof action.id === 'number' ? action.id : null)) return;
+        this.selectedAiAgentId = typeof action.id === 'number' ? action.id : null;
+        break;
+      case 'refreshAiAgents':
+        if (this.canManageAi && this.activeTab === 'ai') this.refreshAiAgents();
+        break;
       case 'members':
         this.selectMembers();
         break;
@@ -318,6 +343,25 @@ export class ConfigComponent implements OnInit, OnDestroy {
         this.refreshDatabaseBackups();
         break;
     }
+  }
+
+  refreshAiAgents(): void {
+    if (this.aiAgentsLoading) return;
+    this.aiAgentsLoading = true;
+    this.aiAgentsError = '';
+    this.subscriptions.add(this.apiService.getAiAgents().subscribe({
+      next: (agents) => {
+        this.aiAgents = agents;
+        this.aiAgentsLoading = false;
+        if (this.selectedAiAgentId !== null && !agents.some((agent) => agent.id === this.selectedAiAgentId)) {
+          this.selectedAiAgentId = null;
+        }
+      },
+      error: () => {
+        this.aiAgentsLoading = false;
+        this.aiAgentsError = 'Agenten konnten nicht geladen werden.';
+      },
+    }));
   }
 
   openPlans(): void {

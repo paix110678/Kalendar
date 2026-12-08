@@ -14,6 +14,7 @@ import { CalendarGridComponent } from './body/calendar/calendar-grid/calendar-gr
 import { ConfigComponent } from './body/config/config.component';
 import { RewardDashboardComponent } from './body/rewards/reward-dashboard/reward-dashboard.component';
 import { CalendarShellComponent } from './calendar-shell.component';
+import { VocabularyComponent } from './body/vocabulary/vocabulary.component';
 import { GlobalToastComponent } from './shared/global-toast/global-toast.component';
 
 @Component({
@@ -61,6 +62,9 @@ class TestRewardDashboardComponent {
 @Component({ selector: 'app-global-toast', standalone: true, template: '' })
 class TestGlobalToastComponent {}
 
+@Component({ selector: 'app-vocabulary', standalone: true, template: '' })
+class TestVocabularyComponent {}
+
 describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
   const account: AuthAccount = {
     id: 1,
@@ -101,10 +105,10 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     })
       .overrideComponent(CalendarShellComponent, {
         remove: {
-          imports: [CalendarBodyComponent, CalendarGridComponent, ConfigComponent, RewardDashboardComponent, GlobalToastComponent],
+          imports: [CalendarBodyComponent, CalendarGridComponent, ConfigComponent, RewardDashboardComponent, GlobalToastComponent, VocabularyComponent],
         },
         add: {
-          imports: [TestCalendarBodyComponent, TestCalendarGridComponent, TestConfigComponent, TestRewardDashboardComponent, TestGlobalToastComponent],
+          imports: [TestCalendarBodyComponent, TestCalendarGridComponent, TestConfigComponent, TestRewardDashboardComponent, TestGlobalToastComponent, TestVocabularyComponent],
         },
       })
       .overrideComponent(AuthComponent, { set: { template: '' } })
@@ -157,6 +161,7 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
       ['Rezepte', 'app-recipes'],
       ['Schule', 'app-school'],
       ['Hausaufgabenhilfe', 'app-homework'],
+      ['Vokabeltrainer', 'app-vocabulary'],
       ['Sport', 'app-sport'],
     ]) {
       click(label);
@@ -188,6 +193,14 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('app-side-menu')).toBeNull();
+  });
+
+  it('zeigt Gästen den Vokabeltrainer nicht', async () => {
+    state.next({ status: 'ready', account: { ...account, role: 'guest' }, error: null });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('button[aria-label="Vokabeltrainer"]')).toBeNull();
   });
 
   it('warns when tab synchronization is unavailable', () => {

@@ -156,7 +156,11 @@ migrations; there is no transaction spanning auth and calendar databases.
 New calendar schema changes use an ordered migration registry and the
 `kalendar_schema_migrations` table, rather than interpreting SQLite
 `user_version` as a schema version. The first migration adds an index for
-notes by family member. Each pending migration and its recorded version run
+notes by family member; the second adds family AI agent settings and the third
+adds vocabulary lessons and words; the fourth adds teacher selections and the
+fifth adds training attempts, the sixth adds photo references and AI reviews,
+and the seventh adds confirmed practice-focus scores and events. Each
+pending migration and its recorded version run
 in a single transaction; unknown versions, incompatible metadata or an
 unexpected index definition stop initialization before the legacy initializer
 changes the database. Existing calendars and old backups without the table
@@ -274,6 +278,75 @@ these requests or responses to disk. Sport screenshots from different providers 
 plain text; simple value suggestions must be explicitly accepted and checked,
 and other values can be transferred manually. No provider account is connected
 and no medical interpretation is performed.
+
+## Configurable AI agents
+
+Adults can create, edit and delete family-specific AI agents under
+Einstellungen → KI. Each agent has a name and a description that is intended
+as its system prompt. The descriptions are stored as ordinary text in the
+family database and included in calendar backups, so they should not contain
+personal or sensitive information. Other families cannot access them.
+
+These settings do not yet connect agents to the homework, nutrition or sport
+features and do not send prompts to Ollama. Existing AI behavior remains
+unchanged until an agent is explicitly connected to a feature.
+
+## Vocabulary trainer foundation
+
+The vocabulary backend supports family- and child-scoped lessons and manual
+word-pair management through `/api/vocabulary`. Adults create lessons,
+create or edit words, archive words and choose a configured AI agent for each child and language; the
+linked child or teen can read their own data and teacher's name. Deleting the
+agent switches its selections to the standard teacher. The chosen teacher
+influences solution-photo evaluation, but not exercise generation. Words start in box 1 and are
+due on the current calendar date in `Europe/Berlin`. A manual five-word
+exercise records self-assessment, history, box transitions and next-day
+repeat locks. Edited or archived words are not updated by an older snapshot.
+Adults can upload a book photo for a temporary, schema-validated Ollama word
+proposal; only explicitly confirmed pairs are stored. Book photos are parsed
+in bounded memory (JPEG/PNG, at most 2 MiB) and not permanently stored.
+Homework, book scans and solution-photo evaluation share one inference gate.
+The evaluation returns a strictly validated proposal which must be reviewed
+before completion. After successful evaluation, the reduced solution photo is
+encrypted and stored until at most 24 hours after upload; authorized adults
+can retrieve it with a short-lived single-use header token. The parent inbox
+and post-completion corrections are not implemented yet.
+
+Completion can include up to two explicitly selected error categories per
+`fast` or `falsch` result. Scores and word associations update atomically
+with the exercise; correct answers reduce previously associated categories
+for unchanged word versions. An active focus stays active until its score
+reaches zero. The next exercise prioritizes up to two matching due words,
+then fills with other distinct due words. Old exercises are not retroactively
+classified. Category names, scores, word IDs and score-change events are
+stored unencrypted in the family database and calendar backups; exercise
+content and selected categories in the results remain encrypted. Adaptive
+difficulty and recalculation after later corrections remain unimplemented.
+
+The photo directory defaults to `vocabulary-photos` beside `KALENDAR_DB_PATH`
+(`/data/vocabulary-photos` in Docker), or can be set with
+`KALENDAR_VOCAB_PHOTO_DIR`. It contains encrypted files and a separate SQLite
+registry. Images are limited to 2 MiB, with 100 MiB per family and 1 GiB
+overall for encrypted files, rounded up to 4 KiB per file. Quotas are checked
+atomically before storing the result; a full store leaves the exercise open.
+Both databases must be on the same filesystem and use SQLite's `delete`
+journal mode with full synchronization for atomic commits.
+Expired photos are inaccessible immediately and cleaned every minute and on
+startup; when the server is off, physical deletion waits until it starts.
+Clock rollback causes fail-closed access and photo deletion. Profile deletion
+and backup restoration invalidate photo references; cleanup removes the files.
+Calendar backups exclude images. Exclude the photo directory from separate
+volume and device backups too, and protect the notes encryption key. Ensure
+the Pi has synchronized time (NTP or a correctly set RTC) before starting
+the backend: an undetected, stale but forward-moving clock can otherwise
+violate the 24-hour limit. The directory must be private to the service on
+POSIX systems.
+
+Lesson titles, word pairs, exercise snapshots and assessments use the notes encryption
+key and are included encrypted in calendar backups. Back up the key separately.
+`rotate_notes_copy.py` rotates only notes, not vocabulary or homework data;
+do not remove a previous key while any such data or backups still require it.
+Removing a child profile also removes its vocabulary data.
 
 ## Homework assistance
 

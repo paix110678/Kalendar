@@ -1,5 +1,7 @@
 import asyncio
+import base64
 import io
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -104,6 +106,47 @@ def test_exercise_creation_streams_without_solution(monkeypatch):
     assert events[-2:] == [("token", "2 + 2?"), ("done", "Fertig.")]
     assert "Nenne keine Lösung" in prompts[0]
     assert "Mathematik" in prompts[0]
+
+
+def test_disconnect_keeps_gate_until_inference_stops_without_saving_exercise(tmp_path, monkeypatch):
+    from routers import homework as router
+
+    db_path = tmp_path / "disconnect.sqlite3"
+    database.init_db(db_path)
+    conn = database.get_db_connection(db_path)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+    conn.commit()
+    conn.close()
+    gate = homework.InferenceGate()
+    monkeypatch.setattr(router, "inference_gate", gate)
+
+    async def run():
+        started = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def slow_exercise(subject, hint):
+            yield "status", "Die KI arbeitet."
+            started.set()
+            await finish.wait()
+            yield "token", "Eine Aufgabe"
+            yield "done", "Fertig."
+
+        monkeypatch.setattr(homework, "generate_exercise", slow_exercise)
+        with database.use_database_file(db_path):
+            response = await router.create_exercise(10, router.ExerciseRequest(subject="Mathe"), _actor(db_path))
+        iterator = response.body_iterator
+        assert "Die KI arbeitet" in await anext(iterator)
+        await started.wait()
+        await iterator.aclose()
+        assert gate._semaphore.locked()
+        finish.set()
+        await asyncio.gather(*list(router._inference_tasks))
+        assert not gate._semaphore.locked()
+
+    asyncio.run(run())
+    conn = database.get_db_connection(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM homework_exercises").fetchone()[0] == 0
+    conn.close()
 
 
 def test_exercise_endpoint_requires_access_and_subject(tmp_path, monkeypatch):
@@ -308,6 +351,16 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     assert requests[0].url.host == "ollama"
     assert requests[0].url.path == "/api/generate"
     assert b"privater Prompt" in requests[0].read()
+    schema = {"type": "object", "additionalProperties": False}
+
+    async def collect_image():
+        return [token async for token in homework.stream_ollama("scan", image=b"bild", json_schema=schema)]
+
+    assert asyncio.run(collect_image()) == ["Hallo"]
+    payload = json.loads(requests[1].read())
+    assert payload["images"] == [base64.b64encode(b"bild").decode("ascii")]
+    assert payload["format"] == schema
+    assert payload["model"] == "gemma3:4b"
 
     def interrupted_handler(request):
         return httpx.Response(200, content=b'{"response":"Teilantwort","done":false}\n')

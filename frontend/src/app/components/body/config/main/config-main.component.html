@@ -1,4 +1,17 @@
 <div class="config-content-scroll">
+  @if (activeTab === 'ai' && canManageAi) {
+    @if (aiAgentsLoading) {
+      <p role="status">Agenten werden geladen …</p>
+    } @else if (aiAgentsError) {
+      <p role="alert">{{ aiAgentsError }}</p>
+    } @else {
+      <app-ai-agents [agents]="aiAgents" [selectedId]="selectedAiAgentId"
+        (agentsChange)="aiAgentsChange.emit($event)"
+        (selectedIdChange)="selectedAiAgentIdChange.emit($event)"
+        (editorActionsChange)="editorActionsChange.emit($event)">
+      </app-ai-agents>
+    }
+  }
   @if (activeTab === 'users') {
     @if (selectedSharedMember) {
     <app-shared-member [member]="selectedSharedMember"></app-shared-member>

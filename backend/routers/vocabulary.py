@@ -1,0 +1,1056 @@
+import asyncio
+from datetime import date, datetime, timezone
+import json
+import logging
+from typing import Literal
+import unicodedata
+from uuid import UUID, uuid4
+
+from cryptography.fernet import InvalidToken
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
+from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validator, model_validator
+from starlette.responses import JSONResponse, Response, StreamingResponse
+
+import database
+import vocabulary
+import homework
+import vocabulary_import
+import vocabulary_evaluation
+import vocabulary_photos
+from routers.homework import _sse, inference_gate
+from routers.notes import cipher_suite
+from security import AccountContext, check_child_profile_access, require_authenticated, require_roles
+
+
+router = APIRouter(prefix="/api/vocabulary", tags=["Vocabulary"])
+logger = logging.getLogger(__name__)
+require_adult = require_roles("admin", "adult")
+_import_tasks: set[asyncio.Task] = set()
+IMPORT_HEARTBEAT_SECONDS = 15
+
+
+def _validate_language(value: str) -> str:
+    value = value.strip()
+    if not value or value in {".", ".."} or any(
+        character in "/\\" or unicodedata.category(character) == "Cc" for character in value
+    ):
+        raise ValueError("Bitte eine gültige Sprache angeben.")
+    return value
+
+
+class LessonPayload(BaseModel):
+    language: str = Field(min_length=1, max_length=50)
+    title: str = Field(min_length=1, max_length=100)
+
+    @field_validator("language")
+    @classmethod
+    def valid_language(cls, value: str) -> str:
+        return _validate_language(value)
+
+    @field_validator("title")
+    @classmethod
+    def nonempty(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Das Feld darf nicht leer sein.")
+        return value
+
+
+class WordPayload(BaseModel):
+    foreign: str = Field(min_length=1, max_length=150)
+    translation: str = Field(min_length=1, max_length=150)
+    example: str | None = Field(default=None, max_length=300)
+
+    @field_validator("foreign", "translation")
+    @classmethod
+    def nonempty(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Das Feld darf nicht leer sein.")
+        return value
+
+    @field_validator("example")
+    @classmethod
+    def trim_example(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class WordBatch(BaseModel):
+    items: list[WordPayload] = Field(min_length=1, max_length=40)
+
+
+class TeacherSelection(BaseModel):
+    agent_id: StrictInt | None = Field(..., gt=0)
+
+
+class StartTest(BaseModel):
+    language: str = Field(min_length=1, max_length=50)
+
+    @field_validator("language")
+    @classmethod
+    def valid_language(cls, value: str) -> str:
+        return _validate_language(value)
+
+
+class VersionPayload(BaseModel):
+    version: StrictInt = Field(ge=1)
+
+
+class Assessment(BaseModel):
+    position: StrictInt = Field(ge=1, le=5)
+    status: Literal["korrekt", "fast", "falsch", "nicht_beurteilbar"]
+    categories: list[vocabulary_evaluation.Category] = Field(default_factory=list, max_length=2)
+
+    @field_validator("categories")
+    @classmethod
+    def unique_categories(cls, value):
+        if len(set(value)) != len(value):
+            raise ValueError("Kategorien müssen unterschiedlich sein.")
+        return sorted(value)
+
+    @model_validator(mode="after")
+    def categories_for_errors_only(self):
+        if self.categories and self.status not in ("fast", "falsch"):
+            raise ValueError("Kategorien können nur bei fehlerhaften Antworten ausgewählt werden.")
+        return self
+
+
+class CompleteAttempt(VersionPayload):
+    command_id: UUID
+    results: list[Assessment] = Field(min_length=5, max_length=5)
+
+    @field_validator("results")
+    @classmethod
+    def unique_positions(cls, value: list[Assessment]) -> list[Assessment]:
+        if {item.position for item in value} != {1, 2, 3, 4, 5}:
+            raise ValueError("Für jedes der fünf Wörter ist eine Bewertung erforderlich.")
+        return value
+
+
+class SnapshotItem(BaseModel):
+    word_id: int
+    word_event_id: int
+    content: WordPayload
+
+
+class TestSnapshot(BaseModel):
+    items: list[SnapshotItem] = Field(min_length=5, max_length=5)
+    teacher_name: str
+    teacher_prompt: str | None
+    focus_category: vocabulary_evaluation.Category | None = None
+    focus_positions: list[StrictInt] = Field(default_factory=list, max_length=2)
+
+    @field_validator("items")
+    @classmethod
+    def distinct_words(cls, value):
+        if len({item.word_id for item in value}) != len(value):
+            raise ValueError("Die Übung muss unterschiedliche Wörter enthalten.")
+        return value
+
+    @model_validator(mode="after")
+    def valid_focus(self):
+        if (len(set(self.focus_positions)) != len(self.focus_positions)
+                or any(position < 1 or position > 5 for position in self.focus_positions)
+                or bool(self.focus_positions) != (self.focus_category is not None)):
+            raise ValueError("Der Übungsschwerpunkt ist ungültig.")
+        return self
+
+
+class StoredAssessment(Assessment):
+    progress_updated: bool
+
+
+class StoredResults(BaseModel):
+    items: list[StoredAssessment] = Field(min_length=5, max_length=5)
+
+
+def _encrypt(data: dict) -> str:
+    return cipher_suite.encrypt(json.dumps(data, ensure_ascii=False).encode("utf-8")).decode("ascii")
+
+
+def _decrypt(value: str) -> dict:
+    try:
+        result = json.loads(cipher_suite.decrypt(value.encode("ascii")))
+        if not isinstance(result, dict):
+            raise ValueError("Invalid vocabulary data")
+        return result
+    except (InvalidToken, ValueError, UnicodeError):
+        logger.error("Vokabeldaten konnten nicht entschlüsselt werden.")
+        raise HTTPException(status_code=503, detail="Vokabeldaten konnten nicht gelesen werden.") from None
+
+
+def _lesson(conn, profile_id: int, lesson_id: int):
+    row = conn.execute(
+        "SELECT * FROM vocab_lessons WHERE id = ? AND profile_id = ?", (lesson_id, profile_id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Lektion nicht gefunden.")
+    return row
+
+
+def _word_content(value: str) -> WordPayload:
+    try:
+        return WordPayload.model_validate(_decrypt(value))
+    except ValidationError:
+        logger.error("Gespeicherte Vokabeldaten sind ungültig.")
+        raise HTTPException(status_code=503, detail="Vokabeldaten konnten nicht gelesen werden.") from None
+
+
+def _word_key(word: WordPayload) -> tuple[str, str]:
+    return (
+        unicodedata.normalize("NFKC", word.foreign).casefold(),
+        unicodedata.normalize("NFKC", word.translation).casefold(),
+    )
+
+
+def _word(conn, profile_id: int, word_id: int):
+    row = conn.execute(
+        "SELECT * FROM vocab_words WHERE id = ? AND profile_id = ? AND archived_at IS NULL",
+        (word_id, profile_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Vokabel nicht gefunden.")
+    return row
+
+
+def _word_response(row, content: WordPayload) -> dict:
+    return {
+        "id": row["id"], **content.model_dump(),
+        "box_level": row["box_level"], "due_date": row["due_date"],
+    }
+
+
+def _existing_word_keys(conn, profile_id: int, lesson_id: int, excluded_id: int = 0) -> set[tuple[str, str]]:
+    rows = conn.execute(
+        """SELECT encrypted_content FROM vocab_words
+           WHERE lesson_id = ? AND profile_id = ? AND archived_at IS NULL AND id != ?""",
+        (lesson_id, profile_id, excluded_id),
+    ).fetchall()
+    return {_word_key(_word_content(row["encrypted_content"])) for row in rows}
+
+
+def _lesson_title(value: str) -> str:
+    data = _decrypt(value)
+    if not isinstance(data.get("title"), str) or not data["title"].strip():
+        logger.error("Gespeicherte Lektionsdaten sind ungültig.")
+        raise HTTPException(status_code=503, detail="Vokabeldaten konnten nicht gelesen werden.")
+    return data["title"]
+
+
+def _language(value: str) -> str:
+    try:
+        return _validate_language(value)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Bitte eine gültige Sprache angeben.") from None
+
+
+def _teacher(conn, profile_id: int, language: str) -> dict:
+    row = conn.execute(
+        """SELECT vocab_settings.agent_id, ai_agents.name
+           FROM vocab_settings LEFT JOIN ai_agents ON ai_agents.id = vocab_settings.agent_id
+           WHERE vocab_settings.profile_id = ? AND vocab_settings.language = ?""",
+        (profile_id, language),
+    ).fetchone()
+    if row is None or row["agent_id"] is None:
+        return {"language": language, "agent_id": None, "agent_name": "Standard-Lehrer"}
+    if row["name"] is None:
+        logger.error("Ein zugewiesener KI-Lehrer ist nicht mehr vorhanden.")
+        raise HTTPException(status_code=503, detail="Der zugewiesene Lehrer konnte nicht geladen werden.")
+    return {"language": language, "agent_id": row["agent_id"], "agent_name": row["name"]}
+
+
+@router.get("/profiles/{profile_id}/settings/{language}")
+def get_teacher(
+    profile_id: int, language: str = Path(min_length=1, max_length=50),
+    actor: AccountContext = Depends(require_authenticated),
+):
+    language = _language(language)
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        return _teacher(conn, profile_id, language)
+    finally:
+        conn.close()
+
+
+@router.put("/profiles/{profile_id}/settings/{language}")
+def set_teacher(
+    profile_id: int, payload: TeacherSelection, language: str = Path(min_length=1, max_length=50),
+    actor: AccountContext = Depends(require_adult),
+):
+    language = _language(language)
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        if payload.agent_id is not None and conn.execute(
+            "SELECT 1 FROM ai_agents WHERE id = ?", (payload.agent_id,)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404, detail="KI-Lehrer nicht gefunden.")
+        conn.execute(
+            """INSERT INTO vocab_settings (profile_id, language, agent_id) VALUES (?, ?, ?)
+               ON CONFLICT(profile_id, language) DO UPDATE SET agent_id = excluded.agent_id""",
+            (profile_id, language, payload.agent_id),
+        )
+        result = _teacher(conn, profile_id, language)
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.get("/profiles/{profile_id}/lessons")
+def list_lessons(profile_id: int, actor: AccountContext = Depends(require_authenticated)):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        rows = conn.execute(
+            "SELECT * FROM vocab_lessons WHERE profile_id = ? ORDER BY id", (profile_id,)
+        ).fetchall()
+        return [
+            {"id": row["id"], "language": row["language"],
+             "title": _lesson_title(row["encrypted_title"]), "created_at": row["created_at"]}
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/lessons", status_code=status.HTTP_201_CREATED)
+def create_lesson(profile_id: int, payload: LessonPayload, actor: AccountContext = Depends(require_adult)):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        created_at = datetime.now(timezone.utc).isoformat()
+        cursor = conn.execute(
+            "INSERT INTO vocab_lessons (profile_id, language, encrypted_title, created_at) VALUES (?, ?, ?, ?)",
+            (profile_id, payload.language, _encrypt({"title": payload.title}), created_at),
+        )
+        conn.commit()
+        return {"id": cursor.lastrowid, **payload.model_dump(), "created_at": created_at}
+    finally:
+        conn.close()
+
+
+@router.get("/profiles/{profile_id}/lessons/{lesson_id}/words")
+def list_words(profile_id: int, lesson_id: int, actor: AccountContext = Depends(require_authenticated)):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        _lesson(conn, profile_id, lesson_id)
+        rows = conn.execute(
+            """SELECT * FROM vocab_words WHERE lesson_id = ? AND profile_id = ?
+               AND archived_at IS NULL ORDER BY id""", (lesson_id, profile_id),
+        ).fetchall()
+        return [
+            _word_response(row, _word_content(row["encrypted_content"]))
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/lessons/{lesson_id}/words", status_code=status.HTTP_201_CREATED)
+def create_words(
+    profile_id: int, lesson_id: int, payload: WordBatch,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        lesson = _lesson(conn, profile_id, lesson_id)
+        existing = _existing_word_keys(conn, profile_id, lesson_id)
+        keys = [_word_key(word) for word in payload.items]
+        if len(set(keys)) != len(keys) or existing.intersection(keys):
+            raise HTTPException(status_code=409, detail="Mindestens ein Wortpaar ist bereits in dieser Lektion vorhanden.")
+        due_date = vocabulary.family_today().isoformat()
+        created_at = datetime.now(timezone.utc).isoformat()
+        result = []
+        for word in payload.items:
+            content = word.model_dump()
+            encrypted = _encrypt(content)
+            cursor = conn.execute(
+                """INSERT INTO vocab_words
+                   (lesson_id, profile_id, language, encrypted_content, box_level, due_date)
+                   VALUES (?, ?, ?, ?, 1, ?)""",
+                (lesson_id, profile_id, lesson["language"], encrypted, due_date),
+            )
+            conn.execute(
+                """INSERT INTO vocab_word_events (word_id, profile_id, type, encrypted_snapshot, created_at)
+                   VALUES (?, ?, 'created', ?, ?)""",
+                (cursor.lastrowid, profile_id, encrypted, created_at),
+            )
+            result.append({"id": cursor.lastrowid, **content, "box_level": 1, "due_date": due_date})
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/lessons/{lesson_id}/imports/preview")
+async def preview_import(
+    profile_id: int, lesson_id: int, request: Request,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        language = _lesson(conn, profile_id, lesson_id)["language"]
+    finally:
+        conn.close()
+    content = await vocabulary_import.read_photo(request)
+    events: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
+
+    async def work():
+        acquired = False
+        try:
+            await inference_gate.acquire()
+            acquired = True
+            async for event in vocabulary_import.extract_words(content, language):
+                await events.put(event)
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as error:
+            await events.put(("error", str(error.detail)))
+        except homework.HomeworkServiceError as error:
+            await events.put(("error", error.detail))
+        except Exception:
+            logger.exception("Vokabelimport fehlgeschlagen.")
+            await events.put(("error", "Die Vokabelseite konnte nicht gelesen werden. Bitte versuche es erneut."))
+        finally:
+            if acquired:
+                inference_gate.release()
+            await events.put(None)
+
+    async def stream():
+        yield _sse("status", "Das Foto wartet auf die lokale KI.")
+        task = asyncio.create_task(work())
+        _import_tasks.add(task)
+        task.add_done_callback(_import_tasks.discard)
+        while True:
+            try:
+                event = await asyncio.wait_for(events.get(), timeout=IMPORT_HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
+                yield _sse("status", "Bitte warte: Die lokale KI arbeitet oder wartet auf eine freie Stelle.")
+                continue
+            if event is None:
+                break
+            yield _sse(*event)
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.put("/profiles/{profile_id}/words/{word_id}")
+def update_word(
+    profile_id: int, word_id: int, payload: WordPayload,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        row = _word(conn, profile_id, word_id)
+        if _word_key(payload) in _existing_word_keys(conn, profile_id, row["lesson_id"], word_id):
+            raise HTTPException(status_code=409, detail="Dieses Wortpaar ist bereits in dieser Lektion vorhanden.")
+        encrypted = _encrypt(payload.model_dump())
+        conn.execute("UPDATE vocab_words SET encrypted_content = ? WHERE id = ?", (encrypted, word_id))
+        conn.execute(
+            """INSERT INTO vocab_word_events (word_id, profile_id, type, encrypted_snapshot, created_at)
+               VALUES (?, ?, 'updated', ?, ?)""",
+            (word_id, profile_id, encrypted, datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+        return _word_response(row, payload)
+    finally:
+        conn.close()
+
+
+@router.delete("/profiles/{profile_id}/words/{word_id}", status_code=status.HTTP_204_NO_CONTENT)
+def archive_word(profile_id: int, word_id: int, actor: AccountContext = Depends(require_adult)):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        row = _word(conn, profile_id, word_id)
+        archived_at = datetime.now(timezone.utc).isoformat()
+        conn.execute("UPDATE vocab_words SET archived_at = ? WHERE id = ?", (archived_at, word_id))
+        conn.execute(
+            """INSERT INTO vocab_word_events (word_id, profile_id, type, encrypted_snapshot, created_at)
+               VALUES (?, ?, 'archived', ?, ?)""",
+            (word_id, profile_id, row["encrypted_content"], archived_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _snapshot(value: str) -> TestSnapshot:
+    try:
+        return TestSnapshot.model_validate(_decrypt(value))
+    except ValidationError:
+        logger.error("Gespeicherte Übungsdaten sind ungültig.")
+        raise HTTPException(status_code=503, detail="Die Übung konnte nicht gelesen werden.") from None
+
+
+def _results(value: str) -> StoredResults:
+    try:
+        result = StoredResults.model_validate(_decrypt(value))
+        if {item.position for item in result.items} != {1, 2, 3, 4, 5}:
+            raise ValueError("Invalid positions")
+        return result
+    except (ValidationError, ValueError):
+        logger.error("Gespeicherte Bewertungen sind ungültig.")
+        raise HTTPException(status_code=503, detail="Die Bewertungen konnten nicht gelesen werden.") from None
+
+
+def _stored_completion_request(value: str) -> dict:
+    data = _decrypt(value)
+    try:
+        results = sorted(
+            (Assessment.model_validate(item) for item in data["results"]), key=lambda item: item.position
+        )
+        if {item.position for item in results} != {1, 2, 3, 4, 5} or len(results) != 5:
+            raise ValueError("Invalid positions")
+        return {"attempt_id": data["attempt_id"], "version": data["version"],
+                "results": [item.model_dump() for item in results]}
+    except (ValidationError, ValueError, TypeError, KeyError):
+        logger.error("Gespeicherte Abschlussanfrage ist ungültig.")
+        raise HTTPException(status_code=503, detail="Die Abschlussanfrage konnte nicht gelesen werden.") from None
+
+
+def _attempt(conn, profile_id: int, attempt_id: int):
+    row = conn.execute(
+        """SELECT a.*, t.encrypted_snapshot, r.encrypted_feedback FROM vocab_attempts a
+           JOIN vocab_tests t ON t.id = a.test_id AND t.profile_id = a.profile_id
+           LEFT JOIN vocab_ai_reviews r ON r.attempt_id = a.id AND r.profile_id = a.profile_id
+           WHERE a.profile_id = ? AND a.id = ?""",
+        (profile_id, attempt_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Übung nicht gefunden.")
+    return row
+
+
+def _attempt_view(row) -> dict:
+    snapshot = _snapshot(row["encrypted_snapshot"])
+    assessments = {}
+    if row["state"] == "completed":
+        if row["encrypted_results"] is None:
+            logger.error("Abgeschlossener Versuch enthält keine Bewertung.")
+            raise HTTPException(status_code=503, detail="Die Bewertungen konnten nicht gelesen werden.")
+        assessments = {item.position: item for item in _results(row["encrypted_results"]).items}
+    items = []
+    for position, item in enumerate(snapshot.items, start=1):
+        entry = {"position": position, "question": item.content.translation}
+        if row["state"] in ("review", "completed"):
+            entry["solution"] = item.content.foreign
+        if position in assessments:
+            assessment = assessments[position]
+            entry.update(status=assessment.status, progress_updated=assessment.progress_updated, categories=assessment.categories)
+        items.append(entry)
+    feedback = None
+    if row["encrypted_feedback"] is not None:
+        try:
+            feedback = vocabulary_evaluation.Evaluation.model_validate(_decrypt(row["encrypted_feedback"])).model_dump()
+        except ValidationError:
+            logger.error("Gespeicherte KI-Bewertung ist ungültig.")
+            raise HTTPException(status_code=503, detail="Die KI-Bewertung konnte nicht gelesen werden.") from None
+    return {
+        "id": row["id"], "test_id": row["test_id"], "language": row["language"],
+        "state": row["state"], "version": row["version"],
+        "completed_date": row["completed_date"], "items": items, "feedback": feedback,
+        "teacher_name": snapshot.teacher_name, "focus_category": snapshot.focus_category,
+        "focus_positions": snapshot.focus_positions,
+    }
+
+
+def _require_open_slot(conn, profile_id: int, language: str):
+    if conn.execute(
+        """SELECT 1 FROM vocab_attempts
+           WHERE profile_id = ? AND language = ? AND state IN ('draft', 'review')""",
+        (profile_id, language),
+    ).fetchone():
+        raise HTTPException(status_code=409, detail="Für diese Sprache ist bereits eine Übung offen.")
+
+
+def _focus_category(conn, profile_id: int, language: str) -> str | None:
+    row = conn.execute(
+        """SELECT category FROM vocab_weaknesses
+           WHERE profile_id = ? AND language = ? AND active = 1
+           ORDER BY score DESC, last_increased_event_id DESC, category ASC LIMIT 1""",
+        (profile_id, language),
+    ).fetchone()
+    return row["category"] if row else None
+
+
+@router.get("/profiles/{profile_id}/progress")
+def progress(
+    profile_id: int, language: str = Query(min_length=1, max_length=50),
+    actor: AccountContext = Depends(require_authenticated),
+):
+    language = _language(language)
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN")
+        check_child_profile_access(conn, actor, profile_id)
+        rows = conn.execute(
+            """SELECT category, score, active, resolved FROM vocab_weaknesses
+               WHERE profile_id = ? AND language = ? ORDER BY category""",
+            (profile_id, language),
+        ).fetchall()
+        return {
+            "focus": _focus_category(conn, profile_id, language),
+            "items": [
+                {"category": row["category"], "score": row["score"],
+                 "state": "active" if row["active"] else "resolved" if row["score"] == 0 and row["resolved"] else "learning"}
+                for row in rows
+            ],
+        }
+    finally:
+        conn.close()
+
+
+def _apply_weaknesses(conn, profile_id: int, language: str, attempt_id: int, item: SnapshotItem, assessment: Assessment):
+    if assessment.status == "nicht_beurteilbar":
+        return
+    if assessment.status == "korrekt":
+        categories = [
+            row["category"] for row in conn.execute(
+                """SELECT category FROM vocab_word_weaknesses
+                   WHERE profile_id = ? AND word_id = ? AND word_event_id = ? ORDER BY category""",
+                (profile_id, item.word_id, item.word_event_id),
+            )
+        ]
+    else:
+        categories = assessment.categories
+    for category in categories:
+        if assessment.status in ("fast", "falsch"):
+            conn.execute(
+                """INSERT INTO vocab_word_weaknesses (profile_id, word_id, word_event_id, category)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(profile_id, word_id, category)
+                   DO UPDATE SET word_event_id = excluded.word_event_id""",
+                (profile_id, item.word_id, item.word_event_id, category),
+            )
+        row = conn.execute(
+            """SELECT score, active, resolved, last_increased_event_id FROM vocab_weaknesses
+               WHERE profile_id = ? AND language = ? AND category = ?""",
+            (profile_id, language, category),
+        ).fetchone()
+        if row is None and assessment.status == "korrekt":
+            logger.error("Eine Schwerpunktzuordnung hat keinen zugehörigen Stand.")
+            raise HTTPException(status_code=503, detail="Der Lernstand konnte nicht aktualisiert werden.")
+        old_score = row["score"] if row else 0
+        score, active, resolved = vocabulary.next_weakness(
+            old_score, bool(row["active"]) if row else False, bool(row["resolved"]) if row else False,
+            assessment.status,
+        )
+        change = score - old_score
+        if not change:
+            continue
+        event = conn.execute(
+            """INSERT INTO vocab_weakness_events
+               (attempt_id, profile_id, language, word_id, word_event_id, category, change)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (attempt_id, profile_id, language, item.word_id, item.word_event_id, category, change),
+        )
+        last_increased = event.lastrowid if change > 0 else row["last_increased_event_id"]
+        conn.execute(
+            """INSERT INTO vocab_weaknesses
+               (profile_id, language, category, score, active, resolved, last_increased_event_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(profile_id, language, category) DO UPDATE SET
+               score = excluded.score, active = excluded.active, resolved = excluded.resolved,
+               last_increased_event_id = excluded.last_increased_event_id""",
+            (profile_id, language, category, score, int(active), int(resolved), last_increased),
+        )
+
+
+def _new_attempt(conn, profile_id: int, test_id: int, language: str) -> int:
+    _require_open_slot(conn, profile_id, language)
+    cursor = conn.execute(
+        """INSERT INTO vocab_attempts (test_id, profile_id, language, state, version, started_at)
+           VALUES (?, ?, ?, 'draft', 1, ?)""",
+        (test_id, profile_id, language, datetime.now(timezone.utc).isoformat()),
+    )
+    return cursor.lastrowid
+
+
+@router.get("/profiles/{profile_id}/tests")
+def list_tests(
+    profile_id: int, language: str = Query(min_length=1, max_length=50),
+    actor: AccountContext = Depends(require_authenticated),
+):
+    language = _language(language)
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        rows = conn.execute(
+            """SELECT t.id, t.language, t.last_completed_date, a.id AS attempt_id, a.state, a.version, a.completed_date
+               FROM vocab_tests t JOIN vocab_attempts a ON a.test_id = t.id AND a.profile_id = t.profile_id
+               WHERE t.profile_id = ? AND t.language = ? ORDER BY a.id DESC""",
+            (profile_id, language),
+        ).fetchall()
+        today = vocabulary.family_today().isoformat()
+        has_open = any(row["state"] in ("draft", "review") for row in rows)
+        return [
+            {"id": row["id"], "language": row["language"], "attempt_id": row["attempt_id"],
+             "state": row["state"], "version": row["version"], "completed_date": row["completed_date"],
+             "can_repeat": not has_open and (row["last_completed_date"] is None or row["last_completed_date"] < today)}
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/tests", status_code=status.HTTP_201_CREATED)
+def create_test(profile_id: int, payload: StartTest, actor: AccountContext = Depends(require_authenticated)):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        _require_open_slot(conn, profile_id, payload.language)
+        rows = conn.execute(
+            """SELECT w.*, (SELECT MAX(e.id) FROM vocab_word_events e
+                            WHERE e.word_id = w.id AND e.type IN ('created', 'updated')) AS word_event_id
+               FROM vocab_words w WHERE w.profile_id = ? AND w.language = ?
+               AND w.archived_at IS NULL AND w.due_date <= ? ORDER BY w.due_date, w.id""",
+            (profile_id, payload.language, vocabulary.family_today().isoformat()),
+        ).fetchall()
+        focus = _focus_category(conn, profile_id, payload.language)
+        focus_words = set()
+        if focus:
+            focus_words = {
+                (row["word_id"], row["word_event_id"])
+                for row in conn.execute(
+                    """SELECT word_id, word_event_id FROM vocab_word_weaknesses
+                       WHERE profile_id = ? AND category = ?""", (profile_id, focus)
+                )
+            }
+        items = []
+        seen = set()
+        focus_positions = []
+
+        def append_word(row):
+            content = _word_content(row["encrypted_content"])
+            key = _word_key(content)
+            if key in seen:
+                return False
+            if row["word_event_id"] is None:
+                logger.error("Eine Vokabel hat keine gespeicherte Ursprungsversion.")
+                raise HTTPException(status_code=503, detail="Die Übung konnte nicht erstellt werden.")
+            seen.add(key)
+            items.append(SnapshotItem(word_id=row["id"], word_event_id=row["word_event_id"], content=content))
+            return True
+
+        for row in rows:
+            if (row["id"], row["word_event_id"]) in focus_words and append_word(row):
+                focus_positions.append(len(items))
+                if len(focus_positions) == 2:
+                    break
+        for row in rows:
+            append_word(row)
+            if len(items) == 5:
+                break
+        if len(items) < 5:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Es sind nur {len(items)} unterschiedliche Wörter fällig. Für eine Übung werden fünf benötigt.",
+            )
+        teacher = _teacher(conn, profile_id, payload.language)
+        prompt = None
+        if teacher["agent_id"] is not None:
+            prompt = conn.execute("SELECT system_prompt FROM ai_agents WHERE id = ?", (teacher["agent_id"],)).fetchone()[0]
+        snapshot = TestSnapshot(
+            items=items, teacher_name=teacher["agent_name"], teacher_prompt=prompt,
+            focus_category=focus if focus_positions else None, focus_positions=focus_positions,
+        )
+        cursor = conn.execute(
+            """INSERT INTO vocab_tests (profile_id, language, encrypted_snapshot, created_at)
+               VALUES (?, ?, ?, ?)""",
+            (profile_id, payload.language, _encrypt(snapshot.model_dump()), datetime.now(timezone.utc).isoformat()),
+        )
+        attempt_id = _new_attempt(conn, profile_id, cursor.lastrowid, payload.language)
+        result = _attempt_view(_attempt(conn, profile_id, attempt_id))
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/tests/{test_id}/attempts", status_code=status.HTTP_201_CREATED)
+def repeat_test(profile_id: int, test_id: int, actor: AccountContext = Depends(require_authenticated)):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        test = conn.execute(
+            "SELECT * FROM vocab_tests WHERE id = ? AND profile_id = ?", (test_id, profile_id)
+        ).fetchone()
+        if test is None:
+            raise HTTPException(status_code=404, detail="Übung nicht gefunden.")
+        if test["last_completed_date"] and test["last_completed_date"] >= vocabulary.family_today().isoformat():
+            raise HTTPException(status_code=409, detail="Diese Übung kann frühestens am nächsten Kalendertag wiederholt werden.")
+        attempt_id = _new_attempt(conn, profile_id, test_id, test["language"])
+        result = _attempt_view(_attempt(conn, profile_id, attempt_id))
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.get("/profiles/{profile_id}/attempts/{attempt_id}")
+def get_attempt(profile_id: int, attempt_id: int, actor: AccountContext = Depends(require_authenticated)):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        return _attempt_view(_attempt(conn, profile_id, attempt_id))
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation")
+async def evaluate_photo(
+    profile_id: int, attempt_id: int, request: Request,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    version_text = request.headers.get("x-vocabulary-version", "")
+    if not version_text.isascii() or not version_text.isdecimal() or len(version_text) > 10 or int(version_text) < 1:
+        raise HTTPException(status_code=422, detail="Die Übungsversion ist ungültig.")
+    version = int(version_text)
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        row = _attempt(conn, profile_id, attempt_id)
+        if row["state"] != "draft" or row["version"] != version:
+            raise HTTPException(status_code=409, detail="Die Übung wurde bereits geändert. Bitte neu laden.")
+        snapshot = _snapshot(row["encrypted_snapshot"])
+        language = row["language"]
+    finally:
+        conn.close()
+    content = await vocabulary_import.read_photo(request)
+    uploaded_at = datetime.now(timezone.utc)
+    items = [
+        {"position": position, "question": item.content.translation, "solution": item.content.foreign}
+        for position, item in enumerate(snapshot.items, start=1)
+    ]
+    events: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
+
+    def persist(feedback: vocabulary_evaluation.Evaluation):
+        family = database.get_db_connection(actor.db_file)
+        try:
+            def save_review(transaction):
+                check_child_profile_access(transaction, actor, profile_id)
+                current = _attempt(transaction, profile_id, attempt_id)
+                if current["state"] != "draft" or current["version"] != version:
+                    raise HTTPException(status_code=409, detail="Die Übung wurde inzwischen geändert. Bitte neu laden.")
+                key = uuid4().hex
+                transaction.execute(
+                    """INSERT INTO vocab_photo_keys (attempt_id, profile_id, photo_key) VALUES (?, ?, ?)
+                       ON CONFLICT(attempt_id) DO UPDATE SET profile_id = excluded.profile_id, photo_key = excluded.photo_key""",
+                    (attempt_id, profile_id, key),
+                )
+                transaction.execute(
+                    """INSERT INTO vocab_ai_reviews (attempt_id, profile_id, encrypted_feedback) VALUES (?, ?, ?)
+                       ON CONFLICT(attempt_id) DO UPDATE SET encrypted_feedback = excluded.encrypted_feedback""",
+                    (attempt_id, profile_id, _encrypt(feedback.model_dump())),
+                )
+                transaction.execute(
+                    "UPDATE vocab_attempts SET state = 'review', version = version + 1 WHERE id = ?", (attempt_id,)
+                )
+                return key
+
+            vocabulary_photos.save_photo(family, actor.family_id, profile_id, actor.db_file, content, uploaded_at, save_review)
+        finally:
+            family.close()
+
+    async def work():
+        acquired = False
+        try:
+            await inference_gate.acquire()
+            acquired = True
+            await events.put(("status", "Die lokale KI wertet das Foto aus. Das kann etwas dauern."))
+            feedback = await vocabulary_evaluation.evaluate(content, language, items, snapshot.teacher_prompt)
+            await asyncio.to_thread(persist, feedback)
+            await events.put(("done", "Der Vorschlag ist bereit. Bitte prüfe alle Bewertungen."))
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as error:
+            await events.put(("error", str(error.detail)))
+        except homework.HomeworkServiceError as error:
+            await events.put(("error", error.detail))
+        except Exception:
+            logger.exception("Auswertung des Vokabelfotos fehlgeschlagen.")
+            await events.put(("error", "Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut oder bewerte selbst."))
+        finally:
+            if acquired:
+                inference_gate.release()
+            await events.put(None)
+
+    async def stream():
+        yield _sse("status", "Das Foto wartet auf die lokale KI.")
+        task = asyncio.create_task(work())
+        _import_tasks.add(task)
+        task.add_done_callback(_import_tasks.discard)
+        while True:
+            try:
+                event = await asyncio.wait_for(events.get(), timeout=IMPORT_HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
+                yield _sse("status", "Bitte warte: Die lokale KI arbeitet oder wartet auf eine freie Stelle.")
+                continue
+            if event is None:
+                break
+            yield _sse(*event)
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+def _photo_key(conn, profile_id: int, attempt_id: int) -> str:
+    _attempt(conn, profile_id, attempt_id)
+    row = conn.execute(
+        "SELECT photo_key FROM vocab_photo_keys WHERE attempt_id = ? AND profile_id = ?", (attempt_id, profile_id)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Das Foto ist nicht mehr verfügbar.")
+    return row["photo_key"]
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/photo-token")
+def photo_token(profile_id: int, attempt_id: int, actor: AccountContext = Depends(require_adult)):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        key = _photo_key(conn, profile_id, attempt_id)
+        return JSONResponse(
+            {"token": vocabulary_photos.issue_token(actor.family_id, actor.id, profile_id, key)},
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+    finally:
+        conn.close()
+
+
+@router.get("/profiles/{profile_id}/attempts/{attempt_id}/photo")
+def photo(profile_id: int, attempt_id: int, request: Request, actor: AccountContext = Depends(require_adult)):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        key = _photo_key(conn, profile_id, attempt_id)
+        content, content_type = vocabulary_photos.consume_photo(
+            actor.family_id, actor.id, profile_id, key, request.headers.get("x-vocabulary-photo-token", "")
+        )
+        return Response(content, media_type=content_type, headers={
+            "Cache-Control": "no-store", "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'",
+        })
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/reveal")
+def reveal_attempt(
+    profile_id: int, attempt_id: int, payload: VersionPayload,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        row = _attempt(conn, profile_id, attempt_id)
+        if row["state"] != "draft" or row["version"] != payload.version:
+            raise HTTPException(status_code=409, detail="Die Übung wurde bereits geändert. Bitte neu laden.")
+        conn.execute("UPDATE vocab_attempts SET state = 'review', version = version + 1 WHERE id = ?", (attempt_id,))
+        result = _attempt_view(_attempt(conn, profile_id, attempt_id))
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_attempt(
+    profile_id: int, attempt_id: int, payload: VersionPayload,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        row = _attempt(conn, profile_id, attempt_id)
+        if row["state"] not in ("draft", "review") or row["version"] != payload.version:
+            raise HTTPException(status_code=409, detail="Die Übung wurde bereits geändert. Bitte neu laden.")
+        conn.execute("UPDATE vocab_attempts SET state = 'cancelled', version = version + 1 WHERE id = ?", (attempt_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/complete")
+def complete_attempt(
+    profile_id: int, attempt_id: int, payload: CompleteAttempt,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        row = _attempt(conn, profile_id, attempt_id)
+        sorted_results = sorted(payload.results, key=lambda item: item.position)
+        request = {"attempt_id": attempt_id, "version": payload.version,
+                   "results": [item.model_dump() for item in sorted_results]}
+        command = conn.execute(
+            "SELECT * FROM vocab_commands WHERE profile_id = ? AND command_id = ?",
+            (profile_id, str(payload.command_id)),
+        ).fetchone()
+        if command is not None:
+            if _stored_completion_request(command["encrypted_request"]) != request or command["attempt_id"] != attempt_id:
+                raise HTTPException(status_code=409, detail="Diese Abschlusskennung wurde bereits anders verwendet.")
+            return _attempt_view(row)
+        if row["state"] != "review" or row["version"] != payload.version:
+            raise HTTPException(status_code=409, detail="Die Übung wurde bereits geändert. Bitte neu laden.")
+        today = vocabulary.family_today()
+        snapshot = _snapshot(row["encrypted_snapshot"])
+        stored = []
+        for assessment, item in zip(sorted_results, snapshot.items):
+            word = conn.execute(
+                """SELECT w.*, (SELECT MAX(e.id) FROM vocab_word_events e
+                                 WHERE e.word_id = w.id AND e.type IN ('created', 'updated')) AS word_event_id
+                   FROM vocab_words w WHERE w.id = ? AND w.profile_id = ?""",
+                (item.word_id, profile_id),
+            ).fetchone()
+            unchanged = word is not None and word["archived_at"] is None and word["word_event_id"] == item.word_event_id
+            if unchanged:
+                level, due = vocabulary.next_box(
+                    word["box_level"], assessment.status, today, date.fromisoformat(word["due_date"])
+                )
+                conn.execute(
+                    "UPDATE vocab_words SET box_level = ?, due_date = ? WHERE id = ?",
+                    (level, due.isoformat(), item.word_id),
+                )
+                _apply_weaknesses(conn, profile_id, row["language"], attempt_id, item, assessment)
+            stored.append(StoredAssessment(**assessment.model_dump(), progress_updated=unchanged))
+        encrypted = _encrypt(StoredResults(items=stored).model_dump())
+        conn.execute(
+            """UPDATE vocab_attempts SET state = 'completed', version = version + 1,
+               completed_at = ?, completed_date = ?, encrypted_results = ? WHERE id = ?""",
+            (datetime.now(timezone.utc).isoformat(), today.isoformat(), encrypted, attempt_id),
+        )
+        conn.execute("UPDATE vocab_tests SET last_completed_date = ? WHERE id = ?", (today.isoformat(), row["test_id"]))
+        conn.execute(
+            "INSERT INTO vocab_commands (profile_id, command_id, encrypted_request, attempt_id) VALUES (?, ?, ?, ?)",
+            (profile_id, str(payload.command_id), _encrypt(request), attempt_id),
+        )
+        result = _attempt_view(_attempt(conn, profile_id, attempt_id))
+        conn.commit()
+        return result
+    finally:
+        conn.close()

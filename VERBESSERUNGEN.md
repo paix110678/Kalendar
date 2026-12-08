@@ -3,6 +3,31 @@
 Ergebnisse der technischen Bestandsaufnahme vom 1. Dezember 2026.
 Die Schritte werden einzeln umgesetzt und mit gezielten Tests geprüft.
 
+## Vokabeltrainer – Entwurf
+
+Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
+[Vokabeltrainer-Entwurf](VOKABELTRAINER.md).
+
+- [x] Backend-Grundlage für familien- und profilbezogene Lektionen und
+  verschlüsselte Wortpaare einschließlich Datenmigration, Backup und
+  Kastenregeln erstellen.
+- [x] Oberfläche für Kinderprofil, Lehrerwahl, Lektionen und manuelle Wortpaare ergänzen.
+- [x] Fünferübungen mit Selbstbewertung, Kastenstand, Verlauf und lokaler Fotovorschau ergänzen.
+- [x] Schulbuchseiten lokal per Ollama auslesen und Vorschläge vor der Übernahme prüfen.
+- [x] KI-Auswertung, verschlüsselte 24-Stunden-Fotos und bestätigte Übungsschwerpunkte ergänzen.
+- [ ] Nachträgliche Korrekturen, adaptives Niveau und Eltern-Posteingang ergänzen.
+
+## KI-Agenten in den Einstellungen
+
+- [x] Familienbezogene KI-Agenten mit Namen und Beschreibung als Systemprompt unter Einstellungen → KI verwalten.
+- [ ] Agenten ausdrücklich mit geeigneten Funktionen verbinden; bisher ändern sie das Verhalten der Hausaufgabenhilfe nicht.
+
+## Version 1.4.10 – Vokabeltrainer und KI-Agenten
+
+- [x] KI-Agenten verwalten und für die Auswertung von Vokabelübungen auswählen.
+- [x] Vokabeltrainer mit Lektionen, Übungen, Schulbuchscan, Lösungsfoto-Auswertung und Übungsschwerpunkten ergänzen.
+- [ ] Vokabeltrainer und lokale KI auf dem Raspberry Pi praktisch prüfen.
+
 ## Version 1.4.9 – Robusteres Pi-Deployment
 
 - [x] Modellbereitstellung erst nach erfolgreichem Kalenderstart beginnen und Docker-Compose-Zeitlimit erhöhen.
