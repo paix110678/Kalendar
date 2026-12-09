@@ -46,9 +46,8 @@ h6 { font-size: 14px; }
 .report ul { margin: 0; padding-left: 20px; }
 .report li { margin-bottom: 6px; }
 label { display: grid; min-width: 0; gap: 5px; font-size: 13px; font-weight: 700; }
-input, select, textarea { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid #ced4da; border-radius: 5px; color: #212529; font: inherit; }
-textarea { resize: vertical; font-weight: 400; }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
+input, select { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid #ced4da; border-radius: 5px; color: #212529; font: inherit; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
 .photo-actions, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .photo-button, .primary, .secondary, .remove { align-self: flex-start; padding: 8px 12px; border: 0; border-radius: 5px; font: inherit; font-size: 13px; cursor: pointer; }
 .photo-button, .primary { background: #25835d; color: #fff; }
@@ -56,7 +55,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .photo-button input { position: absolute; inset: 0; min-height: 100%; padding: 0; opacity: 0; cursor: pointer; }
 .secondary { background: #edf0f3; color: #38475a; }
 .remove { background: transparent; color: #a13d34; }
-.suggestions { display: grid; gap: 8px; padding: 10px; background: #f0f7f3; font-size: 13px; }
+.processing-status { display: flex; align-items: center; gap: 9px; color: #365b48; font-size: 13px; }
+.processing-status progress { width: 20px; height: 16px; }
 .subject-editor { display: grid; grid-template-columns: 2fr 1fr auto; gap: 10px; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 

@@ -11,7 +11,7 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
 
 
-async def recognize_image(request: Request) -> dict:
+async def read_image(request: Request) -> bytes:
     image = bytearray()
     async for chunk in request.stream():
         image.extend(chunk)
@@ -26,12 +26,16 @@ async def recognize_image(request: Request) -> dict:
             photo.verify()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise HTTPException(status_code=422, detail="Das Foto konnte nicht gelesen werden.")
+    return bytes(image)
 
+
+async def recognize_image(request: Request) -> dict:
+    image = await read_image(request)
     try:
         result = await asyncio.to_thread(
             subprocess.run,
             ["tesseract", "stdin", "stdout", "-l", "deu"],
-            input=bytes(image),
+            input=image,
             capture_output=True,
             timeout=30,
             check=False,

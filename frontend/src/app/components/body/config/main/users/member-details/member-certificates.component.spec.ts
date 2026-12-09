@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SchoolReport, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
+import { ToastService } from '../../../../../../services/toast.service';
+import { SchoolReport, SchoolReportRecognition, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
 import { MemberCertificatesComponent } from './member-certificates.component';
 
 describe('MemberCertificatesComponent', () => {
@@ -20,43 +21,51 @@ describe('MemberCertificatesComponent', () => {
   const updateReport = vi.fn((_userId: number, reportId: number, report: SchoolReportWritePayload) =>
     of({ id: reportId, ...report }),
   );
-  const recognize = vi.fn(() => of({
-    text: 'Schuljahr 2025/2026\n1. Halbjahr\nKlasse: 6b\nDeutsch: 2\nMathematik gut',
+  const recognize = vi.fn((_userId: number, _file: File) => of({
+    title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
+    subjects: [{ name: 'Deutsch', grade: '2' }],
   }));
+  const toastShow = vi.fn();
 
   beforeEach(async () => {
     listReports.mockReset();
     listReports.mockReturnValue(of([legacyReport]));
-    createReport.mockClear();
+    createReport.mockReset();
+    createReport.mockImplementation((_userId, report) => of({ id: 5, ...report }));
     updateReport.mockClear();
-    recognize.mockClear();
+    recognize.mockReset();
+    recognize.mockReturnValue(of({
+      title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
+      subjects: [{ name: 'Deutsch', grade: '2' }],
+    }));
+    toastShow.mockClear();
     await TestBed.configureTestingModule({
       imports: [MemberCertificatesComponent],
       providers: [{
         provide: SchoolService,
         useValue: { listReports, createReport, updateReport, recognize, deleteReport: vi.fn(() => of(undefined)) },
-      }],
+      }, { provide: ToastService, useValue: { show: toastShow } }],
     }).compileComponents();
     fixture = TestBed.createComponent(MemberCertificatesComponent);
     fixture.componentRef.setInput('userId', 10);
     fixture.detectChanges();
   });
 
-  it('saves the OCR-derived title, recognized text and subject grades', () => {
+  it('saves a manually entered title and subject details', () => {
     const component = fixture.componentInstance;
     component.newReport();
     if (!component.editing) throw new Error('Expected certificate editor');
     component.editing.title = 'Zeugnis Alex 2026';
-    component.editing.recognized_text = 'Deutsch: 2';
     component.editing.subjects = [{ name: ' Deutsch ', grade: '2', goal: '' }];
     component.saveReport();
 
     expect(createReport).toHaveBeenCalledWith(10, {
       title: 'Zeugnis Alex 2026',
-      recognized_text: 'Deutsch: 2',
+      recognized_text: '',
       subjects: [{ name: 'Deutsch', grade: '2', goal: '' }],
     });
     expect(component.editing).toBeNull();
+    expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
   it('requires a title before saving', () => {
@@ -94,21 +103,7 @@ describe('MemberCertificatesComponent', () => {
     });
   });
 
-  it('uses the first non-empty OCR line as the editable title and suggests subjects', () => {
-    const component = fixture.componentInstance;
-    component.newReport();
-    if (!component.editing) throw new Error('Expected certificate editor');
-    component.editing.recognized_text = '\n  Schulzeugnis 2026  \nDeutsch: 2\nMathematik gut';
-    component.updateTitleFromText(component.editing.recognized_text);
-
-    expect(component.editing.title).toBe('Schulzeugnis 2026');
-    expect(component.subjectSuggestions).toEqual([
-      { name: 'Deutsch', grade: '2', goal: '' },
-      { name: 'Mathematik', grade: 'gut', goal: '' },
-    ]);
-  });
-
-  it('fills the title from text recognized in the selected image', () => {
+  it('runs local image recognition only after save, then persists the extracted header and subjects', () => {
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -118,11 +113,67 @@ describe('MemberCertificatesComponent', () => {
     const event = new Event('change');
     Object.defineProperty(event, 'target', { value: input });
 
-    component.readPhoto(event);
+    component.selectPhoto(event);
+
+    expect(recognize).not.toHaveBeenCalled();
+    component.saveReport();
 
     expect(recognize).toHaveBeenCalledWith(10, file);
-    expect(component.editing?.title).toBe('Schuljahr 2025/2026');
-    expect(component.editing?.recognized_text).toContain('Klasse: 6b');
+    expect(createReport).toHaveBeenCalledWith(10, {
+      title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
+      recognized_text: '',
+      subjects: [{ name: 'Deutsch', grade: '2', goal: '' }],
+    });
+    expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
+  });
+
+  it('shows recognition and saving progress and waits to toast until persistence succeeds', () => {
+    const component = fixture.componentInstance;
+    const recognition = new Subject<SchoolReportRecognition>();
+    const persistence = new Subject<SchoolReport>();
+    recognize.mockReturnValue(recognition);
+    createReport.mockReturnValue(persistence);
+    component.newReport();
+    const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
+    const input = document.createElement('input');
+    input.type = 'file';
+    Object.defineProperty(input, 'files', { value: [file] });
+    const event = new Event('change');
+    Object.defineProperty(event, 'target', { value: input });
+
+    component.selectPhoto(event);
+    component.saveReport();
+    fixture.detectChanges();
+
+    expect(component.processingStage).toBe('recognizing');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Foto wird gelesen und Zeugnisdaten werden ausgewertet');
+    expect(toastShow).not.toHaveBeenCalled();
+
+    recognition.next({
+      title: 'Grundschule · 2. Halbjahr · 2025/2026',
+      subjects: [{ name: 'Mathematik', grade: '1' }],
+    });
+    recognition.complete();
+    fixture.detectChanges();
+
+    expect(component.processingStage).toBe('saving');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Zeugnis wird gespeichert');
+    expect(toastShow).not.toHaveBeenCalled();
+
+    persistence.next({
+      id: 5,
+      title: 'Grundschule · 2. Halbjahr · 2025/2026',
+      school_year: null,
+      semester: null,
+      school_class: null,
+      recognized_text: '',
+      subjects: [{ name: 'Mathematik', grade: '1', goal: '' }],
+    });
+    persistence.complete();
+
+    expect(component.editing).toBeNull();
+    expect(toastShow).toHaveBeenCalledOnce();
+    expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
   it('shows existing certificates by their saved title in a list', () => {

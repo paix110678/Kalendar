@@ -18,6 +18,11 @@ export interface SchoolReport {
   subjects: SchoolSubject[];
 }
 
+export interface SchoolReportRecognition {
+  title: string;
+  subjects: Array<Pick<SchoolSubject, 'name' | 'grade'>>;
+}
+
 export type SchoolReportPayload = Omit<SchoolReport, 'id'>;
 export type SchoolReportWritePayload = Omit<SchoolReportPayload, 'school_year' | 'semester' | 'school_class'>;
 
@@ -32,8 +37,8 @@ export class SchoolService {
     return this.http.get<SchoolReport[]>(`${this.apiBase}/profiles/${userId}/reports`);
   }
 
-  recognize(userId: number, image: File): Observable<{ text: string }> {
-    return this.http.post<{ text: string }>(
+  recognize(userId: number, image: File): Observable<SchoolReportRecognition> {
+    return this.http.post<SchoolReportRecognition>(
       `${this.apiBase}/profiles/${userId}/recognize`, image,
       { headers: { 'Content-Type': image.type || 'application/octet-stream' } },
     );

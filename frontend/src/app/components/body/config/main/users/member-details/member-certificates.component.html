@@ -6,7 +6,7 @@
         aria-label="Zeugnis hinzufügen" title="Zeugnis hinzufügen">+</button>
     }
   </div>
-  <p class="hint">Der Titel wird aus der ersten erkannten Textzeile vorgeschlagen. Bitte prüfe ihn. Das Foto wird nicht gespeichert.</p>
+  <p class="hint">Beim Speichern werden Schulname, Halbjahr, Schuljahr, Fächer und Zensuren lokal erkannt. Das Foto und der erkannte Rohtext werden nicht gespeichert.</p>
 
   @if (error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -20,29 +20,28 @@
       </label>
       <div class="photo-actions">
         <label class="photo-button">Zeugnis fotografieren
-          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="selectPhoto($event)" [disabled]="busy">
         </label>
         <label class="photo-button">Bilddatei auswählen
-          <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
+          <input type="file" accept="image/jpeg,image/png" (change)="selectPhoto($event)" [disabled]="busy">
         </label>
       </div>
-      <label class="recognized-text">Erkannter Text
-        <textarea [(ngModel)]="draft.recognized_text" (ngModelChange)="updateTitleFromText($event)"
-          maxlength="30000" rows="5" [disabled]="busy"
-          placeholder="Hier erscheint der Text aus dem Foto."></textarea>
-      </label>
+      @if (selectedPhoto; as photo) {
+        <div class="photo-actions">
+          <p class="hint">Ausgewählt: {{ photo.name }}. Die Erkennung startet beim Speichern.</p>
+          <button type="button" class="remove" (click)="clearPhoto()" [disabled]="busy">Foto entfernen</button>
+        </div>
+      }
+      @if (processingStage; as stage) {
+        <div class="processing-status" role="status" aria-live="polite">
+          <progress aria-hidden="true"></progress>
+          <span>{{ stage === 'recognizing' ? 'Foto wird gelesen und Zeugnisdaten werden ausgewertet …' : 'Zeugnis wird gespeichert …' }}</span>
+        </div>
+      }
       <div class="subjects-heading">
         <h6>Fächer und Zensuren</h6>
         <button type="button" class="secondary" (click)="addSubject()" [disabled]="busy">Fach hinzufügen</button>
       </div>
-      @if (subjectSuggestions.length > 0) {
-        <div class="suggestions">
-          <p>Erkannte Vorschläge: @for (subject of subjectSuggestions; track $index) {
-            <span>{{ subject.name }}: {{ subject.grade }}{{ $last ? '' : ', ' }}</span>
-          }</p>
-          <button type="button" class="secondary" (click)="addSuggestions()" [disabled]="busy">Vorschläge übernehmen</button>
-        </div>
-      }
       @for (subject of draft.subjects; track $index; let index = $index) {
         <div class="subject-editor">
           <label>Fach
@@ -54,7 +53,7 @@
           <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
         </div>
       }
-      <p class="hint">Speichern oder Abbrechen über die Aktionen am unteren Rand.</p>
+      <p class="hint">Speichern oder Abbrechen über die Aktionen am unteren Rand. Beim Speichern werden erkannte Werte direkt übernommen.</p>
     </section>
   } @else if (loading) {
     <p class="notice" role="status">Zeugnisse werden geladen …</p>

@@ -3,9 +3,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { EMPTY, Observable, finalize, switchMap } from 'rxjs';
 import { AdminEditorActions } from '../../../action-footer/action-footer.component';
-import { SchoolReport, SchoolReportPayload, SchoolReportWritePayload, SchoolService, SchoolSubject } from '../../../../../../services/school.service';
+import { ToastService } from '../../../../../../services/toast.service';
+import { SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
 
 @Component({
   selector: 'app-member-certificates',
@@ -19,14 +20,17 @@ export class MemberCertificatesComponent implements OnChanges {
   @Output() editorActionsChange = new EventEmitter<AdminEditorActions>();
 
   private readonly schoolService = inject(SchoolService);
+  private readonly toastService = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
 
   reports: SchoolReport[] = [];
   loading = false;
   busy = false;
+  processingStage: 'recognizing' | 'saving' | null = null;
   error = '';
   editing: SchoolReportPayload | null = null;
   editingId: number | null = null;
+  selectedPhoto: File | null = null;
   private loadVersion = 0;
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -35,6 +39,7 @@ export class MemberCertificatesComponent implements OnChanges {
 
   newReport(): void {
     this.editingId = null;
+    this.selectedPhoto = null;
     this.editing = {
       title: '',
       recognized_text: '',
@@ -46,6 +51,7 @@ export class MemberCertificatesComponent implements OnChanges {
 
   editReport(report: SchoolReport): void {
     this.editingId = report.id;
+    this.selectedPhoto = null;
     this.editing = {
       title: report.title,
       recognized_text: report.recognized_text,
@@ -59,6 +65,7 @@ export class MemberCertificatesComponent implements OnChanges {
     if (this.busy) return;
     this.editing = null;
     this.editingId = null;
+    this.selectedPhoto = null;
     this.error = '';
     this.publishEditorActions();
   }
@@ -71,39 +78,12 @@ export class MemberCertificatesComponent implements OnChanges {
     this.editing?.subjects.splice(index, 1);
   }
 
-  get subjectSuggestions(): SchoolSubject[] {
-    if (!this.editing) return [];
-    const existing = new Set(this.editing.subjects.map((subject) => subject.name.toLocaleLowerCase('de-DE')));
-    const suggestions: SchoolSubject[] = [];
-    for (const line of this.editing.recognized_text.split(/\r?\n/)) {
-      const match = line.trim().match(
-        /^([\p{L}][\p{L} ./()-]{0,59}?)(?:\s*:\s*|\s+)(sehr gut|gut|befriedigend|ausreichend|mangelhaft|ungenügend|[1-6][+-]?)$/iu,
-      );
-      if (!match) continue;
-      const name = match[1].trim();
-      const key = name.toLocaleLowerCase('de-DE');
-      if (existing.has(key)) continue;
-      existing.add(key);
-      suggestions.push({ name, grade: match[2], goal: '' });
-    }
-    return suggestions;
-  }
-
-  addSuggestions(): void {
-    if (this.editing) this.editing.subjects.push(...this.subjectSuggestions);
-  }
-
-  updateTitleFromText(text: string): void {
-    if (!this.editing) return;
-    if (this.editing.title.trim()) return;
-    this.editing.title = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 100) ?? '';
-  }
-
-  readPhoto(event: Event): void {
+  selectPhoto(event: Event): void {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !input.files?.length) return;
     const file = input.files[0];
     input.value = '';
+    this.selectedPhoto = null;
     if (!['image/jpeg', 'image/png'].includes(file.type)) {
       this.error = 'Bitte wähle ein JPEG- oder PNG-Bild aus.';
       return;
@@ -113,68 +93,135 @@ export class MemberCertificatesComponent implements OnChanges {
       return;
     }
     this.error = '';
-    this.busy = true;
-    const version = this.loadVersion;
-    this.schoolService.recognize(this.userId, file).pipe(
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => {
-        this.busy = false;
-        this.publishEditorActions();
-      }),
-    ).subscribe({
-      next: ({ text }) => {
-        if (version === this.loadVersion && this.editing) {
-          this.editing.recognized_text = text;
-          this.updateTitleFromText(text);
-        }
-      },
-      error: (error: unknown) => {
-        if (version === this.loadVersion) this.error = this.errorMessage(error, 'Das Foto konnte nicht eingelesen werden.');
-      },
-    });
-    this.publishEditorActions();
+    this.selectedPhoto = file;
+  }
+
+  clearPhoto(): void {
+    this.selectedPhoto = null;
+    this.error = '';
   }
 
   saveReport(): void {
     if (!this.editing || this.busy) return;
+    if (this.selectedPhoto) {
+      this.recognizeAndSave(this.selectedPhoto);
+      return;
+    }
+    const report = this.prepareReport();
+    if (!report) return;
+    this.savePayload(report);
+  }
+
+  private prepareReport(): SchoolReportWritePayload | null {
+    if (!this.editing) return null;
     const title = this.editing.title.trim();
     if (!title) {
-      this.error = 'Bitte gib einen Titel an oder lies zuerst ein Foto ein.';
-      return;
+      this.error = 'Bitte gib einen Titel an oder wähle ein Zeugnisfoto aus.';
+      return null;
     }
     const report: SchoolReportWritePayload = {
       title,
       recognized_text: this.editing.recognized_text,
       subjects: this.editing.subjects.map((subject) => ({
-        ...subject, name: subject.name.trim(),
+        ...subject, name: subject.name.trim(), grade: subject.grade.trim(),
       })),
     };
     if (report.subjects.length === 0 || report.subjects.some((subject) => !subject.name || !subject.grade.trim())) {
       this.error = 'Bitte gib mindestens ein Fach und für jedes Fach eine Zensur ein.';
-      return;
+      return null;
     }
+    this.error = '';
+    return report;
+  }
+
+  private recognizeAndSave(photo: File): void {
     this.busy = true;
+    this.processingStage = 'recognizing';
     this.error = '';
     this.publishEditorActions();
     const version = this.loadVersion;
-    const request = this.editingId === null
-      ? this.schoolService.createReport(this.userId, report)
-      : this.schoolService.updateReport(this.userId, this.editingId, report);
-    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
-      this.busy = false;
-      this.publishEditorActions();
-    })).subscribe({
-      next: (saved) => {
-        if (version !== this.loadVersion) return;
-        this.reports = [saved, ...this.reports.filter((existing) => existing.id !== saved.id)];
-        this.editing = null;
-        this.editingId = null;
+    this.schoolService.recognize(this.userId, photo).pipe(
+      switchMap((extraction) => {
+        if (version !== this.loadVersion || !this.editing) return EMPTY;
+        if (!this.applyRecognition(extraction)) return EMPTY;
+        const report = this.prepareReport();
+        if (!report) return EMPTY;
+        this.processingStage = 'saving';
         this.publishEditorActions();
-      },
+        return this.reportRequest(report);
+      }),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        this.busy = false;
+        this.processingStage = null;
+        this.publishEditorActions();
+      }),
+    ).subscribe({
+      next: (saved) => this.completeSave(saved, version),
       error: (error: unknown) => {
-        if (version === this.loadVersion) this.error = this.errorMessage(error, 'Das Zeugnis konnte nicht gespeichert werden.');
+        if (version === this.loadVersion) {
+          this.error = this.errorMessage(error, 'Das Zeugnis konnte nicht gespeichert werden.');
+        }
       },
     });
+  }
+
+  private applyRecognition(extraction: SchoolReportRecognition): boolean {
+    const title = extraction.title.trim();
+    const subjects = extraction.subjects.map((subject) => ({
+      name: subject.name.trim(),
+      grade: subject.grade.trim(),
+      goal: '',
+    }));
+    if (!title || subjects.length === 0 || subjects.some((subject) => !subject.name || !subject.grade)) {
+      this.error = 'Schulname, Halbjahr, Jahr sowie Fächer und Zensuren konnten nicht zuverlässig erkannt werden.';
+      return false;
+    }
+    if (!this.editing) return false;
+    this.editing.title = title;
+    this.editing.recognized_text = '';
+    this.editing.subjects = subjects;
+    this.selectedPhoto = null;
+    return true;
+  }
+
+  private savePayload(report: SchoolReportWritePayload): void {
+    this.busy = true;
+    this.processingStage = 'saving';
+    this.publishEditorActions();
+    const version = this.loadVersion;
+    this.reportRequest(report).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        this.busy = false;
+        this.processingStage = null;
+        this.publishEditorActions();
+      }),
+    ).subscribe({
+      next: (saved) => this.completeSave(saved, version),
+      error: (error: unknown) => {
+        if (version === this.loadVersion) {
+          this.error = this.errorMessage(error, 'Das Zeugnis konnte nicht gespeichert werden.');
+        }
+      },
+    });
+  }
+
+  private reportRequest(report: SchoolReportWritePayload): Observable<SchoolReport> {
+    return this.editingId === null
+      ? this.schoolService.createReport(this.userId, report)
+      : this.schoolService.updateReport(this.userId, this.editingId, report);
+  }
+
+  private completeSave(saved: SchoolReport, version: number): void {
+    if (version !== this.loadVersion) return;
+    this.reports = [saved, ...this.reports.filter((existing) => existing.id !== saved.id)];
+    this.editing = null;
+    this.editingId = null;
+    this.selectedPhoto = null;
+    this.error = '';
+    this.toastService.show(true, 'Zeugnis gespeichert.');
+    this.publishEditorActions();
   }
 
   deleteReport(report: SchoolReport): void {
@@ -211,6 +258,7 @@ export class MemberCertificatesComponent implements OnChanges {
   private loadReports(): void {
     this.editing = null;
     this.editingId = null;
+    this.selectedPhoto = null;
     this.reports = [];
     this.error = '';
     const version = ++this.loadVersion;
