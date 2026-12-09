@@ -19,8 +19,9 @@ RUN apt-get update \
     && pip install --no-cache-dir -r requirements.txt -r requirements-homework.txt \
     && mkdir -p /data
 
-COPY main.py database.py auth_database.py security.py backup_service.py ocr.py homework.py ollama_init.py private_data.py vocabulary.py vocabulary_import.py vocabulary_evaluation.py vocabulary_photos.py ./
+COPY main.py database.py auth_database.py security.py backup_service.py ocr.py homework.py ollama_init.py private_data.py vocabulary.py vocabulary_import.py vocabulary_evaluation.py vocabulary_photos.py family_messages.py ./
 COPY routers ./routers
+RUN python -c "import main"
 
 EXPOSE 8000
 
