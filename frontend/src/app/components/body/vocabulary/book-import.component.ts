@@ -3,10 +3,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Subject, takeUntil } from 'rxjs';
+import { Observable, Subject, takeUntil } from 'rxjs';
 import { compressHomeworkPhoto } from '../../../services/homework-image';
 import { SessionBoundaryService } from '../../../services/session-boundary.service';
-import { VocabularyService, VocabularyWord, WordInput } from '../../../services/vocabulary.service';
+import { ImportEvent, VocabularyService, VocabularyWord, WordInput } from '../../../services/vocabulary.service';
 
 @Component({
   selector: 'app-book-import',
@@ -26,6 +26,9 @@ export class BookImportComponent implements OnChanges {
   private readonly contextChanged = new Subject<void>();
   private photoVersion = 0;
   image: File | null = null;
+  documentFile: File | null = null;
+  documentName = '';
+  sourceText = '';
   imageUrl: string | null = null;
   reading = false;
   scanning = false;
@@ -50,6 +53,9 @@ export class BookImportComponent implements OnChanges {
     this.contextChanged.next();
     this.clearPhoto();
     this.rows = null;
+    this.documentFile = null;
+    this.documentName = '';
+    this.sourceText = '';
     this.scanning = this.saving = false;
     this.error = this.status = '';
   }
@@ -88,12 +94,58 @@ export class BookImportComponent implements OnChanges {
 
   scan(): void {
     if (!this.image || this.busy) return;
+    this.startPreview(this.vocabulary.previewImport(this.profileId, this.lessonId, this.image));
+  }
+
+  readDocument(event: Event): void {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !input.files?.length || this.busy) return;
+    const file = input.files[0];
+    input.value = '';
+    this.documentFile = null;
+    this.documentName = '';
+    this.error = this.status = '';
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    if (!['txt', 'pdf', 'docx'].includes(extension ?? '')) {
+      this.error = 'Bitte eine TXT-, PDF- oder DOCX-Datei auswählen.';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      this.error = 'Die Datei darf höchstens 5 MB groß sein.';
+      return;
+    }
+    this.documentFile = file;
+    this.documentName = file.name;
+    this.error = this.status = '';
+  }
+
+  scanDocument(): void {
+    if (!this.documentFile || this.busy) return;
+    this.startPreview(this.vocabulary.previewDocumentImport(this.profileId, this.lessonId, this.documentFile));
+  }
+
+  scanText(): void {
+    const text = this.sourceText.trim();
+    if (this.busy) return;
+    if (!text) {
+      this.error = 'Bitte füge zuerst eine Vokabelliste ein.';
+      return;
+    }
+    if (text.length > 30_000) {
+      this.error = 'Der Text darf höchstens 30.000 Zeichen enthalten.';
+      return;
+    }
+    const file = new File([text], 'eingefuegte-vokabeln.txt', { type: 'text/plain' });
+    this.startPreview(this.vocabulary.previewDocumentImport(this.profileId, this.lessonId, file));
+  }
+
+  private startPreview(preview: Observable<ImportEvent>): void {
     this.scanning = true;
     this.rows = null;
     this.error = '';
-    this.status = 'Das Foto wird an die lokale KI gesendet.';
+    this.status = 'Die Vokabeln werden an die lokale KI gesendet.';
     const pending: { items: WordInput[] | null; done: boolean } = { items: null, done: false };
-    this.vocabulary.previewImport(this.profileId, this.lessonId, this.image).pipe(
+    preview.pipe(
       takeUntil(this.contextChanged), takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: (event) => {
@@ -101,7 +153,7 @@ export class BookImportComponent implements OnChanges {
         if (event.type === 'result') pending.items = event.items;
         if (event.type === 'done') pending.done = true;
       },
-      error: (error) => { this.scanning = false; this.status = ''; this.error = this.errorText(error, 'Die Vokabelseite konnte nicht gelesen werden.'); },
+      error: (error) => { this.scanning = false; this.status = ''; this.error = this.errorText(error, 'Die Vokabeln konnten nicht gelesen werden.'); },
       complete: () => {
         this.scanning = false;
         if (!pending.done || pending.items === null) return;
@@ -109,6 +161,8 @@ export class BookImportComponent implements OnChanges {
           foreign: item.foreign, translation: item.translation, example: item.example ?? '',
         }));
         this.clearPhoto();
+        this.documentFile = null;
+        this.documentName = '';
         this.status = this.rows.length
           ? 'Bitte kontrolliere alle Vorschläge. Gespeichert wird erst nach deiner Bestätigung.'
           : 'Keine Wortpaare sicher erkannt. Bitte versuche ein anderes Foto.';
@@ -125,6 +179,8 @@ export class BookImportComponent implements OnChanges {
     this.contextChanged.next();
     this.scanning = false;
     this.clearPhoto();
+    this.documentFile = null;
+    this.documentName = '';
     this.rows = null;
     this.error = '';
     this.status = 'Abgebrochen. Eine bereits gestartete KI-Verarbeitung läuft im Hintergrund zu Ende.';

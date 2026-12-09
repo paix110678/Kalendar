@@ -43,6 +43,25 @@ describe('VocabularyService', () => {
     http.verify();
   });
 
+  it('uploads pasted text as a document preview and validates its streamed proposal', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const api = TestBed.inject(VocabularyService);
+    const http = TestBed.inject(HttpTestingController);
+    const events: string[] = [];
+    api.previewDocumentImport(10, 2, new File(['cat - Katze'], 'vokabeln.txt', { type: 'text/plain' }))
+      .subscribe((event) => events.push(event.type));
+    const request = http.expectOne((req) => req.url.endsWith('/imports/document-preview'));
+    expect(request.request.body instanceof FormData).toBe(true);
+    expect((request.request.body as FormData).get('file')).toBeInstanceOf(File);
+    request.flush(
+      'event: result\ndata: {"text":"{\\"items\\":[{\\"foreign\\":\\"cat\\",\\"translation\\":\\"Katze\\",\\"example\\":null}]}"}\n\n'
+        + 'event: done\ndata: {"text":"Fertig"}\n\n',
+      { headers: new HttpHeaders({ 'Content-Type': 'text/event-stream' }) },
+    );
+    expect(events).toEqual(['result', 'done']);
+    http.verify();
+  });
+
   it('sends a versioned photo and requests the parent photo with a one-use header token', () => {
       TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
       const api = TestBed.inject(VocabularyService);
@@ -86,8 +105,8 @@ describe('VocabularyService', () => {
     };
     api.lessons(10).subscribe();
     check(`${base}/lessons`, 'GET', undefined, []);
-    api.createLesson(10, 'Englisch', 'Tiere').subscribe();
-    check(`${base}/lessons`, 'POST', { language: 'Englisch', title: 'Tiere' }, { id: 2 });
+    api.createLesson(10, 'Englisch', 'Tiere', '6b').subscribe();
+    check(`${base}/lessons`, 'POST', { language: 'Englisch', class_name: '6b', title: 'Tiere' }, { id: 2 });
     api.words(10, 2).subscribe();
     check(`${base}/lessons/2/words`, 'GET', undefined, []);
     api.addWords(10, 2, [word]).subscribe();

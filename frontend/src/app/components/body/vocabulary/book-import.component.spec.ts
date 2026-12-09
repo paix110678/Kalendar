@@ -9,11 +9,15 @@ import { BookImportComponent } from './book-import.component';
 describe('BookImportComponent', () => {
   let fixture: ComponentFixture<BookImportComponent>;
   let changes: Subject<void>;
-  let service: { previewImport: ReturnType<typeof vi.fn>; addWords: ReturnType<typeof vi.fn> };
+  let service: {
+    previewImport: ReturnType<typeof vi.fn>;
+    previewDocumentImport: ReturnType<typeof vi.fn>;
+    addWords: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
     changes = new Subject<void>();
-    service = { previewImport: vi.fn(), addWords: vi.fn() };
+    service = { previewImport: vi.fn(), previewDocumentImport: vi.fn(), addWords: vi.fn() };
     await TestBed.configureTestingModule({
       imports: [BookImportComponent],
       providers: [
@@ -58,6 +62,20 @@ describe('BookImportComponent', () => {
     component.save();
     expect(component.error).toContain('bereits vorhanden');
     expect(component.rows).toHaveLength(1);
+  });
+
+  it('turns pasted text into editable proposals and saves only after confirmation', () => {
+    service.previewDocumentImport.mockReturnValue(of(
+      { type: 'status', text: 'Warte' },
+      { type: 'result', items: [{ foreign: 'cat', translation: 'Katze', example: null }] },
+      { type: 'done' },
+    ));
+    const component = fixture.componentInstance;
+    component.sourceText = 'cat - Katze';
+    component.scanText();
+    expect(service.previewDocumentImport).toHaveBeenCalledWith(10, 2, expect.any(File));
+    expect(component.rows?.[0]).toEqual({ foreign: 'cat', translation: 'Katze', example: '' });
+    expect(service.addWords).not.toHaveBeenCalled();
   });
 
   it('does not present a proposal when the stream fails before completion', () => {

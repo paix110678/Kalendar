@@ -1,9 +1,11 @@
 # Handschriftlicher Vokabeltrainer – Architekturentwurf
 
-**Status:** Umsetzung begonnen. Im Vokabeltrainer können Erwachsene für ein
-Kind Lektionen und Wortpaare anlegen, Wortpaare bearbeiten oder aus der
-Lektion entfernen und einen Lehrer je Sprache auswählen. Kinder und
-Jugendliche sehen die Daten ihres eigenen Profils. Lektionstitel und
+**Status:** Im Vokabeltrainer können Erwachsene für ein Kind Vokabelsammlungen
+mit Fach/Sprache, Klasse, Titel und Anlegezeit erstellen. Wortpaare lassen sich
+manuell, aus einem Foto, eingefügtem Text sowie TXT-, PDF- oder DOCX-Dateien
+importieren; vor dem Speichern kann jede erkannte Zeile geprüft und bearbeitet
+werden. Gespeicherte Wortpaare bleiben einzeln bearbeitbar. Kinder und
+Jugendliche sehen die Daten ihres eigenen Profils. Klassen, Sammlungsnamen und
 Wortpaare werden verschlüsselt gespeichert; entfernte Wortpaare bleiben
 verschlüsselt im Verlauf. Fünf fällige Wörter können auf Papier geübt und
 anschließend selbst bewertet werden; der Kastenstand wird beim Abschluss
@@ -30,11 +32,13 @@ für die Abnahme; noch nicht umgesetzte Regeln können angepasst werden.
    die Auswahl oder Erstellung der Fragen. Für eine Übung wird der Lehrer
    beim Start festgehalten; spätere Änderungen gelten für neue Übungen.
    Wiederholungen behalten den Lehrer der ursprünglichen Vorlage.
-2. Im **Vokabeltrainer** ein Familienmitglied und eine Lektion auswählen.
-   Mindestens fünf unterschiedliche Wortpaare für dieselbe Sprache anlegen.
-   Alternativ unter **Vokabelseite fotografieren** eine Seite auswählen oder
-   aufnehmen, **Vokabeln erkennen** wählen, die Vorschläge korrigieren und
-   ausdrücklich speichern. Das Buchfoto wird nicht dauerhaft gespeichert.
+   Vor dem Import werden Fach/Sprache, Klasse und Titel festgelegt. Die
+   Sammlung erhält beim Speichern automatisch eine Anlegezeit.
+2. Im **Vokabeltrainer** ein Familienmitglied auswählen und eine Sammlung
+   mit Fach/Sprache, Klasse und Titel anlegen. Wortpaare lassen sich manuell
+   eingeben oder über Foto, eingefügten Text, TXT, PDF und DOCX vorschlagen.
+   Prüfe und bearbeite jede Zeile und speichere die Sammlung ausdrücklich.
+   Quelldateien werden nicht dauerhaft gespeichert.
 3. **Neue Übung starten** wählen und die fünf Übersetzungen nummeriert auf
    Papier schreiben.
 4. Entweder **Lösungen anzeigen** und selbst bewerten oder ein Foto aufnehmen
@@ -279,7 +283,7 @@ Abschlusskennung und die verschlüsselte Anfrage für sichere Wiederholungen.
 | `vocab_family_settings` | Eine Zeile je Familie mit `timezone`; zunächst `Europe/Berlin`. Eine spätere Änderung gilt ab Umstellung, abgeschlossene Versuche behalten ihr gespeichertes Kalenderdatum. |
 | `vocab_settings` | `profile_id`, `language`, `agent_id`; eindeutig je Profil und Sprache. `agent_id` darf leer sein; dann wird ein eingebauter Standard-Lehrer verwendet. |
 | `vocab_levels` | `profile_id`, `language`, `teacher_key`, `level`; eindeutig je Profil/Sprache/Lehrer, mit Standardwert 5. |
-| `vocab_lessons` | `id`, `profile_id`, `language`, `encrypted_title`, `created_at`; Lektion/Klassenarbeit. |
+| `vocab_lessons` | `id`, `profile_id`, `language`, `encrypted_title`, `created_at`; Sammlung. Der verschlüsselte Inhalt von `encrypted_title` enthält Titel und Klasse; ältere Sammlungen ohne Klasse werden als nicht zugeordnet angezeigt. |
 | `vocab_words` | `id`, `lesson_id`, `profile_id`, `language`, `encrypted_content`, `box_level`, `due_date`, `archived_at`; verschlüsselter Inhalt: Ausgangswort, Übersetzung, optionaler Beispielsatz und Wortkategorien. |
 | `vocab_word_events` | `id`, `word_id`, `profile_id`, `type`, `encrypted_snapshot`, `created_at`; bestätigte Anlage und spätere Änderungen als Versionen für die Neuberechnung. |
 | `vocab_tests` | `id`, `profile_id`, `language`, `encrypted_snapshot`, `created_at`, `last_completed_date`; verschlüsselte Vorlage mit Wörtern, Lehrer und optionalem Schwerpunkt. |
@@ -324,8 +328,9 @@ abgeschlossener Versuch bestehen; neue Starts und Abschlüsse laufen unter
 
 ## 6. API-Entwurf
 
-Die folgende Liste beschreibt die geplante API. Implementiert sind Lehrerwahl,
-Lektionen, Wortverwaltung, Buchfoto-Import und die manuelle Fünferübung mit Verlauf. Die Pfade
+Die folgende Liste beschreibt die API. Implementiert sind Lehrerwahl,
+Vokabelsammlungen mit Klasse/Titel/Zeit, Wortverwaltung, Foto- und
+Dokumentimport sowie die manuelle Fünferübung mit Verlauf. Die Pfade
 beginnen mit `/api/vocabulary`. Die vorhandene Sitzungs-,
 Familien- und CSRF-Prüfung gilt; `profile_id` wird bei jedem Zugriff gegen
 das Konto geprüft. Erwachsene dürfen ihre Familienprofile verwalten;
@@ -338,9 +343,10 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | --- | --- |
 | `GET/PUT /profiles/{profile_id}/settings/{language}` | Lehrer lesen bzw. durch Erwachsene ändern. |
 | `GET/PUT /settings` | Familienzeitzone lesen bzw. durch Erwachsene ändern. |
-| `GET/POST /profiles/{profile_id}/lessons` | Lektionen auflisten/anlegen: `{language, title}`. |
+| `GET/POST /profiles/{profile_id}/lessons` | Sammlungen auflisten/anlegen: `{language, class_name, title}`; Klassenname höchstens 50 Zeichen, Zeit wird serverseitig ergänzt. |
 | `GET /profiles/{profile_id}/lessons/{lesson_id}/words` | Wörter und Kastenstand auflisten. |
 | `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/preview` | Nur Erwachsene; `multipart/form-data` mit `image`, JPEG/PNG bis 2 MiB. SSE mit `status`, `result`, `error`, `done`; temporärer KI-Vorschlag, noch keine Wörter speichern. |
+| `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/document-preview` | Nur Erwachsene; `multipart/form-data` mit `file`, TXT, PDF oder DOCX bis 5 MiB. Text höchstens 30.000 Zeichen, PDF höchstens 30 Seiten; SSE-Vorschläge werden nicht vor der ausdrücklichen Bestätigung gespeichert. |
 | `POST /profiles/{profile_id}/lessons/{lesson_id}/words` | Kontrollierte Wortpaare bestätigen und speichern: `{items: [...]}`; alternativ manuelle Eingabe. |
 | `PUT/DELETE /profiles/{profile_id}/words/{word_id}` | Wort bearbeiten bzw. archivieren; Testhistorie bleibt erhalten. |
 | `POST /profiles/{profile_id}/tests` | `{language}`: fünf fällige, unterschiedliche Wortpaare auswählen und Entwurf anlegen; bei weniger als fünf Konflikt melden. KI-Fragen und Vorschläge folgen später. |
@@ -446,6 +452,10 @@ serverseitig auch nach dem Parsen durchgesetzt.
 
 Leere oder unsichere Erkennung wird angezeigt und kann korrigiert werden.
 Die Kontrolle zeigt Quelle und Zielsprache. Keine automatische Übernahme.
+DOCX- und PDF-Dateien werden nur zur Textextraktion verarbeitet. Bildbasierte,
+gescannte PDF-Seiten ohne Textebene müssen über den Fotoimport hinzugefügt
+werden. Eingefügter Text wird ebenfalls vorübergehend als TXT verarbeitet;
+Importdateien werden nicht dauerhaft aufbewahrt.
 
 ### 7.2 Neue Vokabelvorschläge zum Auffüllen
 

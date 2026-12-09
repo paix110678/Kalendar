@@ -41,12 +41,18 @@ def _validate_language(value: str) -> str:
 
 class LessonPayload(BaseModel):
     language: str = Field(min_length=1, max_length=50)
+    class_name: str = Field(default="", max_length=50)
     title: str = Field(min_length=1, max_length=100)
 
     @field_validator("language")
     @classmethod
     def valid_language(cls, value: str) -> str:
         return _validate_language(value)
+
+    @field_validator("class_name")
+    @classmethod
+    def trim_class_name(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("title")
     @classmethod
@@ -245,12 +251,16 @@ def _existing_word_keys(conn, profile_id: int, lesson_id: int, excluded_id: int 
     return {_word_key(_word_content(row["encrypted_content"])) for row in rows}
 
 
-def _lesson_title(value: str) -> str:
+def _lesson_data(value: str) -> dict[str, str]:
     data = _decrypt(value)
     if not isinstance(data.get("title"), str) or not data["title"].strip():
         logger.error("Gespeicherte Lektionsdaten sind ungültig.")
         raise HTTPException(status_code=503, detail="Vokabeldaten konnten nicht gelesen werden.")
-    return data["title"]
+    class_name = data.get("class_name", "")
+    if not isinstance(class_name, str):
+        logger.error("Gespeicherte Klassenzuordnung ist ungültig.")
+        raise HTTPException(status_code=503, detail="Vokabeldaten konnten nicht gelesen werden.")
+    return {"title": data["title"], "class_name": class_name}
 
 
 def _language(value: str) -> str:
@@ -323,11 +333,14 @@ def list_lessons(profile_id: int, actor: AccountContext = Depends(require_authen
         rows = conn.execute(
             "SELECT * FROM vocab_lessons WHERE profile_id = ? ORDER BY id", (profile_id,)
         ).fetchall()
-        return [
-            {"id": row["id"], "language": row["language"],
-             "title": _lesson_title(row["encrypted_title"]), "created_at": row["created_at"]}
-            for row in rows
-        ]
+        result = []
+        for row in rows:
+            data = _lesson_data(row["encrypted_title"])
+            result.append({
+                "id": row["id"], "language": row["language"], **data,
+                "created_at": row["created_at"],
+            })
+        return result
     finally:
         conn.close()
 
@@ -341,7 +354,9 @@ def create_lesson(profile_id: int, payload: LessonPayload, actor: AccountContext
         created_at = datetime.now(timezone.utc).isoformat()
         cursor = conn.execute(
             "INSERT INTO vocab_lessons (profile_id, language, encrypted_title, created_at) VALUES (?, ?, ?, ?)",
-            (profile_id, payload.language, _encrypt({"title": payload.title}), created_at),
+            (profile_id, payload.language, _encrypt({
+                "title": payload.title, "class_name": payload.class_name,
+            }), created_at),
         )
         conn.commit()
         return {"id": cursor.lastrowid, **payload.model_dump(), "created_at": created_at}
@@ -417,6 +432,26 @@ async def preview_import(
     finally:
         conn.close()
     content = await vocabulary_import.read_photo(request)
+    return _import_response(vocabulary_import.extract_words(content, language))
+
+
+@router.post("/profiles/{profile_id}/lessons/{lesson_id}/imports/document-preview")
+async def preview_document_import(
+    profile_id: int, lesson_id: int, request: Request,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        language = _lesson(conn, profile_id, lesson_id)["language"]
+    finally:
+        conn.close()
+    extension, content = await vocabulary_import.read_document(request)
+    text = await asyncio.to_thread(vocabulary_import.extract_document_text, extension, content)
+    return _import_response(vocabulary_import.extract_words_from_text(text, language))
+
+
+def _import_response(extract):
     events: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
 
     async def work():
@@ -424,7 +459,7 @@ async def preview_import(
         try:
             await inference_gate.acquire()
             acquired = True
-            async for event in vocabulary_import.extract_words(content, language):
+            async for event in extract:
                 await events.put(event)
         except asyncio.CancelledError:
             raise
@@ -434,14 +469,14 @@ async def preview_import(
             await events.put(("error", error.detail))
         except Exception:
             logger.exception("Vokabelimport fehlgeschlagen.")
-            await events.put(("error", "Die Vokabelseite konnte nicht gelesen werden. Bitte versuche es erneut."))
+            await events.put(("error", "Der Vokabelimport ist fehlgeschlagen. Bitte versuche es erneut."))
         finally:
             if acquired:
                 inference_gate.release()
             await events.put(None)
 
     async def stream():
-        yield _sse("status", "Das Foto wartet auf die lokale KI.")
+        yield _sse("status", "Der Vokabelimport wartet auf die lokale KI.")
         task = asyncio.create_task(work())
         _import_tasks.add(task)
         task.add_done_callback(_import_tasks.discard)

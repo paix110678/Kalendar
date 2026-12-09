@@ -6,7 +6,12 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.11`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.12`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.12
+
+- Vokabelsammlungen können mit Fach/Sprache, Klasse und Titel angelegt werden; die Anlegezeit wird angezeigt.
+- Vokabelvorschläge aus Fotos, eingefügtem Text, TXT, PDF und DOCX lassen sich vor dem Speichern prüfen und bearbeiten. Quelldateien werden nicht dauerhaft gespeichert.
 
 ## Version 1.4.11
 

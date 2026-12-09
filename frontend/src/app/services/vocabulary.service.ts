@@ -5,6 +5,7 @@ import { Observable, switchMap } from 'rxjs';
 export interface VocabularyLesson {
   id: number;
   language: string;
+  class_name: string;
   title: string;
   created_at: string;
 }
@@ -103,8 +104,10 @@ export class VocabularyService {
   lessons(profile: number) {
     return this.http.get<VocabularyLesson[]>(`${this.base}/profiles/${profile}/lessons`);
   }
-  createLesson(profile: number, language: string, title: string) {
-    return this.http.post<VocabularyLesson>(`${this.base}/profiles/${profile}/lessons`, { language, title });
+  createLesson(profile: number, language: string, title: string, className = '') {
+    return this.http.post<VocabularyLesson>(`${this.base}/profiles/${profile}/lessons`, {
+      language, class_name: className, title,
+    });
   }
   words(profile: number, lesson: number) {
     return this.http.get<VocabularyWord[]>(`${this.base}/profiles/${profile}/lessons/${lesson}/words`);
@@ -115,9 +118,21 @@ export class VocabularyService {
   previewImport(profile: number, lesson: number, image: File): Observable<ImportEvent> {
     const form = new FormData();
     form.append('image', image, image.name);
+    return this.readImportEvents(this.streamEvents(
+      `${this.base}/profiles/${profile}/lessons/${lesson}/imports/preview`, form,
+    ));
+  }
+  previewDocumentImport(profile: number, lesson: number, file: File): Observable<ImportEvent> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.readImportEvents(this.streamEvents(
+      `${this.base}/profiles/${profile}/lessons/${lesson}/imports/document-preview`, form,
+    ));
+  }
+  private readImportEvents(stream: Observable<{ type: string; text: string }>): Observable<ImportEvent> {
     return new Observable<ImportEvent>((subscriber) => {
       let hasResult = false;
-      const subscription = this.streamEvents(`${this.base}/profiles/${profile}/lessons/${lesson}/imports/preview`, form).subscribe({
+      const subscription = stream.subscribe({
         next: (event) => {
           try {
             if (event.type === 'status') subscriber.next({ type: 'status', text: event.text });

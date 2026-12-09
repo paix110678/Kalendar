@@ -37,6 +37,7 @@ export class VocabularyComponent implements OnInit {
   agents: AiAgent[] = [];
   selectedAgent: number | null = null;
   language = '';
+  className = '';
   title = '';
   rows: { foreign: string; translation: string; example: string }[] = [this.emptyRow()];
   editingWordId: number | null = null;
@@ -101,7 +102,7 @@ export class VocabularyComponent implements OnInit {
     this.agents = [];
     this.agentsLoaded = this.lessonsLoaded = false;
     this.loadingLessons = this.loadingAgents = this.savingLesson = false;
-    this.language = this.title = this.error = this.status = '';
+    this.language = this.className = this.title = this.error = this.status = '';
   }
 
   private resetLesson(): void {
@@ -169,26 +170,27 @@ export class VocabularyComponent implements OnInit {
 
   createLesson(): void {
     const language = this.language.trim();
+    const className = this.className.trim();
     const title = this.title.trim();
     if (!this.isAdult || this.selectedUserId === null || this.savingLesson) return;
-    if (!language || language.length > 50 || !title || title.length > 100) {
-      this.error = 'Bitte Sprache (maximal 50 Zeichen) und Titel (maximal 100 Zeichen) eingeben.';
+    if (language && (language === '.' || language === '..' || /[\/\\\x00-\x1f\x7f-\x9f]/.test(language))) {
+      this.error = 'Der Sprachname darf weder /, \\ oder Steuerzeichen enthalten noch „.“ oder „..“ sein.';
       return;
     }
-    if (language === '.' || language === '..' || /[\/\\\x00-\x1f\x7f-\x9f]/.test(language)) {
-      this.error = 'Der Sprachname darf weder /, \\ oder Steuerzeichen enthalten noch „.“ oder „..“ sein.';
+    if (!language || language.length > 50 || !className || className.length > 50 || !title || title.length > 100) {
+      this.error = 'Bitte Fach/Sprache und Klasse (je maximal 50 Zeichen) sowie einen Titel (maximal 100 Zeichen) eingeben.';
       return;
     }
     this.error = this.status = '';
     this.savingLesson = true;
-    this.vocabulary.createLesson(this.selectedUserId, language, title).pipe(
+    this.vocabulary.createLesson(this.selectedUserId, language, title, className).pipe(
       takeUntil(this.profileChanged), takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: (lesson) => {
         this.savingLesson = false;
         this.lessons = [...this.lessons, lesson];
         this.lessonsLoaded = true;
-        this.language = this.title = '';
+        this.language = this.className = this.title = '';
         this.selectLesson(lesson.id);
         this.status = 'Lektion angelegt.';
       },

@@ -5,11 +5,14 @@ import io
 import json
 from threading import Barrier
 from uuid import uuid4
+import zipfile
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 import pytest
 from PIL import Image
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from starlette.requests import Request
 
 import backup_service
@@ -50,6 +53,96 @@ def api(tmp_path, monkeypatch):
 
 def account(role, db, profile_id=None):
     return AccountContext(1, "family", "test@example.invalid", "Test", role, profile_id, False, db)
+
+
+def _docx_with_text(text: str) -> bytes:
+    document = (
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>'
+    )
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr("word/document.xml", document)
+    return output.getvalue()
+
+
+def _pdf_with_text(text: str, pages: int = 1) -> bytes:
+    writer = PdfWriter()
+    for _ in range(pages):
+        page = writer.add_blank_page(width=100, height=100)
+        font = DictionaryObject({
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        })
+        page[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font}),
+        })
+        content = DecodedStreamObject()
+        content.set_data(f"BT /F1 12 Tf 10 50 Td ({text}) Tj ET".encode())
+        page[NameObject("/Contents")] = content
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def test_document_import_extracts_text_formats_and_rejects_empty_or_invalid_documents():
+    assert vocabulary_import.extract_document_text(".txt", b"cat - Katze\r\ndog - Hund") == "cat - Katze\r\ndog - Hund"
+    assert vocabulary_import.extract_document_text(".docx", _docx_with_text("cat - Katze")) == "cat - Katze"
+    assert vocabulary_import.extract_document_text(".pdf", _pdf_with_text("cat - Katze")) == "cat - Katze"
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    pdf = io.BytesIO()
+    writer.write(pdf)
+    with pytest.raises(HTTPException) as empty_pdf:
+        vocabulary_import.extract_document_text(".pdf", pdf.getvalue())
+    assert empty_pdf.value.status_code == 422
+    with pytest.raises(HTTPException) as invalid_docx:
+        vocabulary_import.extract_document_text(".docx", b"not a docx")
+    assert invalid_docx.value.status_code == 422
+    with pytest.raises(HTTPException) as invalid_text:
+        vocabulary_import.extract_document_text(".txt", b"bad \xff text")
+    assert invalid_text.value.status_code == 422
+    with pytest.raises(HTTPException) as too_many_pages:
+        vocabulary_import.extract_document_text(".pdf", _pdf_with_text("cat", pages=31))
+    assert too_many_pages.value.status_code == 422
+    with pytest.raises(HTTPException) as text_too_long:
+        vocabulary_import.extract_document_text(".txt", b"a" * 30_001)
+    assert text_too_long.value.status_code == 413
+
+
+def test_document_import_is_scoped_and_keeps_collection_metadata_encrypted(api, monkeypatch):
+    client, actor, family, other = api
+    profile = "/api/vocabulary/profiles/10"
+    lesson = client.post(
+        f"{profile}/lessons",
+        json={"language": "Englisch", "class_name": "6b", "title": "Tiere"},
+    )
+    assert lesson.status_code == 201
+    assert lesson.json()["class_name"] == "6b"
+    assert lesson.json()["created_at"]
+    conn = database.get_db_connection(family)
+    encrypted_title = conn.execute("SELECT encrypted_title FROM vocab_lessons").fetchone()[0]
+    assert vocabulary_router._lesson_data(encrypted_title) == {"title": "Tiere", "class_name": "6b"}
+    assert encrypted_title != json.dumps({"title": "Tiere", "class_name": "6b"})
+    conn.close()
+
+    prompts = []
+    async def fake_ollama(prompt, *, json_schema):
+        prompts.append(prompt)
+        yield json.dumps({"items": [{
+            "foreign": "cat", "translation": "Katze", "example": None,
+        }]})
+    monkeypatch.setattr(homework, "stream_ollama", fake_ollama)
+    endpoint = f"{profile}/lessons/{lesson.json()['id']}/imports/document-preview"
+    response = client.post(endpoint, files={"file": ("vocab.txt", b"cat - Katze", "text/plain")})
+    assert response.status_code == 200 and "cat - Katze" in prompts[0]
+    assert "result" in response.text and "cat" in response.text
+
+    actor[0] = account("adult", other)
+    denied = client.post(endpoint, files={"file": ("vocab.txt", b"cat - Katze", "text/plain")})
+    assert denied.status_code == 404
 
 
 def test_family_inbox_events_isolation_acknowledgements_and_backup(api):

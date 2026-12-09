@@ -12,6 +12,23 @@
     <p>Achte auf gute Beleuchtung und darauf, dass beide Spalten vollständig und lesbar sind.</p>
     <button class="primary" type="button" (click)="scan()" [disabled]="busy">Vokabeln erkennen</button>
   }
+  <div class="text-import">
+    <h3>Text oder Dokument importieren</h3>
+    <p>Du kannst eine Liste einfügen oder eine TXT-, PDF- oder DOCX-Datei auswählen. Bilder bitte oben importieren.</p>
+    <label>Vokabeltext
+      <textarea [(ngModel)]="sourceText" maxlength="30000" rows="5" [disabled]="busy"
+        placeholder="cat - Katze&#10;dog - Hund"></textarea>
+    </label>
+    <button class="secondary" type="button" (click)="scanText()" [disabled]="busy || !sourceText.trim()">Vokabeln aus Text erkennen</button>
+    <label class="photo-button">TXT-, PDF- oder DOCX-Datei auswählen
+      <input type="file" accept=".txt,text/plain,.pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        (change)="readDocument($event)" [disabled]="busy">
+    </label>
+    @if (documentName) {
+      <p>{{ documentName }}</p>
+      <button class="secondary" type="button" (click)="scanDocument()" [disabled]="busy">Vokabeln aus Datei erkennen</button>
+    }
+  </div>
   @if (status) { <p role="status">{{ status }}</p> }
   @if (error) { <p class="error" role="alert">{{ error }}</p> }
   @if (scanning) {

@@ -38,31 +38,38 @@
           <label>Lektion auswählen
             <select [ngModel]="selectedLesson?.id" (ngModelChange)="selectLesson($event)">
               @for (lesson of lessons; track lesson.id) {
-                <option [ngValue]="lesson.id">{{ lesson.language }} · {{ lesson.title }}</option>
+              <option [ngValue]="lesson.id">{{ lesson.language }} · {{ lesson.class_name || 'Klasse nicht festgelegt' }} · {{ lesson.title }}</option>
               }
             </select>
           </label>
         }
         @if (isAdult) {
           <div class="editor">
-            <h3>Neue Lektion</h3>
+            <h3>Neue Vokabelsammlung</h3>
             <div class="fields">
-              <label>Sprache
-                <input [(ngModel)]="language" maxlength="50" placeholder="Zum Beispiel Englisch" aria-describedby="language-hint" [disabled]="savingLesson">
+              <label>Fach / Sprache
+                <input [(ngModel)]="language" maxlength="50" placeholder="Zum Beispiel Englisch" [disabled]="savingLesson">
+              </label>
+              <label>Klasse
+                <input [(ngModel)]="className" maxlength="50" placeholder="Zum Beispiel 6b" [disabled]="savingLesson">
               </label>
               <label>Titel
                 <input [(ngModel)]="title" maxlength="100" placeholder="Zum Beispiel Tiere" [disabled]="savingLesson">
               </label>
             </div>
-            <p id="language-hint" class="notice">Keine Schrägstriche oder Steuerzeichen; „.“ und „..“ sind nicht erlaubt.</p>
+            <p class="notice">Fach und Klasse werden vor dem Import gespeichert. Das Fach entspricht der Sprache der Vokabeln.</p>
             <button type="button" class="primary" (click)="createLesson()" [disabled]="savingLesson || !lessonsLoaded || !language.trim() || !title.trim()">
-              {{ savingLesson ? 'Wird gespeichert …' : 'Lektion anlegen' }}
+              {{ savingLesson ? 'Wird gespeichert …' : 'Sammlung anlegen' }}
             </button>
           </div>
         }
       </section>
 
       @if (selectedLesson; as lesson) {
+        <p class="notice lesson-meta">
+          {{ lesson.language }} · {{ lesson.class_name || 'Klasse noch nicht zugeordnet' }} ·
+          Angelegt am {{ lesson.created_at | date:'dd.MM.yyyy, HH:mm' }}
+        </p>
         @if (selectedUserId !== null) {
           <app-vocabulary-training [profileId]="selectedUserId" [language]="lesson.language" [isAdult]="isAdult" [teacherId]="settings?.agent_id"></app-vocabulary-training>
         }

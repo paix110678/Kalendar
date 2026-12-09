@@ -18,6 +18,7 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Lernniveau je Profil, Sprache und Lehrer für KI-Erklärungen berechnen.
 - [x] Nachträgliches Richtigstellen mit protokollierter Bewertung und Neuberechnung ergänzen.
 - [x] Eltern-Posteingang mit getrennten Bestätigungen ergänzen.
+- [x] Vokabelsammlungen mit Fach/Sprache, Klasse und Titel sowie geprüftem Import aus Foto, Text, TXT, PDF und DOCX ergänzen.
 - [ ] Niveauabhängige Wortvorschläge ergänzen.
 
 ## KI-Agenten in den Einstellungen
@@ -36,6 +37,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Adaptives Lernniveau und nachträgliche Korrekturen mit Neuberechnung ergänzen.
 - [x] Familien-Posteingang mit getrennten Bestätigungen und atomaren Nachrichten zu Übungsabschlüssen, Korrekturen und Belohnungen bereitstellen.
 - [ ] Vokabeltrainer und lokale KI auf dem Raspberry Pi praktisch prüfen.
+
+## Version 1.4.12 – Vokabelsammlungen und Dokumentimport
+
+- [x] Vokabelsammlungen mit Fach/Sprache, Klasse, Titel und Anlegezeit ergänzen; Metadaten verschlüsselt speichern.
+- [x] Vokabeln aus Foto, eingefügtem Text sowie TXT-, PDF- und DOCX-Dateien vorschlagen und vor dem Speichern zeilenweise prüfen und bearbeiten.
+- [x] Quelldateien nur zur Verarbeitung verwenden; Backend- und Frontendtests sowie Produktionsbuild lokal prüfen.
+- [ ] Vokabelimport und lokale KI auf dem Raspberry Pi praktisch prüfen.
 
 ## Version 1.4.9 – Robusteres Pi-Deployment
 

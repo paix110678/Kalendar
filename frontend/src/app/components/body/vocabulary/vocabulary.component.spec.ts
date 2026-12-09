@@ -15,7 +15,7 @@ describe('VocabularyComponent', () => {
     status_school: 'GREEN', status_sport: 'BASE', color_code: '#228be6',
     state_code: null, assigned_plan_id: null, is_active: true,
   };
-  const lesson = { id: 1, title: 'Tiere', language: 'Englisch', created_at: '' };
+  const lesson = { id: 1, title: 'Tiere', language: 'Englisch', class_name: '6b', created_at: '' };
   const word = { id: 2, foreign: 'cat', translation: 'Katze', example: null, box_level: 1, due_date: null };
   let fixture: ComponentFixture<VocabularyComponent>;
   let users: BehaviorSubject<User[]>;
@@ -85,6 +85,18 @@ describe('VocabularyComponent', () => {
       expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Sprachname');
     }
     expect(api.createLesson).not.toHaveBeenCalled();
+  });
+
+  it('requires a class before creating a collection and sends its subject, class and title', () => {
+    const component = fixture.componentInstance;
+    component.language = 'Englisch';
+    component.title = 'Tiere';
+    component.createLesson();
+    expect(api.createLesson).not.toHaveBeenCalled();
+    expect(component.error).toContain('Klasse');
+    component.className = '6b';
+    component.createLesson();
+    expect(api.createLesson).toHaveBeenCalledWith(10, 'Englisch', 'Tiere', '6b');
   });
 
   it('sends trimmed word pairs, saves a teacher and edits and confirms deletion', () => {
