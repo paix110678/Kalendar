@@ -2,11 +2,8 @@
   <header class="school-header">
     <div>
       <h1>Schule</h1>
-      <p>Zeugnisse und Ziele</p>
+      <p>Ziele ansehen</p>
     </div>
-    @if (selectedUserId !== null && !editing) {
-      <button type="button" class="add-button" (click)="newReport()" [disabled]="loading || busy" aria-label="Zeugnis hinzufügen">+</button>
-    }
   </header>
 
   <div class="school-content">
@@ -15,97 +12,37 @@
     } @else {
       <label class="child-select">
         Familienmitglied
-        <select [ngModel]="selectedUserId" (ngModelChange)="selectChild($event)" [disabled]="busy">
+        <select [ngModel]="selectedUserId" (ngModelChange)="selectChild($event)">
           @for (child of children; track child.id) {
             <option [ngValue]="child.id">{{ child.name }}</option>
           }
         </select>
       </label>
 
-      <p class="privacy-note">Zeugnisse sind für alle erwachsenen Konten dieser Familie und das zugehörige Kinderkonto sichtbar. Das Foto wird nicht gespeichert.</p>
+      <p class="privacy-note">Hier werden die Ziele aus den Zeugnisdaten angezeigt. Zeugnisse legst du unter Einstellungen → Mitglieder an.</p>
 
       @if (error) {
         <p class="error" role="alert">{{ error }}</p>
       }
-      @if (editing; as draft) {
-        <section class="editor" aria-labelledby="editor-title">
-          <h2 id="editor-title">{{ editingId === null ? 'Neues Zeugnis' : 'Zeugnis und Ziele bearbeiten' }}</h2>
-          <label>
-            Titel
-            <input [(ngModel)]="draft.title" maxlength="100" placeholder="Zum Beispiel Halbjahreszeugnis 2026" [disabled]="busy">
-          </label>
-          <div class="photo-actions">
-            <label class="photo-button">Zeugnis fotografieren
-              <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
-            </label>
-            <label class="photo-button">Bilddatei auswählen
-              <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
-            </label>
-          </div>
-          <p class="hint">Die Texterkennung läuft auf deinem Server. Bitte prüfe den erkannten Text und alle Vorschläge für Fächer und Noten.</p>
-          <label>
-            Erkannter Text
-            <textarea [(ngModel)]="draft.recognized_text" maxlength="30000" rows="7" [disabled]="busy" placeholder="Hier erscheint der Text aus dem Foto."></textarea>
-          </label>
-          <div class="subjects-heading">
-            <h3>Fächer und Zeugnisziele</h3>
-            <button type="button" class="secondary" (click)="addSubject()" [disabled]="busy">Fach hinzufügen</button>
-          </div>
-          @if (subjectSuggestions.length > 0) {
-            <div class="suggestions">
-              <p>Erkannte Vorschläge: @for (subject of subjectSuggestions; track $index) {
-                <span>{{ subject.name }}: {{ subject.grade }}{{ $last ? '' : ', ' }}</span>
-              }</p>
-              <button type="button" class="secondary" (click)="addSuggestions()" [disabled]="busy">Vorschläge übernehmen</button>
-            </div>
-          }
-          @for (subject of draft.subjects; track $index; let index = $index) {
-            <div class="subject-editor">
-              <div class="subject-fields">
-                <label>Fach
-                  <input [(ngModel)]="subject.name" maxlength="100" placeholder="Zum Beispiel Deutsch" [disabled]="busy">
-                </label>
-                <label>Note oder Bewertung
-                  <input [(ngModel)]="subject.grade" maxlength="100" placeholder="Zum Beispiel 2" [disabled]="busy">
-                </label>
-              </div>
-              <label>Ziel für dieses Fach
-                <textarea [(ngModel)]="subject.goal" maxlength="2000" rows="3" placeholder="Was möchtest du erreichen?" [disabled]="busy"></textarea>
-              </label>
-              <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
-            </div>
-          }
-          <div class="actions">
-            <button type="button" class="secondary" (click)="editing = null" [disabled]="busy">Abbrechen</button>
-            <button type="button" class="primary" (click)="saveReport()" [disabled]="busy || !draft.title.trim()">Speichern</button>
-          </div>
-        </section>
-      } @else if (loading) {
-        <p class="notice" role="status">Zeugnisse werden geladen …</p>
-      } @else if (reports.length === 0 && !error) {
-        <p class="notice">Noch kein Zeugnis vorhanden. Über <strong>+</strong> kannst du eines hinzufügen.</p>
+      @if (loading) {
+        <p class="notice" role="status">Ziele werden geladen …</p>
+      } @else if (reportsWithGoals.length === 0 && !error) {
+        <p class="notice">Noch keine Ziele eingetragen.</p>
       } @else {
-        <div class="report-list">
-          @for (report of reports; track report.id) {
-            <article class="report">
+        <div class="goal-list">
+          @for (report of reportsWithGoals; track report.id) {
+            <article class="goal-report">
               <h2>{{ report.title }}</h2>
-              @if (report.subjects.length === 0) {
-                <p>Noch keine Fächer eingetragen.</p>
-              } @else {
-                <ul>
-                  @for (subject of report.subjects; track $index) {
+              <ul>
+                @for (subject of report.subjects; track $index) {
+                  @if (subject.goal.trim()) {
                     <li>
                       <strong>{{ subject.name }}</strong>
-                      @if (subject.grade) { <span> · {{ subject.grade }}</span> }
-                      @if (subject.goal) { <p>{{ subject.goal }}</p> }
+                      <p>{{ subject.goal }}</p>
                     </li>
                   }
-                </ul>
-              }
-              <div class="actions">
-                <button type="button" class="secondary" (click)="editReport(report)" [disabled]="busy">Bearbeiten</button>
-                <button type="button" class="remove" (click)="deleteReport(report)" [disabled]="busy">Löschen</button>
-              </div>
+                }
+              </ul>
             </article>
           }
         </div>

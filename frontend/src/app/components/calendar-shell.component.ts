@@ -16,11 +16,11 @@ import { SchoolComponent } from './body/school/school.component';
 import { HomeworkComponent } from './body/homework/homework.component';
 import { VocabularyComponent } from './body/vocabulary/vocabulary.component';
 import { SportComponent } from './body/sport/sport.component';
+import { FamilyInboxPageComponent } from './body/family-inbox/family-inbox.component';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, map } from 'rxjs';
 import { accountSessionKey } from '../services/session-boundary.service';
 import { CrossTabSessionService } from '../services/cross-tab-session.service';
-import { FamilyInboxComponent } from './family-inbox/family-inbox.component';
 
 @Component({
   selector: 'app-calendar-shell',
@@ -42,7 +42,7 @@ import { FamilyInboxComponent } from './family-inbox/family-inbox.component';
     HomeworkComponent,
     VocabularyComponent,
     SportComponent,
-    FamilyInboxComponent,
+    FamilyInboxPageComponent,
   ],
   templateUrl: './calendar-shell.component.html',
   styleUrls: [
@@ -61,6 +61,7 @@ export class CalendarShellComponent {
   @ViewChild(AuthComponent) public authComponent?: AuthComponent;
   public showAdminPage = false;
   public showAccountProfile = false;
+  public showFamilyInbox = false;
   public showErrorReport = false;
   public activeMenuPage: SideMenuPage | null = null;
   public isCapturingScreenshot = false;
@@ -77,6 +78,7 @@ export class CalendarShellComponent {
     ).subscribe((key) => {
       this.showAdminPage = false;
       this.showAccountProfile = false;
+      this.showFamilyInbox = false;
       this.showErrorReport = false;
       this.activeMenuPage = null;
       this.screenshotVersion++;
@@ -95,8 +97,19 @@ export class CalendarShellComponent {
   public openAdminPage(): void {
     this.showErrorReport = false;
     this.showAccountProfile = false;
+    this.showFamilyInbox = false;
     this.activeMenuPage = null;
     this.showAdminPage = true;
+  }
+
+  public openFamilyInbox(calendarGrid: CalendarGridComponent): void {
+    if (!['admin', 'adult'].includes(this.authService.currentAccount?.role ?? '')) return;
+    this.showErrorReport = false;
+    this.showAccountProfile = false;
+    this.showAdminPage = false;
+    this.showFamilyInbox = true;
+    this.activeMenuPage = null;
+    calendarGrid.showRewardPage = false;
   }
 
   public openMenuPage(page: SideMenuPage, calendarGrid: CalendarGridComponent): void {
@@ -104,6 +117,7 @@ export class CalendarShellComponent {
     this.showErrorReport = false;
     this.showAccountProfile = false;
     this.showAdminPage = false;
+    this.showFamilyInbox = false;
     calendarGrid.showRewardPage = false;
     this.activeMenuPage = page;
   }
@@ -133,6 +147,10 @@ export class CalendarShellComponent {
     }
     if (this.showAccountProfile) {
       this.showAccountProfile = false;
+      return;
+    }
+    if (this.showFamilyInbox) {
+      this.showFamilyInbox = false;
       return;
     }
     this.showAdminPage = false;

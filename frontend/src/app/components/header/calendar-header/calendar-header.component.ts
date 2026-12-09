@@ -37,6 +37,7 @@ export class CalendarHeaderComponent implements OnInit, OnDestroy {
   @Output() adminPageOpened = new EventEmitter<void>();
   @Output() errorReportRequested = new EventEmitter<void>();
   @Output() accountProfileToggled = new EventEmitter<void>();
+  @Output() inboxOpened = new EventEmitter<void>();
   @Output() headerBack = new EventEmitter<void>();
 
   public sysConfig: SystemConfig | null = null;

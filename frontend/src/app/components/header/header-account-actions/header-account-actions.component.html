@@ -1,11 +1,10 @@
 <div class="account-actions">
-  <div class="action-row">
+  <div class="action-row" [class.action-row-four-icons]="canOpenFamilyInbox && canOpenAdmin">
     @if (authService.currentAccount; as account) {
       <div class="account-profile-trigger">
         <button
           type="button"
           class="account-avatar"
-          [style.background-color]="accountColor"
           [attr.aria-expanded]="accountProfileOpen"
           aria-haspopup="dialog"
           aria-controls="account-profile-view"
@@ -14,6 +13,19 @@
           {{ accountInitials }}
         </button>
       </div>
+    } @else {
+      <div class="account-profile-trigger">
+        <span class="account-guest" role="img" aria-label="Benutzer">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8" r="3.25"></circle>
+            <path d="M5 20c.45-3.55 3.1-5.5 7-5.5s6.55 1.95 7 5.5"></path>
+          </svg>
+        </span>
+      </div>
+    }
+
+    @if (canOpenFamilyInbox) {
+      <app-family-inbox (inboxOpened)="inboxOpened.emit()"></app-family-inbox>
     }
 
     <button
@@ -23,7 +35,11 @@
       title="Fehler melden"
       aria-label="Fehler melden"
       [disabled]="isCapturingScreenshot">
-      <span aria-hidden="true">🐞</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3.25 22 21H2L12 3.25Z"></path>
+        <path d="M12 9v5.25"></path>
+        <circle cx="12" cy="17.5" r=".65" fill="currentColor" stroke="none"></circle>
+      </svg>
     </button>
 
     @if (canOpenAdmin) {

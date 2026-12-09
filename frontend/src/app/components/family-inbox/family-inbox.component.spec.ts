@@ -1,93 +1,59 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
-import { throwError } from 'rxjs';
-import { HttpErrorResponse } from '@angular/common/http';
-import { VocabularyService } from '../../services/vocabulary.service';
+import { describe, expect, it } from 'vitest';
 import { FamilyInboxComponent } from './family-inbox.component';
 
 describe('FamilyInboxComponent', () => {
-  const message = {
-    id: 2, profile_id: 10, profile_name: 'Kind', title: 'Übung', body: 'Fertig',
-    created_at: '2026-01-01T10:00:00Z', acknowledged_at: null, attempt_id: 3, has_photo: true,
-  };
-
-  it('loads all pages and confirms only after the server responds', () => {
+  it('shows an envelope with a circular unread count and emits a page-open request', () => {
     TestBed.configureTestingModule({
       imports: [FamilyInboxComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(FamilyInboxComponent);
+    fixture.detectChanges();
     const component = fixture.componentInstance;
     const http = TestBed.inject(HttpTestingController);
+    let opened = false;
+    component.inboxOpened.subscribe(() => { opened = true; });
+
+    fixture.nativeElement.querySelector('.inbox-toggle').click();
+    expect(opened).toBe(true);
+    expect(fixture.nativeElement.querySelector('.inbox-toggle svg')).not.toBeNull();
+
     component.refresh();
-    const first = http.expectOne((request) => request.url.endsWith('/api/messages'));
-    first.flush({ items: [message], next_cursor: 2, open_count: 2 });
-    const second = http.expectOne((request) => request.params.get('cursor') === '2');
-    second.flush({ items: [{ ...message, id: 1 }], next_cursor: null, open_count: 2 });
-    expect(component.items.map((item) => item.id)).toEqual([2, 1]);
-    component.acknowledge(component.items[0]);
-    const acknowledge = http.expectOne((request) => request.url.endsWith('/2/acknowledge'));
-    expect(component.items.length).toBe(2);
-    acknowledge.flush(null, { status: 204, statusText: 'No Content' });
-    http.expectOne((request) => request.url.endsWith('/api/messages')).flush({
-      items: [{ ...message, id: 1 }], next_cursor: null, open_count: 1,
-    });
-    expect(component.items.map((item) => item.id)).toEqual([1]);
+    const request = http.expectOne((req) =>
+      req.url.endsWith('/api/messages') && req.params.get('limit') === '1' && req.params.get('status') === 'open');
+    request.flush({ open_count: 7 });
+    fixture.detectChanges();
+
+    const badge = fixture.nativeElement.querySelector('.inbox-count') as HTMLElement;
+    expect(badge.textContent.trim()).toBe('7');
+    expect(fixture.nativeElement.querySelector('.inbox-toggle').getAttribute('aria-label'))
+      .toContain('7 offene Nachrichten');
     fixture.destroy();
-    http.verify();
+    http.verify({ ignoreCancelled: true });
   });
 
-  it('opens the inbox automatically when the first load finds open messages', () => {
+  it('exposes count-loading errors through the button title and accessible label', () => {
     TestBed.configureTestingModule({
       imports: [FamilyInboxComponent],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     const fixture = TestBed.createComponent(FamilyInboxComponent);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
     fixture.componentInstance.refresh();
-    const http = TestBed.inject(HttpTestingController);
-    http.expectOne((request) => request.url.endsWith('/api/messages')).flush({
-      items: [message], next_cursor: null, open_count: 1,
+    http.expectOne((req) => req.url.endsWith('/api/messages')).flush('offline', {
+      status: 503,
+      statusText: 'Unavailable',
     });
-    expect(fixture.componentInstance.expanded).toBe(true);
-    fixture.destroy();
-    http.verify();
-  });
+    fixture.detectChanges();
 
-  it('reports load, confirmation and expired photo errors and cancels requests on destruction', () => {
-    const photo = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 })));
-    TestBed.configureTestingModule({
-      imports: [FamilyInboxComponent],
-      providers: [
-        provideHttpClient(), provideHttpClientTesting(),
-        { provide: VocabularyService, useValue: { photo } },
-      ],
-    });
-    const fixture = TestBed.createComponent(FamilyInboxComponent);
-    const component = fixture.componentInstance;
-    const http = TestBed.inject(HttpTestingController);
-    component.refresh();
-    http.expectOne((request) => request.url.endsWith('/api/messages')).flush('offline', {
-      status: 503, statusText: 'Unavailable',
-    });
-    expect(component.error).toContain('nicht geladen');
-    component.refresh();
-    http.expectOne((request) => request.url.endsWith('/api/messages')).flush({
-      items: [message], next_cursor: null, open_count: 1,
-    });
-    component.openPhoto(component.items[0]);
-    expect(component.photoError).toContain('nicht mehr verfügbar');
-    component.acknowledge(component.items[0]);
-    http.expectOne((request) => request.url.endsWith('/acknowledge')).flush('offline', {
-      status: 503, statusText: 'Unavailable',
-    });
-    expect(component.error).toContain('nicht bestätigt');
-    expect(component.items.length).toBe(1);
-    component.refresh();
-    const pending = http.expectOne((request) => request.url.endsWith('/api/messages'));
+    const button = fixture.nativeElement.querySelector('.inbox-toggle') as HTMLButtonElement;
+    expect(button.title).toContain('konnte nicht geladen werden');
+    expect(button.getAttribute('aria-label')).toContain('konnte nicht geladen werden');
     fixture.destroy();
-    expect(pending.cancelled).toBe(true);
-    http.verify();
+    http.verify({ ignoreCancelled: true });
   });
 });

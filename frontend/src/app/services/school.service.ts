@@ -11,11 +11,15 @@ export interface SchoolSubject {
 export interface SchoolReport {
   id: number;
   title: string;
+  school_year?: number | null;
+  semester?: 1 | 2 | null;
+  school_class?: string | null;
   recognized_text: string;
   subjects: SchoolSubject[];
 }
 
 export type SchoolReportPayload = Omit<SchoolReport, 'id'>;
+export type SchoolReportWritePayload = Omit<SchoolReportPayload, 'school_year' | 'semester' | 'school_class'>;
 
 @Injectable({ providedIn: 'root' })
 export class SchoolService {
@@ -35,11 +39,11 @@ export class SchoolService {
     );
   }
 
-  createReport(userId: number, report: SchoolReportPayload): Observable<SchoolReport> {
+  createReport(userId: number, report: SchoolReportWritePayload): Observable<SchoolReport> {
     return this.http.post<SchoolReport>(`${this.apiBase}/profiles/${userId}/reports`, report);
   }
 
-  updateReport(userId: number, reportId: number, report: SchoolReportPayload): Observable<SchoolReport> {
+  updateReport(userId: number, reportId: number, report: SchoolReportWritePayload): Observable<SchoolReport> {
     return this.http.put<SchoolReport>(`${this.apiBase}/profiles/${userId}/reports/${reportId}`, report);
   }
 

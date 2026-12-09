@@ -45,6 +45,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Quelldateien nur zur Verarbeitung verwenden; Backend- und Frontendtests sowie Produktionsbuild lokal prüfen.
 - [ ] Vokabelimport und lokale KI auf dem Raspberry Pi praktisch prüfen.
 
+## Version 1.4.13 – Zeugnisse, Posteingang und Agenten
+
+- [x] Zeugnisse in den Einstellungen pro Kind oder Jugendlichen erfassen; Titel aus der ersten OCR-Textzeile vorschlagen und Ziele weiterhin unter Schule anzeigen.
+- [x] Speichern und Abbrechen des Zeugnisformulars an die übergeordnete Aktionsleiste anbinden.
+- [x] Familien-Posteingang als eigene Kalenderansicht und Header-Symbole vereinheitlichen.
+- [x] Fachbereichsvorlagen für KI-Agenten ergänzen.
+- [x] Frontend- und Backendtests sowie Produktionsbuild lokal prüfen.
+
 ## Version 1.4.9 – Robusteres Pi-Deployment
 
 - [x] Modellbereitstellung erst nach erfolgreichem Kalenderstart beginnen und Docker-Compose-Zeitlimit erhöhen.

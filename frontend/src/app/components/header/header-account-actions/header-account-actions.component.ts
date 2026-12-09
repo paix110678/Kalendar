@@ -1,14 +1,13 @@
 import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../../services/auth.service';
-import { CalendarService } from '../../../services/calendar.service';
 import { KALENDAR_VERSION } from '../../../version';
+import { FamilyInboxComponent } from '../../family-inbox/family-inbox.component';
 
 @Component({
   selector: 'app-header-account-actions',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FamilyInboxComponent],
   templateUrl: './header-account-actions.component.html',
   styleUrls: [
     './header-account-actions.component.css',
@@ -17,20 +16,23 @@ import { KALENDAR_VERSION } from '../../../version';
 })
 export class HeaderAccountActionsComponent {
   public readonly authService = inject(AuthService);
-  private readonly calendarService = inject(CalendarService);
-  private readonly users = toSignal(this.calendarService.users$, { initialValue: [] });
 
   @Input() isCapturingScreenshot = false;
   @Input() accountProfileOpen = false;
   @Output() adminPageOpened = new EventEmitter<void>();
   @Output() errorReportRequested = new EventEmitter<void>();
   @Output() accountProfileToggled = new EventEmitter<void>();
+  @Output() inboxOpened = new EventEmitter<void>();
 
   readonly version = KALENDAR_VERSION;
 
   get canOpenAdmin(): boolean {
     const account = this.authService.currentAccount;
     return ['admin', 'adult'].includes(account?.role ?? '') || account?.is_platform_admin === true;
+  }
+
+  get canOpenFamilyInbox(): boolean {
+    return ['admin', 'adult'].includes(this.authService.currentAccount?.role ?? '');
   }
 
   get accountInitials(): string {
@@ -40,8 +42,4 @@ export class HeaderAccountActionsComponent {
     return `${parts[0][0]}${parts.length > 1 ? parts[parts.length - 1][0] : ''}`.toLocaleUpperCase();
   }
 
-  get accountColor(): string {
-    const account = this.authService.currentAccount;
-    return this.users().find((user) => user.id === account?.profile_id)?.color_code ?? '#4c6ef5';
-  }
 }

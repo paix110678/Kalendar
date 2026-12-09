@@ -1,0 +1,87 @@
+<section class="certificates" aria-labelledby="certificates-heading">
+  <div class="section-heading">
+    <h5 id="certificates-heading">Zeugnisse</h5>
+    @if (!editing) {
+      <button type="button" class="add-button" (click)="newReport()" [disabled]="loading || busy"
+        aria-label="Zeugnis hinzufügen" title="Zeugnis hinzufügen">+</button>
+    }
+  </div>
+  <p class="hint">Der Titel wird aus der ersten erkannten Textzeile vorgeschlagen. Bitte prüfe ihn. Das Foto wird nicht gespeichert.</p>
+
+  @if (error) {
+    <p class="error" role="alert">{{ error }}</p>
+  }
+
+  @if (editing; as draft) {
+    <section class="editor" aria-labelledby="certificate-editor-heading">
+      <h6 id="certificate-editor-heading">{{ editingId === null ? 'Neues Zeugnis' : 'Zeugnis bearbeiten' }}</h6>
+      <label>Titel
+        <input [(ngModel)]="draft.title" maxlength="100" placeholder="Wird aus dem Foto übernommen" [disabled]="busy" required>
+      </label>
+      <div class="photo-actions">
+        <label class="photo-button">Zeugnis fotografieren
+          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="readPhoto($event)" [disabled]="busy">
+        </label>
+        <label class="photo-button">Bilddatei auswählen
+          <input type="file" accept="image/jpeg,image/png" (change)="readPhoto($event)" [disabled]="busy">
+        </label>
+      </div>
+      <label class="recognized-text">Erkannter Text
+        <textarea [(ngModel)]="draft.recognized_text" (ngModelChange)="updateTitleFromText($event)"
+          maxlength="30000" rows="5" [disabled]="busy"
+          placeholder="Hier erscheint der Text aus dem Foto."></textarea>
+      </label>
+      <div class="subjects-heading">
+        <h6>Fächer und Zensuren</h6>
+        <button type="button" class="secondary" (click)="addSubject()" [disabled]="busy">Fach hinzufügen</button>
+      </div>
+      @if (subjectSuggestions.length > 0) {
+        <div class="suggestions">
+          <p>Erkannte Vorschläge: @for (subject of subjectSuggestions; track $index) {
+            <span>{{ subject.name }}: {{ subject.grade }}{{ $last ? '' : ', ' }}</span>
+          }</p>
+          <button type="button" class="secondary" (click)="addSuggestions()" [disabled]="busy">Vorschläge übernehmen</button>
+        </div>
+      }
+      @for (subject of draft.subjects; track $index; let index = $index) {
+        <div class="subject-editor">
+          <label>Fach
+            <input [(ngModel)]="subject.name" maxlength="100" placeholder="Zum Beispiel Deutsch" [disabled]="busy" required>
+          </label>
+          <label>Zensur
+            <input [(ngModel)]="subject.grade" maxlength="100" placeholder="Zum Beispiel 2" [disabled]="busy" required>
+          </label>
+          <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
+        </div>
+      }
+      <p class="hint">Speichern oder Abbrechen über die Aktionen am unteren Rand.</p>
+    </section>
+  } @else if (loading) {
+    <p class="notice" role="status">Zeugnisse werden geladen …</p>
+  } @else if (reports.length === 0 && !error) {
+    <p class="notice">Noch kein Zeugnis eingetragen.</p>
+  } @else {
+    <div class="report-list">
+      @for (report of reports; track report.id) {
+        <article class="report">
+          <div class="report-heading">
+            <h6>{{ report.title }}</h6>
+            <div class="actions">
+              <button type="button" class="secondary" (click)="editReport(report)" [disabled]="busy">Bearbeiten</button>
+              <button type="button" class="remove" (click)="deleteReport(report)" [disabled]="busy">Löschen</button>
+            </div>
+          </div>
+          @if (report.subjects.length === 0) {
+            <p class="notice">Noch keine Fächer eingetragen.</p>
+          } @else {
+            <ul>
+              @for (subject of report.subjects; track $index) {
+                <li><strong>{{ subject.name }}</strong>@if (subject.grade) { <span> · {{ subject.grade }}</span> }</li>
+              }
+            </ul>
+          }
+        </article>
+      }
+    </div>
+  }
+</section>

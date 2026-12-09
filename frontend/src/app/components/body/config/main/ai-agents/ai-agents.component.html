@@ -7,6 +7,20 @@
       <input type="text" [(ngModel)]="name" (ngModelChange)="publishActions()"
         maxlength="100" required [disabled]="busy">
     </label>
+    @if (selectedId === null) {
+      <label>
+        <span>Fachbereich</span>
+        <select [(ngModel)]="area" (ngModelChange)="applyArea($event)" [disabled]="busy"
+          aria-describedby="agent-area-hint">
+          <option value="">Fachbereich auswählen</option>
+          <option value="Ernährung">Ernährung</option>
+          <option value="Schule">Schule</option>
+          <option value="Sport">Sport</option>
+          <option value="Finanzen">Finanzen</option>
+        </select>
+      </label>
+      <small id="agent-area-hint">Die passende Beschreibung wird vorgeschlagen und kann anschließend angepasst werden.</small>
+    }
     <label>
       <span>Beschreibung</span>
       <textarea [(ngModel)]="description" (ngModelChange)="publishActions()"

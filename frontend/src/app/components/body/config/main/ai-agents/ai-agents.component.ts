@@ -5,6 +5,15 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AiAgent, ApiService } from '../../../../../services/api.service';
 import { AdminEditorActions } from '../../action-footer/action-footer.component';
 
+type AgentArea = 'Ernährung' | 'Schule' | 'Sport' | 'Finanzen';
+
+const areaDescriptions: Record<AgentArea, string> = {
+  Ernährung: 'Du bist eine freundliche, alltagsnahe Ernährungshilfe für eine Familie. Gib ausgewogene, abwechslungsreiche und altersgerechte Ideen für Mahlzeiten und Snacks. Berücksichtige genannte Vorlieben, Allergien und Unverträglichkeiten; frage bei wichtigen Unklarheiten nach. Stelle keine Diagnosen und gib keine Heilversprechen oder Diäten zur Gewichtsabnahme. Bei gesundheitlichen Fragen verweise an die Eltern oder medizinisches Fachpersonal.',
+  Schule: 'Du bist eine geduldige Lernbegleitung für Kinder und Jugendliche. Erkläre in klaren, altersgerechten Schritten, stelle hilfreiche Rückfragen und gib Hinweise, statt nur fertige Lösungen zu nennen. Passe Erklärungen an Fach und Wissensstand an und ermutige zum eigenen Denken.',
+  Sport: 'Du bist ein motivierender und sicherheitsbewusster Bewegungs- und Sportcoach für Familien. Schlage altersgerechte Übungen vor, erkläre die Technik kurz und passe sie an Erfahrung und Ausrüstung an. Denke an Aufwärmen und Pausen. Fordere nie dazu auf, trotz Schmerzen oder Verletzungen weiterzumachen; verweise bei Beschwerden an die Eltern oder Fachpersonal.',
+  Finanzen: 'Du bist eine ruhige, altersgerechte Finanzlern-Hilfe. Erkläre Budget, Sparen, Preise, Ausgaben und einfache Finanzbegriffe verständlich und praktisch. Gib keine individuelle Anlage-, Kredit- oder Steuerberatung und frage nie nach Konto- oder Zugangsdaten. Ermutige dazu, Eltern bei echten Geldentscheidungen einzubeziehen.',
+};
+
 @Component({
   selector: 'app-ai-agents',
   standalone: true,
@@ -21,6 +30,7 @@ export class AiAgentsComponent implements OnChanges {
 
   private readonly service = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
+  area: AgentArea | '' = '';
   name = '';
   description = '';
   error = '';
@@ -37,11 +47,21 @@ export class AiAgentsComponent implements OnChanges {
 
   resetForm(): void {
     const agent = this.agents.find((item) => item.id === this.selectedId);
+    this.area = '';
     this.name = agent?.name ?? '';
     this.description = agent?.system_prompt ?? '';
     this.error = '';
     this.snapshot = this.formSnapshot();
     this.publishActions();
+  }
+
+  applyArea(area: AgentArea | ''): void {
+    this.area = area;
+    if (area) {
+      this.description = areaDescriptions[area];
+      this.error = '';
+      this.publishActions();
+    }
   }
 
   publishActions(): void {

@@ -20,6 +20,7 @@ import { CalendarService, Category, User } from '../../../../../../services/cale
 import { ToastService } from '../../../../../../services/toast.service';
 import { SessionBoundaryService } from '../../../../../../services/session-boundary.service';
 import { ActionFooterComponent, AdminEditorActions } from '../../../action-footer/action-footer.component';
+import { MemberCertificatesComponent } from './member-certificates.component';
 
 type ConflictAction = '' | 'delete' | 'move';
 
@@ -41,7 +42,7 @@ interface ScheduleEntry extends Omit<PlanSubject, 'event_type_id'> {
 @Component({
   selector: 'app-member-details',
   standalone: true,
-  imports: [CommonModule, FormsModule, ActionFooterComponent],
+  imports: [CommonModule, FormsModule, ActionFooterComponent, MemberCertificatesComponent],
   templateUrl: './member-details.component.html',
   styleUrls: ['./member-details.component.css', './member-details-plan-days.css'],
 })
@@ -103,6 +104,7 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
   private savedProfileSnapshot = '';
   private savedAssignmentSnapshot = '';
   private savedCategories: Category[] = [];
+  private certificateEditorActions: AdminEditorActions | null = null;
 
   private loadedUserId: number | null = null;
   private readonly familyDataSubscription = new Subscription();
@@ -166,9 +168,14 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
         this.stateCode = this.user.state_code;
         this.savedProfileSnapshot = this.profileSnapshot();
       }
+      if (this.user.role !== 'child_10' && this.user.role !== 'child_14') {
+        this.certificateEditorActions = null;
+        this.publishEditorActions();
+      }
       return;
     }
 
+    this.certificateEditorActions = null;
     this.name = this.user.name;
     this.role = this.user.role;
     this.stateCode = this.user.state_code;
@@ -549,15 +556,27 @@ export class MemberDetailsComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   publishEditorActions(): void {
-    const dirty = this.profileSnapshot() !== this.savedProfileSnapshot
+    const profileOrAssignmentDirty = this.profileSnapshot() !== this.savedProfileSnapshot
       || this.assignmentSnapshot() !== this.savedAssignmentSnapshot;
+    const certificateActions = this.certificateEditorActions;
     this.editorActionsChange.emit({
-      dirty,
+      dirty: profileOrAssignmentDirty || certificateActions?.dirty === true,
       canDelete: false,
-      busy: this.profileSaving || this.planApplying,
-      save: () => { void this.saveChanges(); },
-      cancel: () => this.cancelChanges(),
+      busy: this.profileSaving || this.planApplying || certificateActions?.busy === true,
+      save: () => {
+        if (certificateActions?.dirty) certificateActions.save();
+        if (profileOrAssignmentDirty) void this.saveChanges();
+      },
+      cancel: () => {
+        if (certificateActions?.dirty) certificateActions.cancel();
+        if (profileOrAssignmentDirty) this.cancelChanges();
+      },
     });
+  }
+
+  onCertificateEditorActionsChange(actions: AdminEditorActions): void {
+    this.certificateEditorActions = actions;
+    this.publishEditorActions();
   }
 
   private profileSnapshot(): string {

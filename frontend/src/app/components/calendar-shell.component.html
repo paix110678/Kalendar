@@ -6,7 +6,7 @@
         @defer (on immediate) {
           <app-calendar-header
             class="dashboard-frame-capsule"
-            [showHeaderBack]="showErrorReport || showAdminPage || calendarGrid.showRewardPage || showAccountProfile || !!activeMenuPage"
+            [showHeaderBack]="showErrorReport || showAdminPage || calendarGrid.showRewardPage || showAccountProfile || showFamilyInbox || !!activeMenuPage"
             [isCapturingScreenshot]="isCapturingScreenshot"
             [accountProfileOpen]="showAccountProfile"
             [activeUsers]="calendarGrid.activeUsersSignal()"
@@ -15,6 +15,8 @@
               ? 'Fehler melden'
               : showAccountProfile
                 ? 'Kontodetails'
+                : showFamilyInbox
+                  ? 'Posteingang'
                 : showAdminPage
                   ? 'Einstellungen'
                   : calendarGrid.showRewardPage && calendarGrid.selectedUser
@@ -26,12 +28,9 @@
             (adminPageOpened)="calendarGrid.showRewardPage = false; openAdminPage()"
             (errorReportRequested)="openErrorReport()"
             (accountProfileToggled)="toggleAccountProfile()"
+            (inboxOpened)="openFamilyInbox(calendarGrid)"
             (headerBack)="onHeaderBack(calendarGrid)">
           </app-calendar-header>
-
-          @if (account.role === 'admin' || account.role === 'adult') {
-            <app-family-inbox></app-family-inbox>
-          }
 
           <app-side-menu
             [activePage]="activeMenuPage"
@@ -47,11 +46,13 @@
             [screenshotError]="screenshotError"
             (errorReportClosed)="showErrorReport = false"
             (accountProfileClosed)="showAccountProfile = false">
-            <div class="calendar-body" [class.calendar-body-hidden]="showAdminPage || calendarGrid.showRewardPage || !!activeMenuPage">
+            <div class="calendar-body" [class.calendar-body-hidden]="showAdminPage || calendarGrid.showRewardPage || showFamilyInbox || !!activeMenuPage">
               <app-calendar-grid #calendarGrid></app-calendar-grid>
             </div>
 
-            @if (showAdminPage) {
+            @if (showFamilyInbox) {
+              <app-family-inbox-page></app-family-inbox-page>
+            } @else if (showAdminPage) {
               @defer (on immediate) {
                 <app-config
                   [activeUsers]="calendarGrid.activeUsersSignal()"

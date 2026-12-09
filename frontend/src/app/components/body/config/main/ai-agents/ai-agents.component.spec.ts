@@ -61,6 +61,31 @@ describe('AiAgentsComponent', () => {
     expect(fixture.nativeElement.querySelector('textarea').getAttribute('aria-describedby')).toBe(hint.id);
   });
 
+  it('offers the four agent areas and prefills an editable matching description', () => {
+    const component = fixture.componentInstance;
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.value))
+      .toEqual(['', 'Ernährung', 'Schule', 'Sport', 'Finanzen']);
+
+    const examples = [
+      ['Ernährung', 'altersgerechte Ideen für Mahlzeiten'],
+      ['Schule', 'geduldige Lernbegleitung'],
+      ['Sport', 'sicherheitsbewusster Bewegungs- und Sportcoach'],
+      ['Finanzen', 'altersgerechte Finanzlern-Hilfe'],
+    ] as const;
+    for (const [area, phrase] of examples) {
+      component.applyArea(area);
+      expect(component.description).toContain(phrase);
+    }
+
+    component.description = 'Eigene Beschreibung';
+    component.applyArea('');
+    expect(component.description).toBe('Eigene Beschreibung');
+    fixture.componentRef.setInput('selectedId', 3);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('select')).toBeNull();
+  });
+
   it('edits, cancels and preserves the draft on error while busy disables actions', () => {
     fixture.componentRef.setInput('selectedId', 3);
     fixture.detectChanges();

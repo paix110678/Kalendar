@@ -4,4 +4,5 @@ kalender.db
 backend/auth.sqlite3
 backend/families/
 backend/backups/
+backend/vocabulary-photos/
 .notes_key

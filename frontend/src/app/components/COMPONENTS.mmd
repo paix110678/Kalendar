@@ -13,12 +13,15 @@ flowchart TD
   AppHeader --> HeaderControls["app-header-controls<br/>HeaderControlsComponent"]
   Brand --> Logo["app-logo<br/>LogoComponent"]
   Brand --> Account["app-header-account-actions<br/>HeaderAccountActionsComponent"]
+  Account --> InboxButton["app-family-inbox<br/>Posteingang-Symbol und Zähler"]
   Account -. Fehler melden .-> ErrorDialog
   HeaderControls --> ViewMode["app-view-mode-buttons<br/>ViewModeButtonsComponent"]
   HeaderControls --> UserSelector["app-user-selector<br/>UserSelectorComponent"]
   HeaderControls --> Weather["app-weather-widget<br/>WeatherWidgetComponent"]
 
   Main --> Calendar["app-calendar-grid<br/>CalendarGridComponent"]
+  Main --> InboxPage["app-family-inbox-page<br/>body/family-inbox"]
+  InboxButton -. Posteingang öffnen .-> InboxPage
   Calendar --> GridPackage["glc-grid-calendar<br/>Grid-Paket"]
   Calendar --> BlockEditor["app-block-editor<br/>BlockEditorComponent"]
   Main --> Admin["app-config<br/>ConfigComponent"]
@@ -49,6 +52,7 @@ flowchart TD
 
   Details --> Users["app-users<br/>UsersComponent"]
   Users --> MemberDetails["app-member-details<br/>MemberDetailsComponent"]
+  MemberDetails --> MemberCertificates["app-member-certificates<br/>Zeugniseinstellungen"]
   MemberDetails --> ColorPicker["app-color-picker<br/>ColorPickerComponent"]
   Details --> Accounts["app-account-management<br/>config/main/accounts/AccountManagementComponent"]
   Accounts --> AccountDetails["Kontodetails und Einladungsformular"]

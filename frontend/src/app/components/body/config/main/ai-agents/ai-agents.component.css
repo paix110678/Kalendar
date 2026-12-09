@@ -13,7 +13,7 @@
 h3, p { margin: 0; }
 .agent-form { display: grid; gap: 12px; }
 label { display: grid; gap: 4px; font-size: 0.9rem; font-weight: 600; }
-input, textarea {
+input, textarea, select {
   width: min(100%, 420px);
   min-width: 0;
   padding: 8px 12px;
@@ -23,5 +23,5 @@ input, textarea {
   font-weight: 400;
 }
 textarea { resize: vertical; }
-input:focus-visible, textarea:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
 .form-error { color: #a61b1b; }

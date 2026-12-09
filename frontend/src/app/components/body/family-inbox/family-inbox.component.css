@@ -1,0 +1,161 @@
+:host {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.inbox-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  background: #f8f9fa;
+}
+
+.inbox-content {
+  width: min(100%, 900px);
+  margin: 0 auto;
+}
+
+.inbox-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.inbox-header h1 {
+  margin: 0;
+  color: #233750;
+  font-size: clamp(1.35rem, 3vw, 1.8rem);
+}
+
+.inbox-header p {
+  margin: 0.4rem 0 0;
+  color: #52657a;
+}
+
+.inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.inbox-actions button,
+.message button,
+.photo-viewer button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #c8d3df;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #233750;
+  font: inherit;
+  cursor: pointer;
+}
+
+.inbox-actions [aria-pressed="true"] {
+  border-color: #1864ab;
+  background: #e7f5ff;
+}
+
+.open-count {
+  margin: 0 0 0.8rem;
+  color: #52657a;
+  font-size: 0.9rem;
+}
+
+.messages {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.message {
+  padding: 1rem;
+  border: 1px solid #dce2e8;
+  border-radius: 0.75rem;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.message-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.message-heading h2 {
+  margin: 0;
+  color: #233750;
+  font-size: 1.05rem;
+}
+
+.message-heading span {
+  color: #66788a;
+  font-size: 0.85rem;
+}
+
+.message p {
+  margin: 0.65rem 0;
+  white-space: pre-wrap;
+}
+
+.message button {
+  margin: 0.25rem 0.45rem 0 0;
+}
+
+.message .primary {
+  border-color: #1864ab;
+  background: #1864ab;
+  color: #fff;
+}
+
+.empty,
+.error {
+  padding: 0.8rem;
+  border-radius: 0.6rem;
+  background: #fff;
+}
+
+.error {
+  color: #a61e4d;
+}
+
+.photo-viewer {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: rgb(0 0 0 / 75%);
+}
+
+.photo-viewer img {
+  display: block;
+  max-width: min(100%, 900px);
+  max-height: 75vh;
+  object-fit: contain;
+}
+
+@media (max-width: 680px) {
+  .inbox-header {
+    flex-direction: column;
+  }
+
+  .message-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}

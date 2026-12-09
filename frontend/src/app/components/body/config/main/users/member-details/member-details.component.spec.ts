@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiService, PersonEventType, PlanDefinition } from '../../../../../../services/api.service';
 import { CalendarService, User } from '../../../../../../services/calendar.service';
 import { SessionBoundaryService } from '../../../../../../services/session-boundary.service';
+import { SchoolService } from '../../../../../../services/school.service';
+import { AdminEditorActions } from '../../../action-footer/action-footer.component';
 import { MemberDetailsComponent } from './member-details.component';
 
 describe('MemberDetailsComponent', () => {
@@ -113,6 +115,7 @@ describe('MemberDetailsComponent', () => {
             ]),
           },
         },
+        { provide: SchoolService, useValue: { listReports: vi.fn(() => of([])) } },
       ],
     }).compileComponents();
 
@@ -130,6 +133,36 @@ describe('MemberDetailsComponent', () => {
     const field = fixture.nativeElement.querySelector('input[aria-label="Familie des Mitglieds"]') as HTMLInputElement;
     expect(field.value).toBe('Familie Beispiel');
     expect(field.readOnly).toBe(true);
+  });
+
+  it('shows certificate settings for children and teenagers only', () => {
+    expect(fixture.nativeElement.querySelector('app-member-certificates')).not.toBeNull();
+
+    fixture.componentRef.setInput('user', { ...user, role: 'adult' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-member-certificates')).toBeNull();
+
+    fixture.componentRef.setInput('user', { ...user, role: 'child_14' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-member-certificates')).not.toBeNull();
+  });
+
+  it('forwards certificate save and cancel actions to the parent footer', () => {
+    const component = fixture.componentInstance;
+    const published: AdminEditorActions[] = [];
+    const save = vi.fn();
+    const cancel = vi.fn();
+    component.editorActionsChange.subscribe((actions) => published.push(actions));
+    component.onCertificateEditorActionsChange({
+      dirty: true, canDelete: false, save, cancel,
+    });
+
+    const actions = published[published.length - 1];
+    expect(actions.dirty).toBe(true);
+    actions.save();
+    actions.cancel();
+    expect(save).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('does not retain the family name after a session change', () => {

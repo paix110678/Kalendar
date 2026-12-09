@@ -15,6 +15,7 @@ import { ConfigComponent } from './body/config/config.component';
 import { RewardDashboardComponent } from './body/rewards/reward-dashboard/reward-dashboard.component';
 import { CalendarShellComponent } from './calendar-shell.component';
 import { VocabularyComponent } from './body/vocabulary/vocabulary.component';
+import { FamilyInboxPageComponent } from './body/family-inbox/family-inbox.component';
 import { GlobalToastComponent } from './shared/global-toast/global-toast.component';
 
 @Component({
@@ -65,6 +66,9 @@ class TestGlobalToastComponent {}
 @Component({ selector: 'app-vocabulary', standalone: true, template: '' })
 class TestVocabularyComponent {}
 
+@Component({ selector: 'app-family-inbox-page', standalone: true, template: '<h1>Familien-Posteingang</h1>' })
+class TestFamilyInboxPageComponent {}
+
 describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
   const account: AuthAccount = {
     id: 1,
@@ -105,10 +109,10 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     })
       .overrideComponent(CalendarShellComponent, {
         remove: {
-          imports: [CalendarBodyComponent, CalendarGridComponent, ConfigComponent, RewardDashboardComponent, GlobalToastComponent, VocabularyComponent],
+          imports: [CalendarBodyComponent, CalendarGridComponent, ConfigComponent, RewardDashboardComponent, GlobalToastComponent, VocabularyComponent, FamilyInboxPageComponent],
         },
         add: {
-          imports: [TestCalendarBodyComponent, TestCalendarGridComponent, TestConfigComponent, TestRewardDashboardComponent, TestGlobalToastComponent, TestVocabularyComponent],
+          imports: [TestCalendarBodyComponent, TestCalendarGridComponent, TestConfigComponent, TestRewardDashboardComponent, TestGlobalToastComponent, TestVocabularyComponent, TestFamilyInboxPageComponent],
         },
       })
       .overrideComponent(AuthComponent, { set: { template: '' } })
@@ -176,6 +180,23 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     expect(fixture.nativeElement.querySelector('.calendar-body').classList.contains('calendar-body-hidden')).toBe(false);
   });
 
+  it('öffnet den Posteingang als Seite im Hauptbereich und kehrt über Zurück zum Kalender zurück', () => {
+    const inboxButton = fixture.nativeElement.querySelector('.inbox-toggle') as HTMLButtonElement;
+    expect(inboxButton).not.toBeNull();
+    inboxButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.showFamilyInbox).toBe(true);
+    expect(fixture.nativeElement.querySelector('app-family-inbox-page')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.header-title').textContent).toContain('Posteingang');
+    expect(fixture.nativeElement.querySelector('.calendar-body').classList.contains('calendar-body-hidden')).toBe(true);
+
+    click('Zurück');
+    expect(fixture.componentInstance.showFamilyInbox).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-family-inbox-page')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.calendar-body').classList.contains('calendar-body-hidden')).toBe(false);
+  });
+
   it('wechselt aus den Einstellungen in einen Menübereich', async () => {
     fixture.componentInstance.openAdminPage();
     fixture.detectChanges();
@@ -216,12 +237,14 @@ describe('CalendarShellComponent Fehlerbericht-Navigation', () => {
     expect(oldPage).not.toBeNull();
     fixture.componentInstance.screenshotDataUrl = 'data:image/jpeg;base64,private';
     fixture.componentInstance.showAccountProfile = true;
+    fixture.componentInstance.showFamilyInbox = true;
     state.next({ status: 'ready', account: { ...account, id: 2, family_id: 'other' }, error: null });
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.componentInstance.activeMenuPage).toBeNull();
     expect(fixture.componentInstance.showAccountProfile).toBe(false);
+    expect(fixture.componentInstance.showFamilyInbox).toBe(false);
     expect(fixture.componentInstance.screenshotDataUrl).toBeNull();
     expect(fixture.nativeElement.querySelector('app-recipes')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-calendar-grid')).not.toBe(oldCalendar);

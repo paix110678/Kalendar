@@ -34,12 +34,13 @@ def test_reports_are_encrypted_and_restricted_to_parents_and_the_child(tmp_path,
         conn.close()
         parent = actor(db_path, "adult", None)
         child = actor(db_path, "child", 10)
-        payload = school.SchoolReportPayload(
-            title="Halbjahr", recognized_text="Zeugnistext",
+        payload = school.SchoolReportWritePayload(
+            title="Halbjahr", school_year=2026, semester=1, school_class="6b", recognized_text="Zeugnistext",
             subjects=[school.SchoolSubject(name="Deutsch", grade="2", goal="Mehr lesen")],
         )
         report = school.create_report(10, payload, parent)
         assert school.list_reports(10, child) == [report]
+        assert report["school_class"] == "6b"
 
         conn = database.get_db_connection()
         stored = conn.execute("SELECT encrypted_data FROM school_reports").fetchone()[0]
@@ -57,13 +58,40 @@ def test_reports_are_encrypted_and_restricted_to_parents_and_the_child(tmp_path,
 
         updated = school.update_report(
             10, report["id"],
-            school.SchoolReportPayload(title="Halbjahr", subjects=[
-                school.SchoolSubject(name="Deutsch", grade="2", goal="Täglich lesen")
-            ]), child,
+            school.SchoolReportWritePayload(
+                title="Halbjahr", school_year=2026, semester=1, school_class="6b", subjects=[
+                    school.SchoolSubject(name="Deutsch", grade="2", goal="Täglich lesen")
+                ],
+            ), child,
         )
         assert school.list_reports(10, parent) == [updated]
         school.delete_report(10, report["id"], child)
         assert school.list_reports(10, parent) == []
+
+
+def test_legacy_reports_without_new_metadata_are_still_readable(tmp_path, monkeypatch):
+    db_path = tmp_path / "school-legacy.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        legacy = school.SchoolReportPayload(
+            title="Halbjahr", subjects=[school.SchoolSubject(name="Deutsch", grade="2", goal="Mehr lesen")],
+        )
+        encrypted = school.private_data_cipher().encrypt(
+            legacy.model_dump_json(exclude_none=True).encode("utf-8")
+        ).decode("ascii")
+        conn.execute("INSERT INTO school_reports (user_id, encrypted_data) VALUES (?, ?)", (10, encrypted))
+        conn.commit()
+        conn.close()
+
+        report = school.list_reports(10, actor(db_path, "adult", None))[0]
+        assert report["title"] == "Halbjahr"
+        assert "school_year" not in report
+        assert "semester" not in report
+        assert "school_class" not in report
+        assert report["subjects"][0]["goal"] == "Mehr lesen"
 
 
 def test_missing_key_fails_closed(tmp_path, monkeypatch):
@@ -76,7 +104,13 @@ def test_missing_key_fails_closed(tmp_path, monkeypatch):
         conn.commit()
         conn.close()
         with pytest.raises(HTTPException) as error:
-            school.create_report(10, school.SchoolReportPayload(title="Zeugnis"), actor(db_path, "adult", None))
+            school.create_report(
+                10, school.SchoolReportWritePayload(
+                    title="Zeugnis",
+                    subjects=[school.SchoolSubject(name="Deutsch", grade="2")],
+                ),
+                actor(db_path, "adult", None),
+            )
         assert error.value.status_code == 503
 
 
@@ -89,7 +123,13 @@ def test_removing_profile_also_removes_its_school_data(tmp_path, monkeypatch):
         conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
         conn.commit()
         conn.close()
-        school.create_report(10, school.SchoolReportPayload(title="Zeugnis"), actor(db_path, "adult", None))
+        school.create_report(
+            10, school.SchoolReportWritePayload(
+                title="Zeugnis",
+                subjects=[school.SchoolSubject(name="Deutsch", grade="2")],
+            ),
+            actor(db_path, "adult", None),
+        )
         conn = database.get_db_connection()
         try:
             database.delete_user_profile_data(conn, 10)
@@ -162,9 +202,17 @@ def test_http_access_and_validation_do_not_leak_report_data(tmp_path, monkeypatc
     response = client.post(
         "/api/school/profiles/10/reports",
         headers={"X-CSRF-Token": "test"},
-        json={"title": "Zeugnis", "recognized_text": "Privater Zeugnistext", "subjects": []},
+        json={
+            "title": "Zeugnis",
+            "recognized_text": "Privater Zeugnistext",
+            "subjects": [{"name": "Deutsch", "grade": "2"}],
+        },
     )
     assert response.status_code == 201
+    assert response.json()["title"] == "Zeugnis"
+    assert "school_year" not in response.json()
+    assert "semester" not in response.json()
+    assert "school_class" not in response.json()
     active_actor[0] = actor(db_path, "child", 11)
     assert client.get("/api/school/profiles/10/reports").status_code == 404
     active_actor[0] = actor(db_path, "child", 10)
@@ -173,8 +221,22 @@ def test_http_access_and_validation_do_not_leak_report_data(tmp_path, monkeypatc
     invalid = client.post(
         "/api/school/profiles/10/reports",
         headers={"X-CSRF-Token": "test"},
-        json={"title": "", "recognized_text": "Privater Zeugnistext", "subjects": []},
+        json={
+            "title": "",
+            "recognized_text": "Privater Zeugnistext",
+            "subjects": [{"name": "Deutsch", "grade": "2"}],
+        },
     )
     assert invalid.status_code == 422
     assert "Privater Zeugnistext" not in invalid.text
     assert "Privater Zeugnistext" not in capsys.readouterr().out
+
+    missing_grade = client.post(
+        "/api/school/profiles/10/reports",
+        headers={"X-CSRF-Token": "test"},
+        json={
+            "title": "Zeugnis",
+            "subjects": [{"name": "Deutsch", "grade": ""}],
+        },
+    )
+    assert missing_grade.status_code == 422

@@ -35,6 +35,13 @@
     }
   </form>
 
+  @if (user.role === 'child_10' || user.role === 'child_14') {
+    <app-member-certificates
+      [userId]="user.id"
+      (editorActionsChange)="onCertificateEditorActionsChange($event)">
+    </app-member-certificates>
+  }
+
   <section class="plan-section">
     <div class="active-plans-heading">
       <h5>Aktive Pläne</h5>

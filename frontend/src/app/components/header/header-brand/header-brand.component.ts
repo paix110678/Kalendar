@@ -19,4 +19,5 @@ export class HeaderBrandComponent {
   @Output() adminPageOpened = new EventEmitter<void>();
   @Output() errorReportRequested = new EventEmitter<void>();
   @Output() accountProfileToggled = new EventEmitter<void>();
+  @Output() inboxOpened = new EventEmitter<void>();
 }

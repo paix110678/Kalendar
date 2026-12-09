@@ -1,0 +1,48 @@
+<section class="inbox-page" aria-labelledby="inbox-title">
+  <div class="inbox-content">
+    <header class="inbox-header">
+      <div>
+        <h1 id="inbox-title">Familien-Posteingang</h1>
+        <p>Nachrichten zu Übungen, Korrekturen und Belohnungen.</p>
+      </div>
+      <div class="inbox-actions" aria-label="Posteingang filtern">
+        <button type="button" (click)="setMode('open')" [attr.aria-pressed]="mode === 'open'">Offen</button>
+        <button type="button" (click)="setMode('acknowledged')" [attr.aria-pressed]="mode === 'acknowledged'">Bestätigt</button>
+        <button type="button" (click)="refresh()" [disabled]="loading">Aktualisieren</button>
+      </div>
+    </header>
+    <p class="open-count" aria-live="polite">{{ openCount }} offene Nachrichten</p>
+    @if (error) { <p class="error" role="alert">{{ error }}</p> }
+    @if (loading) { <p role="status">Nachrichten werden geladen …</p> }
+    @if (!loading && !error && items.length === 0) {
+      <p class="empty">{{ mode === 'open' ? 'Keine offenen Nachrichten.' : 'Keine bestätigten Nachrichten.' }}</p>
+    }
+    <div class="messages">
+      @for (message of items; track message.id) {
+        <article class="message">
+          <div class="message-heading">
+            <h2>{{ message.title }}</h2>
+            <span>{{ message.profile_name }} · {{ message.created_at | date:'dd.MM.yyyy, HH:mm' }}</span>
+          </div>
+          <p>{{ message.body }}</p>
+          @if (message.has_photo && message.attempt_id) {
+            <button type="button" class="secondary" (click)="openPhoto(message)" [disabled]="photoLoading">Foto ansehen</button>
+          }
+          @if (mode === 'open') {
+            <button type="button" class="primary" (click)="acknowledge(message)" [disabled]="confirming !== null">
+              {{ confirming === message.id ? 'Wird bestätigt …' : 'Bestätigen' }}
+            </button>
+          }
+        </article>
+      }
+    </div>
+    @if (photoLoading) { <p role="status">Foto wird geladen …</p> }
+    @if (photoError) { <p class="error" role="alert">{{ photoError }}</p> }
+    @if (photoUrl) {
+      <div class="photo-viewer">
+        <img [src]="photoUrl" alt="Lösungsfoto der Vokabelübung">
+        <button type="button" class="secondary" (click)="closePhoto()">Foto schließen</button>
+      </div>
+    }
+  </div>
+</section>

@@ -3,7 +3,7 @@ import { BehaviorSubject, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../../services/auth.service';
 import { CalendarService, User } from '../../../services/calendar.service';
-import { SchoolReport, SchoolReportPayload, SchoolService } from '../../../services/school.service';
+import { SchoolReport, SchoolService } from '../../../services/school.service';
 import { SchoolComponent } from './school.component';
 
 describe('SchoolComponent', () => {
@@ -13,23 +13,29 @@ describe('SchoolComponent', () => {
     status_school: 'GREEN', status_sport: 'BASE', color_code: '#228be6',
     state_code: null, assigned_plan_id: null, is_active: true,
   };
+  const reports: SchoolReport[] = [{
+    id: 5,
+    title: 'Halbjahreszeugnis',
+    school_year: null,
+    semester: null,
+    school_class: null,
+    recognized_text: '',
+    subjects: [{ name: 'Deutsch', grade: '2', goal: 'Mehr lesen' }],
+  }];
   const users = new BehaviorSubject<User[]>([child, { ...child, id: 11, name: 'Sam' }]);
   const account = { role: 'child', profile_id: 10 };
-  const listReports = vi.fn(() => of([] as SchoolReport[]));
-  const recognize = vi.fn(() => of({ text: 'Deutsch: 2\nMathematik gut\nSchuljahr 2026' }));
-  const createReport = vi.fn((userId: number, report: SchoolReportPayload) => of({ id: 5, ...report }));
+  const listReports = vi.fn(() => of(reports));
 
   beforeEach(async () => {
     account.role = 'child';
-    listReports.mockClear();
-    recognize.mockClear();
-    createReport.mockClear();
+    listReports.mockReset();
+    listReports.mockReturnValue(of(reports));
     await TestBed.configureTestingModule({
       imports: [SchoolComponent],
       providers: [
         { provide: AuthService, useValue: { currentAccount: account } },
         { provide: CalendarService, useValue: { users$: users.asObservable() } },
-        { provide: SchoolService, useValue: { listReports, recognize, createReport } },
+        { provide: SchoolService, useValue: { listReports } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(SchoolComponent);
@@ -53,53 +59,39 @@ describe('SchoolComponent', () => {
     expect(listReports).toHaveBeenLastCalledWith(11);
   });
 
-  it('offers camera capture and existing image files', () => {
-    fixture.componentInstance.newReport();
+  it('keeps the existing goals visible without offering certificate editing', () => {
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Mehr lesen');
+    expect(element.textContent).toContain('Einstellungen → Mitglieder');
+    expect(element.querySelector('.add-button')).toBeNull();
+    expect(element.querySelector('textarea')).toBeNull();
+    expect(element.textContent).not.toContain('Zeugnis hinzufügen');
+  });
+
+  it('shows only report subjects that have a goal', () => {
+    const component = fixture.componentInstance;
+    component.reports = [{
+      ...reports[0],
+      id: 6,
+      title: 'Neues Zeugnis',
+      subjects: [{ name: 'Mathematik', grade: '1', goal: '' }],
+    }];
     fixture.detectChanges();
-    const inputs = fixture.nativeElement.querySelectorAll('input[type="file"]') as NodeListOf<HTMLInputElement>;
-    expect(inputs).toHaveLength(2);
-    expect(inputs[0].getAttribute('capture')).toBe('environment');
-    expect(inputs[1].hasAttribute('capture')).toBe(false);
-    const readPhoto = vi.spyOn(fixture.componentInstance, 'readPhoto');
-    inputs[1].dispatchEvent(new Event('change'));
-    expect(readPhoto).toHaveBeenCalledOnce();
+
+    expect(component.reportsWithGoals).toEqual([]);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Noch keine Ziele eingetragen.');
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Neues Zeugnis');
   });
 
-  it('lets the user review recognized subjects and save their goals', () => {
+  it('does not display reports from a profile selected after the request started', () => {
     const component = fixture.componentInstance;
-    component.newReport();
-    if (!component.editing) throw new Error('Expected report editor');
-    component.editing.title = 'Halbjahreszeugnis';
-    component.editing.recognized_text = 'Deutsch: 2\nMathematik gut\nSchuljahr 2026';
-    expect(component.subjectSuggestions.map((subject) => subject.name)).toEqual(['Deutsch', 'Mathematik']);
-    component.addSuggestions();
-    component.editing.subjects[0].goal = 'Mehr lesen';
-    component.saveReport();
-
-    expect(createReport).toHaveBeenCalledWith(10, expect.objectContaining({
-      title: 'Halbjahreszeugnis',
-      subjects: [
-        { name: 'Deutsch', grade: '2', goal: 'Mehr lesen' },
-        { name: 'Mathematik', grade: 'gut', goal: '' },
-      ],
-    }));
-    expect(component.reports).toHaveLength(1);
-    expect(component.editing).toBeNull();
-  });
-
-  it('does not show a saved report for a different selected child', () => {
-    const component = fixture.componentInstance;
-    const pending = new Subject<SchoolReport>();
-    createReport.mockReturnValueOnce(pending);
-    component.newReport();
-    if (!component.editing) throw new Error('Expected report editor');
-    component.editing.title = 'Zeugnis';
-    const report = { id: 5, ...component.editing };
-    component.saveReport();
+    const pending = new Subject<SchoolReport[]>();
+    listReports.mockReturnValueOnce(pending);
     component.selectChild(11);
-    pending.next(report);
+    component.selectChild(10);
+    pending.next([{ ...reports[0], id: 7, title: 'Fremdes Profil' }]);
     pending.complete();
 
-    expect(component.reports).toEqual([]);
+    expect(component.reports).toEqual(reports);
   });
 });

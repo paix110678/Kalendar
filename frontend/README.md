@@ -6,7 +6,13 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.12`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.13`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.13
+
+- Zeugnisse lassen sich unter **Einstellungen → Mitglieder** aus Fotos erfassen; der Titel wird aus der ersten erkannten Textzeile vorgeschlagen. Der Bereich **Schule** bleibt die Ansicht für Ziele.
+- Der Familien-Posteingang öffnet als eigene Ansicht; Profil- und Statussymbole im Kalenderkopf sind vereinheitlicht.
+- KI-Agenten erhalten beim Anlegen passende Beschreibungen für Ernährung, Schule, Sport und Finanzen.
 
 ## Version 1.4.12
 
