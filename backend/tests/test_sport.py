@@ -130,9 +130,23 @@ def test_account_deletion_removes_sport_data(setup_sport):
     with database.use_database_file(db):
         sport.create_goal(2, sport.SportGoal(title="Ziel"), account(db, 2, "child"))
         sport.create_goal(3, sport.SportGoal(title="Anderes Ziel"), account(db, 3, "teen"))
+        conn = database.get_db_connection()
+        message = conn.execute(
+            """INSERT INTO family_messages (type, profile_id, source_id, encrypted_content, created_at)
+               VALUES ('vocabulary_completed', 20, 1, 'encrypted', '2026-01-01')"""
+        )
+        conn.execute(
+            """INSERT INTO family_message_acknowledgements (message_id, account_id, acknowledged_at)
+               VALUES (?, 2, '2026-01-02')""",
+            (message.lastrowid,),
+        )
+        conn.commit()
+        conn.close()
         auth.delete_account(2, account(db, 1, "admin"))
         conn = database.get_db_connection()
         assert [row[0] for row in conn.execute("SELECT account_id FROM sport_items")] == [3]
+        assert conn.execute("SELECT COUNT(*) FROM family_messages").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM family_message_acknowledgements").fetchone()[0] == 0
         conn.close()
 
 

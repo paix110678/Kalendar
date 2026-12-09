@@ -57,6 +57,15 @@ def delete_user_profile_data(conn, user_id, schema="main"):
         (user_id,),
     )
     conn.execute(f"DELETE FROM {schema}.homework_exercises WHERE user_id = ?", (user_id,))
+    conn.execute(
+        f"DELETE FROM {schema}.family_message_acknowledgements WHERE message_id IN "
+        f"(SELECT id FROM {schema}.family_messages WHERE profile_id = ?)", (user_id,)
+    )
+    conn.execute(f"DELETE FROM {schema}.family_messages WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.reward_claims WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_corrections WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_level_events WHERE profile_id = ?", (user_id,))
+    conn.execute(f"DELETE FROM {schema}.vocab_levels WHERE profile_id = ?", (user_id,))
     conn.execute(f"DELETE FROM {schema}.vocab_weakness_events WHERE profile_id = ?", (user_id,))
     conn.execute(f"DELETE FROM {schema}.vocab_word_weaknesses WHERE profile_id = ?", (user_id,))
     conn.execute(f"DELETE FROM {schema}.vocab_weaknesses WHERE profile_id = ?", (user_id,))
@@ -1486,6 +1495,199 @@ def _verify_vocabulary_weaknesses(conn):
         raise SchemaMigrationError("Migration 7: Der Schwerpunktindex fehlt oder ist ungültig.")
 
 
+def _create_vocabulary_levels(conn):
+    conn.execute(
+        """CREATE TABLE vocab_levels (
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            teacher_key TEXT NOT NULL,
+            level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 10),
+            PRIMARY KEY (profile_id, language, teacher_key)
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE vocab_level_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            attempt_id INTEGER NOT NULL UNIQUE REFERENCES vocab_attempts(id),
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            language TEXT NOT NULL,
+            teacher_key TEXT NOT NULL,
+            old_level INTEGER NOT NULL CHECK (old_level BETWEEN 1 AND 10),
+            new_level INTEGER NOT NULL CHECK (new_level BETWEEN 1 AND 10)
+        )"""
+    )
+    conn.execute(
+        "CREATE INDEX idx_vocab_level_history ON vocab_level_events (profile_id, language, teacher_key, id)"
+    )
+
+
+def _verify_vocabulary_levels(conn):
+    expected = {
+        "vocab_levels": [
+            ("profile_id", "INTEGER", 1, 1, 0), ("language", "TEXT", 1, 2, 0),
+            ("teacher_key", "TEXT", 1, 3, 0), ("level", "INTEGER", 1, 0, 0),
+        ],
+        "vocab_level_events": [
+            ("id", "INTEGER", 0, 1, 0), ("attempt_id", "INTEGER", 1, 0, 0),
+            ("profile_id", "INTEGER", 1, 0, 0), ("language", "TEXT", 1, 0, 0),
+            ("teacher_key", "TEXT", 1, 0, 0), ("old_level", "INTEGER", 1, 0, 0),
+            ("new_level", "INTEGER", 1, 0, 0),
+        ],
+    }
+    for name, columns in expected.items():
+        table = conn.execute("SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if table is None or table[0] != "table" or [
+            (row[1], row[2].upper(), row[3], row[5], row[6])
+            for row in conn.execute(f'PRAGMA table_xinfo("{name}")')
+        ] != columns:
+            raise SchemaMigrationError("Migration 8: Niveaudaten fehlen oder haben ein unerwartetes Schema.")
+        references = {(row[3], row[2], row[4]) for row in conn.execute(f'PRAGMA foreign_key_list("{name}")')}
+        expected_references = {("profile_id", "users", "id")}
+        if name == "vocab_level_events":
+            expected_references.add(("attempt_id", "vocab_attempts", "id"))
+        if references != expected_references:
+            raise SchemaMigrationError("Migration 8: Niveau-Fremdschlüssel fehlen oder sind ungültig.")
+    indexes = conn.execute('PRAGMA index_list("vocab_level_events")').fetchall()
+    if not any(
+        index[2] == 1 and index[4] == 0
+        and [row[2] for row in conn.execute("SELECT * FROM pragma_index_info(?)", (index[1],))] == ["attempt_id"]
+        for index in indexes
+    ):
+        raise SchemaMigrationError("Migration 8: Der Niveauindex fehlt oder ist ungültig.")
+    index = conn.execute(
+        "SELECT type, tbl_name FROM sqlite_master WHERE name = 'idx_vocab_level_history'"
+    ).fetchone()
+    if index is None or tuple(index) != ("index", "vocab_level_events") or [
+        row[2] for row in conn.execute('PRAGMA index_info("idx_vocab_level_history")')
+    ] != ["profile_id", "language", "teacher_key", "id"]:
+        raise SchemaMigrationError("Migration 8: Der Niveauverlaufindex fehlt oder ist ungültig.")
+
+
+def _create_vocabulary_corrections(conn):
+    conn.execute(
+        """CREATE TABLE vocab_corrections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            attempt_id INTEGER NOT NULL REFERENCES vocab_attempts(id),
+            position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 5),
+            command_id TEXT NOT NULL,
+            encrypted_details TEXT NOT NULL,
+            UNIQUE (profile_id, command_id),
+            UNIQUE (attempt_id, position)
+        )"""
+    )
+
+
+def _verify_vocabulary_corrections(conn):
+    name = "vocab_corrections"
+    table = conn.execute("SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    columns = [
+        (row[1], row[2].upper(), row[3], row[5], row[6])
+        for row in conn.execute('PRAGMA table_xinfo("vocab_corrections")')
+    ]
+    if table is None or table[0] != "table" or columns != [
+        ("id", "INTEGER", 0, 1, 0), ("profile_id", "INTEGER", 1, 0, 0),
+        ("attempt_id", "INTEGER", 1, 0, 0), ("position", "INTEGER", 1, 0, 0),
+        ("command_id", "TEXT", 1, 0, 0), ("encrypted_details", "TEXT", 1, 0, 0),
+    ]:
+        raise SchemaMigrationError("Migration 9: Korrekturdaten fehlen oder haben ein unerwartetes Schema.")
+    references = {
+        (row[3], row[2], row[4]) for row in conn.execute('PRAGMA foreign_key_list("vocab_corrections")')
+    }
+    if references != {("profile_id", "users", "id"), ("attempt_id", "vocab_attempts", "id")}:
+        raise SchemaMigrationError("Migration 9: Korrektur-Fremdschlüssel fehlen oder sind ungültig.")
+    indexes = conn.execute('PRAGMA index_list("vocab_corrections")').fetchall()
+    unique_columns = {
+        tuple(row[2] for row in conn.execute("SELECT * FROM pragma_index_info(?)", (index[1],)))
+        for index in indexes if index[2] == 1 and index[4] == 0
+    }
+    if not {("profile_id", "command_id"), ("attempt_id", "position")} <= unique_columns:
+        raise SchemaMigrationError("Migration 9: Korrekturindizes fehlen oder sind ungültig.")
+
+
+def _create_family_messages(conn):
+    conn.execute(
+        """CREATE TABLE family_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            type TEXT NOT NULL,
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            source_id INTEGER NOT NULL,
+            encrypted_content TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (type, source_id)
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE family_message_acknowledgements (
+            message_id INTEGER NOT NULL REFERENCES family_messages(id),
+            account_id INTEGER NOT NULL,
+            acknowledged_at TEXT NOT NULL,
+            PRIMARY KEY (message_id, account_id)
+        )"""
+    )
+    conn.execute(
+        """CREATE TABLE reward_claims (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            command_id TEXT NOT NULL UNIQUE,
+            account_id INTEGER NOT NULL,
+            profile_id INTEGER NOT NULL REFERENCES users(id),
+            reward_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+    conn.execute("CREATE INDEX idx_family_message_ack_account ON family_message_acknowledgements (account_id, message_id)")
+
+
+def _verify_family_messages(conn):
+    expected = {
+        "family_messages": [
+            ("id", "INTEGER", 0, 1, 0), ("type", "TEXT", 1, 0, 0),
+            ("profile_id", "INTEGER", 1, 0, 0), ("source_id", "INTEGER", 1, 0, 0),
+            ("encrypted_content", "TEXT", 1, 0, 0), ("created_at", "TEXT", 1, 0, 0),
+        ],
+        "family_message_acknowledgements": [
+            ("message_id", "INTEGER", 1, 1, 0), ("account_id", "INTEGER", 1, 2, 0),
+            ("acknowledged_at", "TEXT", 1, 0, 0),
+        ],
+        "reward_claims": [
+            ("id", "INTEGER", 0, 1, 0), ("command_id", "TEXT", 1, 0, 0),
+            ("account_id", "INTEGER", 1, 0, 0), ("profile_id", "INTEGER", 1, 0, 0),
+            ("reward_id", "INTEGER", 1, 0, 0), ("created_at", "TEXT", 1, 0, 0),
+        ],
+    }
+    for name, columns in expected.items():
+        table = conn.execute("SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        if table is None or table[0] != "table" or [
+            (row[1], row[2].upper(), row[3], row[5], row[6])
+            for row in conn.execute(f'PRAGMA table_xinfo("{name}")')
+        ] != columns:
+            raise SchemaMigrationError("Migration 10: Posteingangsdaten fehlen oder haben ein unerwartetes Schema.")
+        expected_references = (
+            {("message_id", "family_messages", "id")} if name == "family_message_acknowledgements"
+            else {("profile_id", "users", "id")}
+        )
+        references = {(row[3], row[2], row[4]) for row in conn.execute(f'PRAGMA foreign_key_list("{name}")')}
+        if references != expected_references:
+            raise SchemaMigrationError("Migration 10: Posteingangs-Fremdschlüssel fehlen oder sind ungültig.")
+    for table, expected_columns in [
+        ("family_messages", ["type", "source_id"]), ("reward_claims", ["command_id"]),
+    ]:
+        indexes = conn.execute(f'PRAGMA index_list("{table}")').fetchall()
+        if not any(
+            index[2] == 1 and index[4] == 0
+            and [row[2] for row in conn.execute("SELECT * FROM pragma_index_info(?)", (index[1],))] == expected_columns
+            for index in indexes
+        ):
+            raise SchemaMigrationError("Migration 10: Ein Posteingangsindex fehlt oder ist ungültig.")
+    index = conn.execute(
+        "SELECT type, tbl_name FROM sqlite_master WHERE name = 'idx_family_message_ack_account'"
+    ).fetchone()
+    if index is None or tuple(index) != ("index", "family_message_acknowledgements") or [
+        row[2] for row in conn.execute('PRAGMA index_info("idx_family_message_ack_account")')
+    ] != ["account_id", "message_id"]:
+        raise SchemaMigrationError("Migration 10: Der Bestätigungsindex fehlt oder ist ungültig.")
+
+
 _SCHEMA_MIGRATIONS = (
     (1, "notes_user_index", _create_notes_user_index),
     (2, "ai_agents", _create_ai_agents),
@@ -1494,6 +1696,9 @@ _SCHEMA_MIGRATIONS = (
     (5, "vocabulary_training", _create_vocabulary_training),
     (6, "vocabulary_photos", _create_vocabulary_photo_support),
     (7, "vocabulary_weaknesses", _create_vocabulary_weaknesses),
+    (8, "vocabulary_levels", _create_vocabulary_levels),
+    (9, "vocabulary_corrections", _create_vocabulary_corrections),
+    (10, "family_messages", _create_family_messages),
 )
 
 
@@ -1535,6 +1740,12 @@ def _read_schema_migrations(conn):
         _verify_vocabulary_photo_support(conn)
     if len(applied) >= 7:
         _verify_vocabulary_weaknesses(conn)
+    if len(applied) >= 8:
+        _verify_vocabulary_levels(conn)
+    if len(applied) >= 9:
+        _verify_vocabulary_corrections(conn)
+    if len(applied) >= 10:
+        _verify_family_messages(conn)
     return applied
 
 

@@ -45,6 +45,7 @@ from routers import (
     homework as homework_router,
     ai_agents,
     vocabulary as vocabulary_router,
+    messages,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -274,6 +275,7 @@ app.include_router(patchwork.router)
 app.include_router(homework_router.router)
 app.include_router(ai_agents.router)
 app.include_router(vocabulary_router.router)
+app.include_router(messages.router)
 
 @app.get("/")
 def read_root():

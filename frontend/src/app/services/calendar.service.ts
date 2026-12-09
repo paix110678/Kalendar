@@ -7,6 +7,7 @@ import {
   Subject,
   catchError,
   distinctUntilChanged,
+  defer,
   exhaustMap,
   filter,
   fromEvent,
@@ -691,14 +692,30 @@ export class CalendarService {
     this.usersSubject.next(newOrder);
     this.apiService.saveUserOrder(newOrder.map((u) => u.id)).subscribe();
   }
-  public claimReward(uid: number, rid: number): Observable<any> {
-    return this.apiService
-      .claimReward(uid, rid)
-      .pipe(
-        tap((result: { remaining_points: number }) =>
-          this.updateUserPoints(uid, result.remaining_points),
-        ),
+  public claimReward(uid: number, rid: number): Observable<{ remaining_points: number }> {
+    return defer(() => {
+      const account = this.authService.currentAccount;
+      if (!account) throw new Error('Bitte melde dich erneut an.');
+      const key = `reward-claim:${account.family_id}:${account.id}:${uid}:${rid}`;
+      let commandId: string;
+      try {
+        commandId = sessionStorage.getItem(key) ?? crypto.randomUUID();
+        sessionStorage.setItem(key, commandId);
+      } catch {
+        throw new Error('Die Einlösung kann nicht sicher vorgemerkt werden. Bitte prüfe die Browsereinstellungen.');
+      }
+      return this.apiService.claimReward(uid, rid, commandId).pipe(
+        takeUntil(this.familyContextChanged),
+        tap((result) => {
+          try {
+            sessionStorage.removeItem(key);
+          } catch {
+            throw new Error('Die Einlösung wurde bestätigt, aber die Vormerkung konnte nicht entfernt werden.');
+          }
+          this.updateUserPoints(uid, result.remaining_points);
+        }),
       );
+    });
   }
   public passTuev(id: number): Observable<any> {
     return this.apiService

@@ -13,11 +13,14 @@ dem gewählten Lehrer ausgewertet werden. Das Ergebnis ist ein Vorschlag,
 den das Kind vor dem Abschluss ändern kann. Bei erfolgreicher Auswertung
 bleibt das Foto verschlüsselt bis zu 24 Stunden ab Upload auf dem Server und
 ist für Erwachsene aus dem Übungsverlauf abrufbar. Bestätigte Fehlerthemen
-steuern Übungsschwerpunkte und die Auswahl fälliger Wörter. Ein Eltern-
-Posteingang, nachträgliche Korrekturen abgeschlossener Übungen und das
-adaptive Niveau fehlen noch. Ein Praxistest auf dem Raspberry Pi steht aus.
+steuern Übungsschwerpunkte und die Auswahl fälliger Wörter. Ein Lernniveau
+wird je Familienmitglied, Sprache und Lehrer berechnet und als Hinweis für
+KI-Erklärungen verwendet. Abgeschlossene Antworten können nachträglich als
+richtig korrigiert werden. Ein Eltern-Posteingang zeigt Abschlüsse, Korrekturen
+und eingelöste Belohnungen. Ein Praxistest auf dem
+Raspberry Pi steht aus.
 Die Zahlen für Schwellen, Zeitabstände und Grenzen sind konkrete Startwerte
-für die Abnahme und können vor der Umsetzung geändert werden.
+für die Abnahme; noch nicht umgesetzte Regeln können angepasst werden.
 
 ### Aktuelle Übung ausprobieren
 
@@ -26,6 +29,7 @@ für die Abnahme und können vor der Umsetzung geändert werden.
    werden. Seine Beschreibung beeinflusst den KI-Vorschlag, aber noch nicht
    die Auswahl oder Erstellung der Fragen. Für eine Übung wird der Lehrer
    beim Start festgehalten; spätere Änderungen gelten für neue Übungen.
+   Wiederholungen behalten den Lehrer der ursprünglichen Vorlage.
 2. Im **Vokabeltrainer** ein Familienmitglied und eine Lektion auswählen.
    Mindestens fünf unterschiedliche Wortpaare für dieselbe Sprache anlegen.
    Alternativ unter **Vokabelseite fotografieren** eine Seite auswählen oder
@@ -48,6 +52,15 @@ für die Abnahme und können vor der Umsetzung geändert werden.
    wiederholen; falls nötig **Verlauf aktualisieren** wählen. Erwachsene
    können den Versuch öffnen und das Lösungsfoto ansehen, solange es
    verfügbar ist.
+6. Das angezeigte Lernniveau gilt für den aktuell ausgewählten Lehrer und
+   ist keine Note. Es kann sich ändern, wenn in jeder der letzten drei
+   Übungen mindestens eine Antwort bewertet wurde. Die
+   KI erhält es als Hinweis für verständliche Erklärungen; die Auswahl und
+   Schwierigkeit der Wörter werden dadurch noch nicht automatisch angepasst.
+7. Im Übungsverlauf kann eine abgeschlossene Antwort über **Als richtig
+   korrigieren** nach Bestätigung richtiggestellt werden. Die frühere
+   Bewertung bleibt erkennbar. Diese Korrektur beweist nicht, was auf dem
+   Papier stand; Erwachsene erhalten dazu eine Nachricht.
 
 ## 1. Ziel und vorhandene Bausteine
 
@@ -64,7 +77,7 @@ Bereits im Projekt vorhanden:
 - Ollama im internen Docker-Netz mit `gemma3:4b` als Standardmodell.
   Die Hausaufgabenhilfe nutzt PaddleOCR und sendet **Text** an Ollama;
   Buchscan und Lösungsauswertung verwenden das Bildmodell direkt.
-- Die aktuelle, noch nicht veröffentlichte Agentenverwaltung speichert Name
+- Die Agentenverwaltung speichert Name
   und Systemprompt je Familie. Der Trainer verwendet die Lehrerauswahl
   bei der Lösungsauswertung.
 
@@ -125,7 +138,7 @@ Bereits im Projekt vorhanden:
    nach dem Upload verfügbar.
    Frühestens am nächsten Kalendertag kann dieselbe gespeicherte Runde
    wiederholt werden.
-7. Geplant: Beim Öffnen der App sieht ein angemeldeter Erwachsener die offenen
+7. Beim Öffnen der App sieht ein angemeldeter Erwachsener die offenen
    Nachrichten im Eltern-Posteingang. Testabschluss, manuelle Korrektur und
    eingelöste Belohnung erzeugen jeweils eine Nachricht. Sie kann angesehen
    und ausdrücklich bestätigt werden; ein vorübergehendes Foto ist nur
@@ -139,8 +152,8 @@ Aktueller Zwischenstand: Erwachsene sowie das zugehörige Kinder- oder
 Jugendkonto können fünf fällige, unterschiedliche Wortpaare auf Papier
 üben, Lösungen aufdecken und alle Antworten selbst bewerten. Eine offene
 Übung pro Profil und Sprache kann fortgesetzt oder abgebrochen werden.
-Eine bereits abgeschlossene Bewertung lässt sich noch nicht nachträglich
-korrigieren. Wird ein Wort seit Erstellung der Vorlage bearbeitet oder
+Eine abgeschlossene Antwort kann nachträglich auf **Richtig** gesetzt werden;
+die ursprüngliche Bewertung wird angezeigt. Wird ein Wort seit Erstellung der Vorlage bearbeitet oder
 entfernt, bleibt sein Lernstand bei diesem Versuch unverändert; dies wird
 angezeigt. Die optionale KI-Auswertung skaliert das Foto im Browser auf
 maximal 896 × 896 Pixel. Nach erfolgreicher Auswertung wird das Foto
@@ -208,16 +221,28 @@ drei** abgeschlossenen Runden dieses Schlüssels die Trefferquote berechnet:
 `korrekt = 1`, `fast = 0,5`, `falsch = 0`; nicht beurteilbare Antworten
 entfallen aus Zähler und Nenner. Erst ab drei Runden mit jeweils mindestens
 einer beurteilbaren Antwort wird angepasst: ab 90 % +1, unter 50 % −1,
-sonst unverändert; höchstens eine Stufe je Abschluss. KI-Vorschläge nutzen
-das Niveau nur als Hinweis und dürfen nicht ungeprüft gespeichert werden.
+sonst unverändert; höchstens eine Stufe je Abschluss. Die KI-Auswertung
+nutzt das Niveau nur als Hinweis für verständliche
+Erklärungen. Es beeinflusst weder die Punkte noch die Wortauswahl. Der
+Berechnung liegen bestätigte Bewertungen zugrunde; vollständig nicht
+beurteilbare Runden verhindern eine Anpassung, solange sie zu den letzten
+drei zählen. Ältere Vorlagen ohne eindeutig gespeicherte Lehrerkennung,
+einschließlich ihrer Wiederholungen, bleiben beim Niveau unberücksichtigt.
+Nach dem Löschen eines Lehrers gilt für neue Übungen der Standard-Lehrer;
+Wiederholungen neuerer Vorlagen zählen weiterhin zum ursprünglichen Lehrer.
 
-Bei einer späteren manuellen Korrektur werden ursprüngliches und neues
-Ergebnis sowie Zeitpunkt und Konto unveränderlich protokolliert. Kasten,
+Bei einer manuellen Korrektur werden ursprüngliches und neues
+Ergebnis sowie Zeitpunkt und Konto protokolliert. Kasten,
 Scores und Niveau werden in derselben Transaktion durch deterministisches
 erneutes Anwenden der gespeicherten Ereignisse in Abschlussreihenfolge
 aktualisiert. Eine solche Korrektur verschiebt nicht das ursprüngliche
 Abschlussdatum oder die Wiederholungssperre. Parallelzugriffe benötigen
 Versionsprüfung; Konflikte werden gemeldet statt Daten zu überschreiben.
+Jede Antwort kann einmal auf **Richtig** korrigiert werden; andere
+nachträgliche Bewertungsänderungen sind nicht vorgesehen. Bei der
+Neuberechnung wird der gesamte Verlauf des Familienmitglieds für diese
+Sprache ausgewertet. Das kann bei vielen Übungen länger dauern. Eine
+nachträgliche Elternnachricht wird derzeit noch nicht erstellt.
 
 ## 5. SQLite-Datenmodell
 
@@ -225,19 +250,21 @@ Die folgenden Tabellen beschreiben den angestrebten Gesamtzustand; bisher
 existieren `ai_agents`, `vocab_lessons`, `vocab_words`,
 `vocab_word_events`, `vocab_settings`, `vocab_tests`, `vocab_attempts` und
 `vocab_commands`, `vocab_photo_keys`, `vocab_ai_reviews`,
-`vocab_weaknesses`, `vocab_word_weaknesses` und `vocab_weakness_events`.
+`vocab_weaknesses`, `vocab_word_weaknesses`, `vocab_weakness_events`,
+`vocab_levels`, `vocab_level_events` und `vocab_corrections`.
 Für den aktuellen Übungsstand liegen die fünf
 Wörter und die Bewertungen verschlüsselt in Vorlage und Versuch; separate
-Positionstabellen und spätere Korrekturen sind noch geplant. Die Trainertabellen liegen in der **jeweiligen
+Positionstabellen sind noch geplant. Die Trainertabellen liegen in der **jeweiligen
 Familiendatenbank**; das Fotoregister liegt getrennt davon. IDs sind
 `INTEGER PRIMARY KEY`; Zeitstempel sind UTC-ISO-8601-Texte, Kalendertage
 `YYYY-MM-DD`. Fremdschlüssel, Indizes und Einschränkungen werden über eine
 neue versionierte Migration angelegt. Profilzugriff wird zusätzlich bei
 jeder Anfrage geprüft. Texte zu individuellen Lernleistungen und
 handschriftliche Erkennung werden wie Hausaufgabendaten verschlüsselt;
-Such-/Fälligkeitsmetadaten sowie Themen, Score-Stände, Wortzuordnungen und
-deren Änderungsereignisse liegen für die Auswahl unverschlüsselt in der
-Familiendatenbank und den Kalenderbackups. Der
+Such-/Fälligkeitsmetadaten sowie Themen, Score-Stände, Wortzuordnungen,
+Niveaustände und deren Änderungsereignisse einschließlich Lehrerkennung
+und die Zuordnung einer Korrektur zu Versuch und Position
+liegen unverschlüsselt in der Familiendatenbank und den Kalenderbackups. Der
 Notizschlüssel und seine Sicherung sind dafür Voraussetzung.
 
 Der derzeitige Stand von `vocab_tests` enthält Profil, Sprache, verschlüsselte
@@ -255,19 +282,20 @@ Abschlusskennung und die verschlüsselte Anfrage für sichere Wiederholungen.
 | `vocab_lessons` | `id`, `profile_id`, `language`, `encrypted_title`, `created_at`; Lektion/Klassenarbeit. |
 | `vocab_words` | `id`, `lesson_id`, `profile_id`, `language`, `encrypted_content`, `box_level`, `due_date`, `archived_at`; verschlüsselter Inhalt: Ausgangswort, Übersetzung, optionaler Beispielsatz und Wortkategorien. |
 | `vocab_word_events` | `id`, `word_id`, `profile_id`, `type`, `encrypted_snapshot`, `created_at`; bestätigte Anlage und spätere Änderungen als Versionen für die Neuberechnung. |
-| `vocab_tests` | `id`, `profile_id`, `language`, `teacher_id` nullable, `encrypted_snapshot`, `created_at`, `last_completed_date`, `version`; unveränderliche 5er-Vorlage mit Reihenfolge, Fragen und akzeptierten Lösungen. |
+| `vocab_tests` | `id`, `profile_id`, `language`, `encrypted_snapshot`, `created_at`, `last_completed_date`; verschlüsselte Vorlage mit Wörtern, Lehrer und optionalem Schwerpunkt. |
 | `vocab_attempts` | `id`, `test_id`, `profile_id`, `state`, `started_at`, `completed_at` nullable, `completed_date` nullable, `encrypted_feedback` nullable, `version`; Zustände `draft`, `evaluating`, `review`, `completed`, `cancelled`. |
 | `vocab_attempt_items` | `id`, `attempt_id`, `word_id` nullable, `position` 1–5, `original_status`, `current_status`, `encrypted_details`; eindeutige Position je Versuch. Schnappschuss in der Vorlage bleibt auch beim Archivieren erhalten. |
-| `vocab_corrections` | `id`, `attempt_item_id`, `actor_account_id`, `old_status`, `new_status`, `created_at`; angehängtes Änderungsprotokoll ohne Bild. |
+| `vocab_corrections` | `id`, `profile_id`, `attempt_id`, `position`, `command_id`, `encrypted_details`; ursprünglicher Status, Themen, Zeitpunkt und Konto liegen verschlüsselt vor. |
 | `vocab_weaknesses` | `profile_id`, `language`, `category`, `score`, `active`, `resolved`, `last_increased_event_id`; aktueller Stand je Profil/Sprache/Thema. |
 | `vocab_word_weaknesses` | Bestätigte Themen je Wort und Wortversion; nur die aktuelle Wortversion wird beim Schwerpunkt berücksichtigt. |
 | `vocab_weakness_events` | Reihenfolge und tatsächliche Scoreänderungen je Versuch, Wort und Thema. |
-| `vocab_level_events` | `id`, `attempt_id`, `profile_id`, `language`, `teacher_key`, `old_level`, `new_level`, `created_at`; nachvollziehbare Niveauänderungen. |
-| `vocab_commands` | Aktuell `profile_id`, `command_id`, `encrypted_request`, `attempt_id`; eindeutige Kennung für idempotente Abschlüsse. Wiederverwendung mit anderer Eingabe ist ein Konflikt. Idempotente Korrekturen folgen später. |
+| `vocab_level_events` | `id`, `attempt_id`, `profile_id`, `language`, `teacher_key`, `old_level`, `new_level`; Reihenfolge aller für das Niveau berücksichtigten Abschlüsse. |
+| `vocab_commands` | `profile_id`, `command_id`, `encrypted_request`, `attempt_id`; eindeutige Kennung für idempotente Abschlüsse. Korrekturkennungen stehen separat in `vocab_corrections`. |
 | `vocab_photo_keys`, `vocab_ai_reviews` | Verknüpfung eines Versuchs mit einer zufälligen Fotokennung und verschlüsselter KI-Vorschlag. Die tatsächlich gewählten Bewertungen bleiben getrennt im Versuch gespeichert. |
 | Fotoregister | Separate SQLite-Datenbank im Fotoverzeichnis mit Foto-, Quoten- und Ablaufmetadaten sowie gehashten Einmal-Tokens; keine Bilddaten. Ein aktives Lösungsfoto je Versuch. |
-| `family_messages` | `id`, `type`, `profile_id`, `source_type`, `source_id`, `encrypted_content`, `created_at`; dauerhafte Familiennachricht zu Testabschluss, Korrektur oder Belohnung, ohne Foto. Eindeutigkeit je Ereignis über `(type, source_type, source_id)`. |
+| `family_messages` | `id`, `type`, `profile_id`, `source_id`, `encrypted_content`, `created_at`; dauerhafte Familiennachricht zu Testabschluss, Korrektur oder Belohnung, ohne Foto. Eindeutigkeit je Ereignis über `(type, source_id)`. |
 | `family_message_acknowledgements` | `message_id`, `account_id`, `acknowledged_at`; eindeutiger Schlüssel `(message_id, account_id)` für die unabhängige Bestätigung jedes Erwachsenen. |
+| `reward_claims` | Eindeutige `command_id`, Konto, Familienmitglied und Belohnung zur idempotenten Einlösung. |
 
 `teacher_key` ist eine unveränderliche Kennung einschließlich
 Standard-Lehrer; für vergangene Versuche werden Lehrername und tatsächlicher
@@ -281,14 +309,13 @@ Tokens; Schlüssel separat sichern. Nach einer Wiederherstellung werden
 Fotometadaten als nicht verfügbar markiert, statt veraltete Dateibezüge zu
 verwenden. Agentenbeschreibungen selbst sind aktuell unverschlüsselt.
 
-`vocab_attempt_items` und Korrekturen bilden zusammen mit den gespeicherten
-Zeitpunkten die Ereignisgrundlage; der Stand in `vocab_words`,
-`vocab_weaknesses` und `vocab_levels` ist eine rekonstruierbare Projektion.
-Verlaufslöschung muss diese Projektion in derselben Transaktion neu bilden.
-Die beim Import bestätigten Ausgangskategorien und jede nachträgliche
-Wortänderung werden dafür versioniert festgehalten. Für jeden Versuch wird
-gespeichert, welche Kategorien seinen Wörtern vor Abschluss zugeordnet waren;
-neu erkannte Kategorien gelten erst für spätere Versuche.
+Verschlüsselte Bewertungen, Vorlagen und Korrekturen bilden die
+Ereignisgrundlage. Bei einer Korrektur werden Themenzuordnungen und
+Niveaustände für die Sprache anhand der Abschlussreihenfolge neu aufgebaut;
+der Kastenstand des betroffenen Wortes wird aus seinen gültigen Bewertungen
+neu berechnet. Frühere Versuche ohne bestätigte Themen oder Lehrerkennung
+erhalten dadurch keine nachträgliche Klassifizierung. Verlaufslöschung ist
+nicht implementiert und müsste diese Projektionen ebenfalls neu bilden.
 Indizes mindestens auf `(profile_id, language, due_date)`,
 `(test_id, completed_date)`, `(profile_id, language, completed_at)` und
 `(attempt_id, position)`. Je Vorlage darf gleichzeitig nur ein nicht
@@ -309,7 +336,7 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 
 | Methode und Pfad | Zweck / Eingabe |
 | --- | --- |
-| `GET/PUT /profiles/{profile_id}/settings/{language}` | Lehrer lesen bzw. durch Erwachsene ändern; das zugehörige Niveau ist noch nicht implementiert. |
+| `GET/PUT /profiles/{profile_id}/settings/{language}` | Lehrer lesen bzw. durch Erwachsene ändern. |
 | `GET/PUT /settings` | Familienzeitzone lesen bzw. durch Erwachsene ändern. |
 | `GET/POST /profiles/{profile_id}/lessons` | Lektionen auflisten/anlegen: `{language, title}`. |
 | `GET /profiles/{profile_id}/lessons/{lesson_id}/words` | Wörter und Kastenstand auflisten. |
@@ -323,9 +350,9 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/cancel` | `{version}`: offenen Versuch abbrechen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation` | Multipart `image`, Übungsversion im Header `X-Vocabulary-Version`; SSE `status`, `error`, `done`. Bei Erfolg Vorschlag und Foto atomar übernehmen und `review` öffnen, bei Fehler keine endgültige Wertung. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/complete` | `{version, command_id, results: [{position, status, categories?}]}` für genau fünf Bewertungen; bei `fast`/`falsch` sind optional bis zu zwei unterschiedliche Themen erlaubt. Atomarer Abschluss mit Lernständen. |
-| `POST /profiles/{profile_id}/attempts/{attempt_id}/corrections` | Spätere Korrektur: `{version, position, status: \"korrekt\"}`; protokollieren und Lernstände neu berechnen. |
+| `POST /profiles/{profile_id}/attempts/{attempt_id}/corrections` | `{version, command_id, position}`: Antwort nachträglich als richtig protokollieren und Lernstände neu berechnen. |
 | `GET /profiles/{profile_id}/attempts/{attempt_id}` | Detailansicht mit ursprünglicher und gegebenenfalls korrigierter Bewertung. |
-| `GET /profiles/{profile_id}/progress?language=…` | Bestätigte Themen mit Score und Zustand sowie der aktuelle Schwerpunkt; Niveau folgt später. |
+| `GET /profiles/{profile_id}/progress?language=…` | Bestätigte Themen, aktueller Schwerpunkt sowie Name und Niveau des gewählten Lehrers. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-token` | Nach Berechtigungsprüfung für Erwachsene ein einmaliges, höchstens fünf Minuten gültiges Abruf-Token ausgeben. |
 | `GET /profiles/{profile_id}/attempts/{attempt_id}/photo` | Nur berechtigte Erwachsene, Token im Header `X-Vocabulary-Photo-Token`, vor Ablauf der 24 Stunden; erneuter Abruf mit neuem Token. |
 
@@ -351,8 +378,13 @@ Familiendatenbank-Transaktion gespeichert; ebenso eine Korrektur und ihre
 Nachricht. Beim bestehenden Einlösen einer Belohnung wird die Nachricht in
 derselben Transaktion wie der Punkteabzug geschrieben. Jeder Vorgang erhält
 eine eindeutige Ereignis-ID; Wiederholungen und Netzfehler dürfen weder
-doppelte Nachrichten noch doppelte Änderungen erzeugen. Das muss beim
-Belohnungs-Endpunkt ausdrücklich ergänzt und getestet werden. Bereits vor
+doppelte Nachrichten noch doppelte Änderungen erzeugen. Der Belohnungs-Endpunkt
+erfordert eine UUID als `command_id`; alte Clients ohne Kennung erhalten
+HTTP 422 und müssen aktualisiert werden. Der Browser merkt sich die Kennung
+einer noch nicht bestätigten Einlösung im Sitzungsspeicher und verwendet sie
+bei einem erneuten Versuch im selben Tab, auch nach Neuladen. Andere Tabs
+verwenden unabhängige Kennungen; das Schließen des Tabs löscht die Vormerkung.
+Bereits vor
 Einführung der Funktion abgeschlossene Vorgänge erzeugen nicht rückwirkend
 Nachrichten.
 
@@ -373,7 +405,7 @@ Garantie, dass Nachrichten ohne Verbindung sichtbar sind. Eine Bestätigung
 gilt erst nach Serverantwort als gespeichert. Der Posteingang wird nicht
 durch den Service Worker oder unverschlüsselte Browserpersistenz gecacht.
 Nachrichten bleiben bis zur ausdrücklich vorgesehenen Löschung erhalten;
-das abgelaufene Foto wird als nicht mehr verfügbar gekennzeichnet.
+beim Fotoabruf wird ein abgelaufenes Foto als nicht mehr verfügbar gemeldet.
 
 ## 7. KI-Schnittstelle und JSON-Schemas
 
@@ -586,19 +618,18 @@ dass eine Frage sinnvoll ist oder die Lösung nicht verrät.
    Auswahl je Sprache/Profil und manuellen Wortimport mit Kontrolle bauen.
    Sicherheitsvorgaben bleiben unabhängig von der Lehrerbeschreibung.
 4. **Fünfertraining:** Fällige Wörter, Verlauf, Kameravorschau,
-   Selbstbewertung und überprüfbare KI-Vorschläge sind umgesetzt.
-   Nachträgliche Korrekturen abgeschlossener Versuche bleiben offen.
+   Selbstbewertung, überprüfbare KI-Vorschläge und nachträgliches
+   Richtigstellen abgeschlossener Antworten sind umgesetzt.
 5. **Multimodale KI:** Gemeinsame Warteschlange, begrenzten RAM-Upload,
    Ollama-Bilder und validiertes JSON für den Buchscan sind umgesetzt.
    Lösungsauswertung ist ebenfalls angebunden; praktische Tests mit
    synthetischen und freiwilligen Beispielen auf dem Pi fehlen.
-6. **Schwächen und Niveau:** Bestätigte Themen, Scores und Fokusmischung
-   sind umgesetzt. Leistungsindex und deterministische Neuberechnung nach
-   nachträglichen Korrekturen fehlen noch.
+6. **Schwächen und Niveau:** Bestätigte Themen, Scores, Fokusmischung und
+   Niveau und Neuberechnung nach Korrekturen sind umgesetzt. Automatisch
+   angepasste Wortvorschläge fehlen noch.
 7. **Elternansicht und Posteingang:** Nachrichten für Testabschluss,
-   Korrektur und Belohnung atomar speichern; beim Öffnen synchronisieren und
-   pro Elternkonto bestätigen. Offline-Verhalten, Seitenabruf, mehrfache
-   Bestätigung und getrennte Familien testen. Fotospeicherung auf
+   Korrektur und Belohnung werden atomar gespeichert, synchronisiert und pro
+   Elternkonto bestätigt. Fotospeicherung auf
    Größenlimits, 24-Stunden-Ablauf, wiederholte berechtigte Abrufe,
    Neustart, Wiederherstellung und Bild-Caches prüfen. Zusätzliche PIN nur
    nach Entscheidung ergänzen.

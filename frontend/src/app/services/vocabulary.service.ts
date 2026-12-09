@@ -37,6 +37,8 @@ export type VocabularyCategory = 'akzente' | 'doppelkonsonanten' | 'artikel' | '
 
 export interface VocabularyProgress {
   focus: VocabularyCategory | null;
+  level: number;
+  teacher_name: string;
   items: { category: VocabularyCategory; score: number; state: 'learning' | 'active' | 'resolved' }[];
 }
 
@@ -64,6 +66,7 @@ export interface TrainingItem {
   status?: TrainingResult;
   progress_updated?: boolean;
   categories?: VocabularyCategory[];
+  correction?: { original_status: Exclude<TrainingResult, 'korrekt'>; corrected_at: string; account_id: number };
 }
 
 export interface TrainingAttempt {
@@ -253,6 +256,11 @@ export class VocabularyService {
     results: { position: number; status: TrainingResult; categories?: VocabularyCategory[] }[]) {
     return this.http.post<TrainingAttempt>(
       `${this.base}/profiles/${profile}/attempts/${attempt}/complete`, { version, command_id, results },
+    );
+  }
+  correctAttempt(profile: number, attempt: number, version: number, command_id: string, position: number) {
+    return this.http.post<TrainingAttempt>(
+      `${this.base}/profiles/${profile}/attempts/${attempt}/corrections`, { version, command_id, position },
     );
   }
   cancelAttempt(profile: number, attempt: number, version: number) {

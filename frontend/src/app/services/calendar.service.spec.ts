@@ -1,11 +1,43 @@
 import { TestBed } from '@angular/core/testing';
-import { BehaviorSubject, NEVER, Subject, of } from 'rxjs';
+import { BehaviorSubject, NEVER, Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiService, PlanDefinition } from './api.service';
 import { AuthAccount, AuthService, AuthState } from './auth.service';
 import { CalendarService, Category, TimeBlock, User } from './calendar.service';
 
 describe('CalendarService account changes', () => {
+  it('reuses the pending reward command id after a failed request', () => {
+    sessionStorage.clear();
+    const account: AuthAccount = {
+      id: 1, family_id: 'a', profile_id: 1, email: '', display_name: '',
+      role: 'adult', email_verified: true, is_active: true,
+    };
+    const state = new BehaviorSubject<AuthState>({ status: 'ready', account, error: null });
+    const claimReward = vi.fn()
+      .mockReturnValueOnce(throwError(() => new Error('offline')))
+      .mockReturnValueOnce(of({ remaining_points: 5 }));
+    TestBed.configureTestingModule({
+      providers: [
+        CalendarService,
+        { provide: AuthService, useValue: { state$: state.asObservable(), get currentAccount() { return state.value.account; } } },
+        { provide: ApiService, useValue: {
+          getFamilyDataRevision: vi.fn(() => NEVER),
+          getUsers: vi.fn(() => of([])),
+          claimReward,
+        } },
+      ],
+    });
+    const service = TestBed.inject(CalendarService);
+    let firstCommand = '';
+    service.claimReward(10, 4).subscribe({ error: () => undefined });
+    firstCommand = claimReward.mock.calls[0][2];
+    service.claimReward(10, 4).subscribe();
+    expect(firstCommand).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(claimReward.mock.calls[1][2]).toBe(firstCommand);
+    expect(sessionStorage.length).toBe(0);
+    state.next({ status: 'ready', account: null, error: null });
+  });
+
   it('clears cached family data when the same account receives a different role', () => {
     const account: AuthAccount = {
       id: 1, family_id: 'a', profile_id: 1, email: '', display_name: '',

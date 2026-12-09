@@ -1302,6 +1302,7 @@ def delete_account(
         ).fetchone():
             raise HTTPException(status_code=404, detail="Konto nicht gefunden.")
         conn.execute("DELETE FROM calendar.sport_items WHERE account_id = ?", (account_id,))
+        conn.execute("DELETE FROM calendar.family_message_acknowledgements WHERE account_id = ?", (account_id,))
         conn.execute(
             "DELETE FROM invitations WHERE created_by = ?",
             (account_id,),

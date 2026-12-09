@@ -42,7 +42,7 @@ describe('VocabularyComponent', () => {
       updateWord: vi.fn(() => of({ ...word, translation: 'Kater' })),
       deleteWord: vi.fn(() => of(undefined)),
       tests: vi.fn(() => of([])),
-      progress: vi.fn(() => of({ focus: null, items: [] })),
+      progress: vi.fn(() => of({ focus: null, items: [], level: 5, teacher_name: 'Standard-Lehrer' })),
     };
     agents = vi.fn(() => of([{ id: 3, name: 'Lehrer', system_prompt: '' }]));
     await TestBed.configureTestingModule({
@@ -106,6 +106,15 @@ describe('VocabularyComponent', () => {
     expect(api.deleteWord).toHaveBeenCalledWith(10, 2);
     expect(component.words).toEqual([]);
     confirm.mockRestore();
+  });
+
+  it('updates the displayed learning level after saving another teacher', () => {
+    api.progress.mockReturnValueOnce(of({ focus: null, items: [], level: 8, teacher_name: 'Lehrer' }));
+    fixture.componentInstance.selectedAgent = 3;
+    fixture.componentInstance.saveTeacher();
+    fixture.detectChanges();
+    expect(api.progress).toHaveBeenLastCalledWith(10, 'Englisch');
+    expect(fixture.nativeElement.textContent).toContain('Lernniveau mit Lehrer: 8/10');
   });
 
   it('clears private data and ignores stale requests after a profile or session switch', () => {

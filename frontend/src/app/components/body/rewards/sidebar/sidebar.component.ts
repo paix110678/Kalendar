@@ -65,7 +65,7 @@ export class SidebarComponent implements OnChanges {
     if (!this.user) return;
     this.calendarService.claimReward(this.user.id, reward.id).subscribe({
       next: () => this.triggerFireworks(),
-      error: (err: any) => alert(err.error?.detail || 'Fehler beim Einlösen')
+      error: (err: any) => alert(err.error?.detail || (err.status === undefined ? err.message : 'Fehler beim Einlösen. Bitte versuche es erneut.'))
     });
   }
 

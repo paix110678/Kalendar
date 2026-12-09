@@ -29,6 +29,10 @@
             (headerBack)="onHeaderBack(calendarGrid)">
           </app-calendar-header>
 
+          @if (account.role === 'admin' || account.role === 'adult') {
+            <app-family-inbox></app-family-inbox>
+          }
+
           <app-side-menu
             [activePage]="activeMenuPage"
             [showVocabulary]="['admin', 'adult', 'child', 'teen'].includes(account.role)"

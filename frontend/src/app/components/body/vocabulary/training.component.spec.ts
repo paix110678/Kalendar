@@ -20,7 +20,7 @@ describe('VocabularyTrainingComponent', () => {
   let service: {
     tests: ReturnType<typeof vi.fn>; progress: ReturnType<typeof vi.fn>; createTest: ReturnType<typeof vi.fn>;
     attempt: ReturnType<typeof vi.fn>; revealAttempt: ReturnType<typeof vi.fn>;
-    completeAttempt: ReturnType<typeof vi.fn>; repeatTest: ReturnType<typeof vi.fn>;
+    completeAttempt: ReturnType<typeof vi.fn>; correctAttempt: ReturnType<typeof vi.fn>; repeatTest: ReturnType<typeof vi.fn>;
     cancelAttempt: ReturnType<typeof vi.fn>; evaluatePhoto: ReturnType<typeof vi.fn>; photo: ReturnType<typeof vi.fn>;
   };
 
@@ -28,9 +28,10 @@ describe('VocabularyTrainingComponent', () => {
     changes = new Subject<void>();
     service = {
       tests: vi.fn(() => of([])), createTest: vi.fn(() => of(draft)),
-      progress: vi.fn(() => of({ focus: null, items: [] })),
+      progress: vi.fn(() => of({ focus: null, items: [], level: 5, teacher_name: 'Standard-Lehrer' })),
       attempt: vi.fn(() => of(draft)), revealAttempt: vi.fn(() => of(review)),
       completeAttempt: vi.fn(() => of({ ...review, state: 'completed', version: 3 })),
+      correctAttempt: vi.fn(),
       repeatTest: vi.fn(() => of(draft)), cancelAttempt: vi.fn(() => of(undefined)),
       evaluatePhoto: vi.fn(() => of({ type: 'done', text: 'Fertig' })),
       photo: vi.fn(() => of(new Blob(['photo'], { type: 'image/jpeg' }))),
@@ -84,6 +85,31 @@ describe('VocabularyTrainingComponent', () => {
     expect(component.error).toContain('nicht abgeschlossen');
     component.complete();
     expect(service.completeAttempt.mock.calls[0][3]).toBe(service.completeAttempt.mock.calls[1][3]);
+  });
+
+  it('marks a correction and reuses its command after a network error', () => {
+    const completed: TrainingAttempt = {
+      ...review, state: 'completed', version: 3,
+      items: review.items.map((item) => ({ ...item, status: item.position === 1 ? 'falsch' : 'korrekt' })),
+    };
+    const corrected: TrainingAttempt = {
+      ...completed, version: 4, items: completed.items.map((item) => item.position === 1
+        ? { ...item, status: 'korrekt', correction: { original_status: 'falsch', corrected_at: '', account_id: 1 } }
+        : item),
+    };
+    service.attempt.mockReturnValueOnce(of(completed));
+    service.correctAttempt.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValueOnce(of(corrected));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const component = fixture.componentInstance;
+    component.open(8);
+    component.correct(1);
+    expect(component.error).toContain('Korrektur');
+    component.correct(1);
+    expect(service.correctAttempt.mock.calls[0][3]).toBe(service.correctAttempt.mock.calls[1][3]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Nachträglich richtiggestellt');
+    expect(fixture.nativeElement.textContent).toContain('vorher: Falsch');
   });
 
   it('preserves server errors and uses server repeat eligibility', () => {
@@ -250,6 +276,7 @@ describe('VocabularyTrainingComponent', () => {
     const component = fixture.componentInstance;
     service.progress.mockReturnValueOnce(of({
       focus: 'akzente', items: [{ category: 'akzente', score: 4, state: 'active' }],
+      level: 6, teacher_name: 'Coach',
     }));
     component.loadProgress();
     component.start();
@@ -266,6 +293,7 @@ describe('VocabularyTrainingComponent', () => {
     component.reveal();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Schwerpunkt dieser Übung: Akzente');
+    expect(fixture.nativeElement.textContent).toContain('Lernniveau mit Coach: 6/10');
     expect(fixture.nativeElement.textContent).toContain('Wird gezielt geübt');
     expect(component.selectedCategories[1]).toEqual(['akzente', 'endungen']);
     const checkboxes = fixture.nativeElement.querySelectorAll('.item input[type="checkbox"]') as NodeListOf<HTMLInputElement>;
@@ -280,13 +308,23 @@ describe('VocabularyTrainingComponent', () => {
   });
 
   it('drops old progress responses after a profile change', () => {
-    const pending = new Subject<{ focus: 'akzente'; items: [] }>();
+    const pending = new Subject<{ focus: 'akzente'; items: []; level: number; teacher_name: string }>();
     service.progress.mockReturnValueOnce(pending);
     fixture.componentInstance.loadProgress();
     fixture.componentRef.setInput('profileId', 11);
     fixture.detectChanges();
-    pending.next({ focus: 'akzente', items: [] });
+    pending.next({ focus: 'akzente', items: [], level: 5, teacher_name: 'Coach' });
     expect(fixture.componentInstance.progress?.focus).toBeNull();
     expect(service.progress).toHaveBeenLastCalledWith(11, 'Englisch');
+  });
+
+  it('refreshes the level when the teacher changes without discarding the open exercise', () => {
+    const component = fixture.componentInstance;
+    component.start();
+    service.progress.mockReturnValueOnce(of({ focus: null, items: [], level: 7, teacher_name: 'Coach' }));
+    fixture.componentRef.setInput('teacherId', 2);
+    fixture.detectChanges();
+    expect(component.attempt?.id).toBe(8);
+    expect(fixture.nativeElement.textContent).toContain('Lernniveau mit Coach: 7/10');
   });
 });

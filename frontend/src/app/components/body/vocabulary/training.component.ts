@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, Input, OnChanges, inject } from '@angular/core';
+import { Component, DestroyRef, Input, OnChanges, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subject, takeUntil } from 'rxjs';
 import { SessionBoundaryService } from '../../../services/session-boundary.service';
@@ -20,11 +20,13 @@ export class VocabularyTrainingComponent implements OnChanges {
   @Input({ required: true }) profileId!: number;
   @Input({ required: true }) language!: string;
   @Input() isAdult = false;
+  @Input() teacherId: number | null | undefined;
 
   private readonly service = inject(VocabularyService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly contextChanged = new Subject<void>();
   private commandId: string | null = null;
+  private correctionCommand: { attempt: number; version: number; position: number; id: string } | null = null;
   private photoVersion = 0;
   private storedPhotoVersion = 0;
   private progressVersion = 0;
@@ -72,10 +74,14 @@ export class VocabularyTrainingComponent implements OnChanges {
     });
   }
 
-  ngOnChanges(): void {
-    this.clear();
-    if (this.profileId && this.language) {
-      this.loadHistory(true);
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['profileId'] || changes['language'] || changes['isAdult']) {
+      this.clear();
+      if (this.profileId && this.language) {
+        this.loadHistory(true);
+        this.loadProgress();
+      }
+    } else if (changes['teacherId'] && this.profileId && this.language) {
       this.loadProgress();
     }
   }
@@ -93,12 +99,14 @@ export class VocabularyTrainingComponent implements OnChanges {
     this.progressError = '';
     this.progressLoading = false;
     this.commandId = null;
+    this.correctionCommand = null;
     this.loading = this.busy = this.historyLoaded = false;
     this.error = this.message = '';
   }
 
   loadProgress(): void {
     const version = ++this.progressVersion;
+    this.progress = null;
     this.progressLoading = true;
     this.progressError = '';
     this.service.progress(this.profileId, this.language).pipe(
@@ -113,7 +121,7 @@ export class VocabularyTrainingComponent implements OnChanges {
         if (version !== this.progressVersion) return;
         this.progress = null;
         this.progressLoading = false;
-        this.progressError = this.errorText(error, 'Schwerpunkte konnten nicht geladen werden.');
+        this.progressError = this.errorText(error, 'Der Lernstand konnte nicht geladen werden.');
       },
     });
   }
@@ -202,6 +210,25 @@ export class VocabularyTrainingComponent implements OnChanges {
     this.run(
       this.service.completeAttempt(this.profileId, this.attempt.id, this.attempt.version, this.commandId, results),
       'Übung konnte nicht abgeschlossen werden.',
+    );
+  }
+
+  correct(position: number): void {
+    if (!this.attempt || this.attempt.state !== 'completed' || this.busy || this.loading) return;
+    const item = this.attempt.items.find((entry) => entry.position === position);
+    if (!item || !item.status || item.status === 'korrekt') return;
+    if (!window.confirm('War deine Antwort richtig? Die Korrektur wird im Verlauf vermerkt.')) return;
+    if (!this.correctionCommand || this.correctionCommand.attempt !== this.attempt.id
+        || this.correctionCommand.version !== this.attempt.version || this.correctionCommand.position !== position) {
+      this.correctionCommand = {
+        attempt: this.attempt.id, version: this.attempt.version, position, id: crypto.randomUUID(),
+      };
+    }
+    this.run(
+      this.service.correctAttempt(this.profileId, this.attempt.id, this.attempt.version, this.correctionCommand.id, position),
+      'Die Korrektur konnte nicht gespeichert werden.',
+      true,
+      'Korrektur gespeichert.',
     );
   }
 
@@ -310,7 +337,7 @@ export class VocabularyTrainingComponent implements OnChanges {
     }
   }
 
-  private run(request: Observable<TrainingAttempt>, fallback: string, refresh = true): void {
+  private run(request: Observable<TrainingAttempt>, fallback: string, refresh = true, success = 'Übung abgeschlossen.'): void {
     this.busy = true;
     this.error = this.message = '';
     request.pipe(takeUntil(this.contextChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -329,7 +356,7 @@ export class VocabularyTrainingComponent implements OnChanges {
           : {};
         this.commandId = null;
         if (attempt.state === 'completed') {
-          this.message = 'Übung abgeschlossen.';
+          this.message = success;
           this.loadProgress();
         }
         if (refresh) this.loadHistory();

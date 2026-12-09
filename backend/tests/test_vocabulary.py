@@ -20,6 +20,7 @@ import homework
 import vocabulary_import
 import vocabulary_evaluation
 import vocabulary_photos
+import family_messages
 from routers import vocabulary as vocabulary_router
 from routers import homework as homework_router
 from security import AccountContext
@@ -49,6 +50,102 @@ def api(tmp_path, monkeypatch):
 
 def account(role, db, profile_id=None):
     return AccountContext(1, "family", "test@example.invalid", "Test", role, profile_id, False, db)
+
+
+def test_family_inbox_events_isolation_acknowledgements_and_backup(api):
+    client, actor, family, other = api
+    profile, _, _ = _training_fixture(client)
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    path = f"{profile}/attempts/{attempt['id']}"
+    assert client.post(f"{path}/reveal", json={"version": 1}).status_code == 200
+    completion = {
+        "version": 2, "command_id": str(uuid4()),
+        "results": [{"position": p, "status": "falsch" if p == 1 else "korrekt"} for p in range(1, 6)],
+    }
+    assert client.post(f"{path}/complete", json=completion).status_code == 200
+    assert client.post(f"{path}/complete", json=completion).status_code == 200
+    correction = {"version": 3, "command_id": str(uuid4()), "position": 1}
+    assert client.post(f"{path}/corrections", json=correction).status_code == 200
+    assert client.post(f"{path}/corrections", json=correction).status_code == 200
+    first = client.get("/api/messages?limit=1")
+    assert first.headers["cache-control"] == "no-store"
+    assert first.json()["open_count"] == 2
+    item = first.json()["items"][0]
+    assert item["title"] == "Vokabelantwort korrigiert"
+    assert item["profile_name"] == "Kind" and "Falsch" in item["body"]
+    second = client.get("/api/messages", params={"limit": 1, "cursor": first.json()["next_cursor"]}).json()
+    assert second["next_cursor"] is None and second["items"][0]["title"] == "Vokabelübung abgeschlossen"
+    assert client.post(f"/api/messages/{item['id']}/acknowledge").status_code == 204
+    assert client.post(f"/api/messages/{item['id']}/acknowledge").status_code == 204
+    assert client.get("/api/messages").json()["open_count"] == 1
+    assert client.get("/api/messages?status=acknowledged").json()["items"][0]["id"] == item["id"]
+    actor[0] = AccountContext(2, "family", "other@example.invalid", "Andere", "adult", None, False, family)
+    assert client.get("/api/messages").json()["open_count"] == 2
+    for role in ("child", "teen", "guest"):
+        actor[0] = account(role, family, 10)
+        assert client.get("/api/messages").status_code == 403
+        assert client.post(f"/api/messages/{item['id']}/acknowledge").status_code == 403
+    actor[0] = account("adult", other)
+    assert client.get("/api/messages").json()["open_count"] == 0
+    assert client.post(f"/api/messages/{item['id']}/acknowledge").status_code == 404
+    conn = database.get_db_connection(family)
+    backup = backup_service._serialize_connection(conn, datetime.now(timezone.utc).isoformat())
+    assert "Vokabelantwort korrigiert" not in json.dumps(backup)
+    conn.close()
+    restored = family.parent / "messages-restored.db"
+    backup_service._restore_payload(backup, restored)
+    database.init_db(restored)
+    actor[0] = account("adult", restored)
+    assert client.get("/api/messages").json()["open_count"] == 1
+    assert client.get("/api/messages?status=acknowledged").json()["items"][0]["id"] == item["id"]
+
+
+def test_reward_claim_is_atomic_and_idempotent(api, monkeypatch):
+    client, _, family, _ = api
+    conn = database.get_db_connection(family)
+    conn.execute("UPDATE users SET current_points = 30 WHERE id = 10")
+    conn.execute("INSERT INTO rewards (id, title, point_cost, type) VALUES (1, ?, 5, 'snack')", ("Eis",))
+    conn.commit()
+    conn.close()
+    claim = {"user_id": 10, "reward_id": 1, "command_id": str(uuid4())}
+    assert client.post("/api/rewards/claim", json={"user_id": 10, "reward_id": 1}).status_code == 422
+    original = family_messages.add_message
+    def fail_message(*args, **kwargs):
+        raise RuntimeError("test rollback")
+    monkeypatch.setattr(family_messages, "add_message", fail_message)
+    with pytest.raises(RuntimeError, match="test rollback"):
+        client.post("/api/rewards/claim", json=claim)
+    conn = database.get_db_connection(family)
+    assert conn.execute("SELECT current_points FROM users WHERE id = 10").fetchone()[0] == 30
+    assert conn.execute("SELECT COUNT(*) FROM reward_claims").fetchone()[0] == 0
+    conn.close()
+    monkeypatch.setattr(family_messages, "add_message", original)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post("/api/rewards/claim", json=claim), range(2)))
+    assert [response.status_code for response in results] == [200, 200]
+    assert all(response.json()["remaining_points"] == 25 for response in results)
+    assert client.post("/api/rewards/claim", json={**claim, "user_id": 11}).status_code == 409
+    inbox = client.get("/api/messages").json()
+    assert inbox["open_count"] == 1 and "Eis" in inbox["items"][0]["body"]
+    conn = database.get_db_connection(family)
+    assert conn.execute("SELECT current_points FROM users WHERE id = 10").fetchone()[0] == 25
+    assert conn.execute("SELECT COUNT(*) FROM family_messages").fetchone()[0] == 1
+    conn.execute("UPDATE users SET current_points = 28 WHERE id = 10")
+    conn.commit()
+    conn.close()
+    assert client.post("/api/rewards/claim", json=claim).json()["remaining_points"] == 28
+
+
+def test_unreadable_family_message_reports_an_error(api):
+    client, _, family, _ = api
+    conn = database.get_db_connection(family)
+    conn.execute(
+        "INSERT INTO family_messages (type, profile_id, source_id, encrypted_content, created_at) VALUES (?, ?, ?, ?, ?)",
+        ("reward_claimed", 10, 1, "invalid", "2026-01-01T00:00:00+00:00"),
+    )
+    conn.commit()
+    conn.close()
+    assert client.get("/api/messages").status_code == 503
 
 
 def test_lessons_and_words_are_private_and_scoped_to_child_and_family(api):
@@ -226,6 +323,12 @@ def test_settings_migration_preserves_existing_words(api):
     path = f"/api/vocabulary/profiles/10/lessons/{lesson_id}/words"
     words = client.post(path, json={"items": [{"foreign": "one", "translation": "eins"}]}).json()
     conn = database.get_db_connection(family)
+    conn.execute("DROP TABLE family_message_acknowledgements")
+    conn.execute("DROP TABLE family_messages")
+    conn.execute("DROP TABLE reward_claims")
+    conn.execute("DROP TABLE vocab_corrections")
+    conn.execute("DROP TABLE vocab_level_events")
+    conn.execute("DROP TABLE vocab_levels")
     conn.execute("DROP TABLE vocab_weakness_events")
     conn.execute("DROP TABLE vocab_word_weaknesses")
     conn.execute("DROP TABLE vocab_weaknesses")
@@ -250,6 +353,131 @@ def _training_fixture(client):
     items = [{"foreign": f"word{i}", "translation": f"Wort{i}"} for i in range(5)]
     words = client.post(path, json={"items": items}).json()
     return profile, path, words
+
+
+@pytest.mark.parametrize("level,rounds,expected", [
+    (5, [["korrekt"] * 5] * 2, 5),
+    (5, [["korrekt"] * 5] * 2 + [["korrekt"] * 3 + ["fast", "falsch"]], 6),
+    (5, [["korrekt"] * 5] * 2 + [["korrekt"] * 2 + ["fast"] * 2 + ["falsch"]], 5),
+    (5, [["korrekt"] * 5, ["korrekt"] * 2 + ["falsch"] * 3, ["fast"] + ["falsch"] * 4], 5),
+    (5, [["korrekt"] * 5, ["korrekt"] * 2 + ["falsch"] * 3, ["falsch"] * 5], 4),
+    (5, [["korrekt"] * 5, ["nicht_beurteilbar"] * 5, ["korrekt"] * 5], 5),
+    (10, [["korrekt"] * 5] * 3, 10),
+    (1, [["falsch"] * 5] * 3, 1),
+])
+def test_learning_level_thresholds(level, rounds, expected):
+    assert vocabulary.next_level(level, rounds) == expected
+
+
+def test_level_tracks_teacher_from_snapshot_and_idempotent_completions(api, monkeypatch):
+    client, actor, family, other = api
+    profile, _, _ = _training_fixture(client)
+    teacher_id = client.post("/api/ai-agents", json={"name": "Coach", "system_prompt": "Freundlich"}).json()["id"]
+    assert client.put(f"{profile}/settings/Englisch", json={"agent_id": teacher_id}).status_code == 200
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    test_id = attempt["test_id"]
+    progress = f"{profile}/progress?language=Englisch"
+    for day in range(8, 11):
+        if day > 8:
+            monkeypatch.setattr(vocabulary, "family_today", lambda day=day: date(2026, 12, day))
+            attempt = client.post(f"{profile}/tests/{test_id}/attempts").json()
+        path = f"{profile}/attempts/{attempt['id']}"
+        assert client.post(f"{path}/reveal", json={"version": 1}).status_code == 200
+        if day == 8:
+            assert client.put(f"{profile}/settings/Englisch", json={"agent_id": None}).status_code == 200
+        payload = {"version": 2, "command_id": str(uuid4()),
+                   "results": [{"position": p, "status": "korrekt"} for p in range(1, 6)]}
+        first = client.post(f"{path}/complete", json=payload)
+        assert first.status_code == 200
+        assert client.post(f"{path}/complete", json=payload).json() == first.json()
+    assert client.get(progress).json()["level"] == 5
+    assert client.put(f"{profile}/settings/Englisch", json={"agent_id": teacher_id}).status_code == 200
+    assert client.get(progress).json()["level"] == 6
+    conn = database.get_db_connection(family)
+    assert conn.execute("SELECT COUNT(*) FROM vocab_level_events").fetchone()[0] == 3
+    backup = backup_service._serialize_connection(conn, datetime.now(timezone.utc).isoformat())
+    conn.close()
+    restored = family.parent / "level-restored.db"
+    backup_service._restore_payload(backup, restored)
+    database.init_db(restored)
+    actor[0] = account("adult", restored)
+    assert client.get(progress).json()["level"] == 6
+    actor[0] = account("child", family, 11)
+    assert client.get(progress).status_code == 404
+    actor[0] = account("adult", other)
+    assert client.get(progress).json()["level"] == 5
+    actor[0] = account("adult", family)
+    assert client.delete(f"/api/ai-agents/{teacher_id}").status_code == 204
+    assert client.get(progress).json()["level"] == 5
+    monkeypatch.setattr(vocabulary, "family_today", lambda: date(2026, 12, 11))
+    repeated = client.post(f"{profile}/tests/{test_id}/attempts").json()
+    path = f"{profile}/attempts/{repeated['id']}"
+    assert client.post(f"{path}/reveal", json={"version": 1}).status_code == 200
+    assert client.post(f"{path}/complete", json={
+        "version": 2, "command_id": str(uuid4()),
+        "results": [{"position": p, "status": "korrekt"} for p in range(1, 6)],
+    }).status_code == 200
+    assert client.get(progress).json()["level"] == 5
+    conn = database.get_db_connection(family)
+    assert conn.execute(
+        "SELECT level FROM vocab_levels WHERE teacher_key = ?", (f"agent:{teacher_id}",)
+    ).fetchone()[0] == 7
+    conn.close()
+
+
+def test_level_update_failure_rolls_back_completion(api, monkeypatch):
+    client, _, family, _ = api
+    profile, words_path, words = _training_fixture(client)
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    path = f"{profile}/attempts/{attempt['id']}"
+    client.post(f"{path}/reveal", json={"version": 1})
+
+    def fail(*args):
+        raise HTTPException(status_code=503, detail="Niveau nicht verfügbar")
+
+    monkeypatch.setattr(vocabulary_router, "_apply_level", fail)
+    response = client.post(f"{path}/complete", json={
+        "version": 2, "command_id": str(uuid4()),
+        "results": [{"position": p, "status": "korrekt"} for p in range(1, 6)],
+    })
+    assert response.status_code == 503
+    assert client.get(path).json()["state"] == "review"
+    assert client.get(words_path).json() == words
+    conn = database.get_db_connection(family)
+    assert conn.execute("SELECT COUNT(*) FROM vocab_commands").fetchone()[0] == 0
+    conn.close()
+
+
+def test_level_migration_keeps_legacy_exercise_without_guessing_teacher(api):
+    client, _, family, _ = api
+    profile, _, _ = _training_fixture(client)
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    conn = database.get_db_connection(family)
+    row = conn.execute("SELECT encrypted_snapshot FROM vocab_tests WHERE id = ?", (attempt["test_id"],)).fetchone()
+    snapshot = vocabulary_router._decrypt(row["encrypted_snapshot"])
+    snapshot.pop("teacher_key")
+    conn.execute("UPDATE vocab_tests SET encrypted_snapshot = ? WHERE id = ?",
+                 (vocabulary_router._encrypt(snapshot), attempt["test_id"]))
+    conn.execute("DROP TABLE family_message_acknowledgements")
+    conn.execute("DROP TABLE family_messages")
+    conn.execute("DROP TABLE reward_claims")
+    conn.execute("DROP TABLE vocab_corrections")
+    conn.execute("DROP TABLE vocab_level_events")
+    conn.execute("DROP TABLE vocab_levels")
+    conn.execute("DELETE FROM kalendar_schema_migrations WHERE version >= 8")
+    conn.commit()
+    conn.close()
+    database.init_db(family)
+    path = f"{profile}/attempts/{attempt['id']}"
+    assert client.post(f"{path}/reveal", json={"version": 1}).status_code == 200
+    assert client.post(f"{path}/complete", json={
+        "version": 2, "command_id": str(uuid4()),
+        "results": [{"position": p, "status": "korrekt"} for p in range(1, 6)],
+    }).status_code == 200
+    conn = database.get_db_connection(family)
+    assert conn.execute("SELECT COUNT(*) FROM vocab_level_events").fetchone()[0] == 0
+    conn.close()
+    assert client.get(f"{profile}/progress?language=Englisch").json()["level"] == 5
 
 
 def test_training_self_assessment_and_repeat_lock(api, monkeypatch):
@@ -308,6 +536,195 @@ def test_training_self_assessment_and_repeat_lock(api, monkeypatch):
     assert client.get(attempt_path).json() == complete.json()
 
 
+def test_correction_replays_later_box_focus_and_level_changes(api, monkeypatch):
+    client, actor, family, other = api
+    profile, words_path, _ = _training_fixture(client)
+    test_id = None
+    attempts = []
+    for day in range(8, 11):
+        monkeypatch.setattr(vocabulary, "family_today", lambda day=day: date(2026, 12, day))
+        response = (
+            client.post(f"{profile}/tests", json={"language": "Englisch"})
+            if test_id is None else client.post(f"{profile}/tests/{test_id}/attempts")
+        )
+        assert response.status_code == 201
+        attempt = response.json()
+        test_id = attempt["test_id"]
+        path = f"{profile}/attempts/{attempt['id']}"
+        client.post(f"{path}/reveal", json={"version": 1})
+        results = [
+            {"position": position, "status": "falsch", "categories": ["endungen"]}
+            if day == 9 and position in (1, 2) else {"position": position, "status": "korrekt"}
+            for position in range(1, 6)
+        ]
+        assert client.post(f"{path}/complete", json={
+            "version": 2, "command_id": str(uuid4()), "results": results,
+        }).status_code == 200
+        attempts.append(path)
+    progress_path = f"{profile}/progress?language=Englisch"
+    before = client.get(progress_path).json()
+    assert before["level"] == 5
+    assert before["items"] == [{"category": "endungen", "score": 2, "state": "active"}]
+    assert (client.get(words_path).json()[0]["box_level"], client.get(words_path).json()[0]["due_date"]) == (2, "2026-12-13")
+    conn = database.get_db_connection(family)
+    conn.execute("DROP TABLE family_message_acknowledgements")
+    conn.execute("DROP TABLE family_messages")
+    conn.execute("DROP TABLE reward_claims")
+    conn.execute("DROP TABLE vocab_corrections")
+    conn.execute("DELETE FROM kalendar_schema_migrations WHERE version >= 9")
+    conn.commit()
+    conn.close()
+    database.init_db(family)
+    correction_path = f"{attempts[1]}/corrections"
+    payload = {"version": 3, "command_id": str(uuid4()), "position": 1}
+    actor[0] = account("child", family, 11)
+    assert client.post(correction_path, json=payload).status_code == 404
+    actor[0] = account("adult", other)
+    assert client.post(correction_path, json=payload).status_code == 404
+    actor[0] = account("child", family, 10)
+    correction = client.post(correction_path, json=payload)
+    assert correction.status_code == 200
+    result = correction.json()
+    assert result["version"] == 4 and result["items"][0]["status"] == "korrekt"
+    assert result["items"][0]["correction"]["original_status"] == "falsch"
+    assert result["items"][0]["categories"] == []
+    assert client.post(correction_path, json=payload).json() == result
+    assert client.post(correction_path, json={**payload, "position": 2}).status_code == 409
+    assert client.post(correction_path, json={**payload, "command_id": str(uuid4())}).status_code == 409
+    after = client.get(progress_path).json()
+    assert after["level"] == 6
+    assert after["items"] == [{"category": "endungen", "score": 1, "state": "learning"}]
+    assert (client.get(words_path).json()[0]["box_level"], client.get(words_path).json()[0]["due_date"]) == (3, "2026-12-17")
+    conn = database.get_db_connection(family)
+    audit = conn.execute("SELECT encrypted_details FROM vocab_corrections").fetchone()[0]
+    assert "falsch" not in audit
+    assert vocabulary_router._decrypt(audit)["original_categories"] == ["endungen"]
+    assert conn.execute("SELECT last_completed_date FROM vocab_tests WHERE id = ?", (test_id,)).fetchone()[0] == "2026-12-10"
+    backup = backup_service._serialize_connection(conn, datetime.now(timezone.utc).isoformat())
+    conn.close()
+    assert client.get(attempts[1]).json() == result
+    restored = family.parent / "correction-restored.db"
+    backup_service._restore_payload(backup, restored)
+    database.init_db(restored)
+    actor[0] = account("adult", restored)
+    assert client.get(attempts[1]).json() == result
+    assert client.get(progress_path).json() == after
+
+
+def test_correction_of_stale_word_does_not_change_its_box_or_focus(api):
+    client, _, _, _ = api
+    profile, words_path, words = _training_fixture(client)
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    assert client.put(f"{profile}/words/{words[0]['id']}", json={
+        "foreign": "edited", "translation": "Wort0",
+    }).status_code == 200
+    path = f"{profile}/attempts/{attempt['id']}"
+    client.post(f"{path}/reveal", json={"version": 1})
+    response = client.post(f"{path}/complete", json={
+        "version": 2, "command_id": str(uuid4()),
+        "results": [
+            {"position": p, "status": "falsch", "categories": ["artikel"]}
+            if p == 1 else {"position": p, "status": "nicht_beurteilbar"}
+            for p in range(1, 6)
+        ],
+    })
+    assert response.json()["items"][0]["progress_updated"] is False
+    before = client.get(words_path).json()
+    corrected = client.post(f"{path}/corrections", json={"version": 3, "position": 1, "command_id": str(uuid4())})
+    assert corrected.status_code == 200
+    assert client.get(words_path).json() == before
+    assert client.get(f"{profile}/progress?language=Englisch").json()["items"] == []
+
+
+def test_corrected_history_matches_originally_correct_history(api, monkeypatch):
+    client, _, _, _ = api
+    profiles = ["/api/vocabulary/profiles/10", "/api/vocabulary/profiles/11"]
+    word_paths = []
+    for profile in profiles:
+        lesson = client.post(f"{profile}/lessons", json={"language": "Englisch", "title": "Unit"}).json()["id"]
+        path = f"{profile}/lessons/{lesson}/words"
+        assert client.post(path, json={"items": [
+            {"foreign": f"word{i}", "translation": f"Wort{i}"} for i in range(5)
+        ]}).status_code == 201
+        word_paths.append(path)
+    test_ids = [None, None]
+    corrected_path = None
+    for day in range(8, 12):
+        monkeypatch.setattr(vocabulary, "family_today", lambda day=day: date(2026, 12, day))
+        for index, profile in enumerate(profiles):
+            response = (
+                client.post(f"{profile}/tests", json={"language": "Englisch"})
+                if test_ids[index] is None else client.post(f"{profile}/tests/{test_ids[index]}/attempts")
+            )
+            attempt = response.json()
+            test_ids[index] = attempt["test_id"]
+            path = f"{profile}/attempts/{attempt['id']}"
+            if day == 8 and index == 0:
+                corrected_path = path
+            client.post(f"{path}/reveal", json={"version": 1})
+            results = [
+                {"position": p, "status": "falsch", "categories": ["akzente", "artikel"]}
+                if p >= 2 or (p == 1 and day == 8 and index == 0)
+                else {"position": p, "status": "korrekt"}
+                for p in range(1, 6)
+            ]
+            assert client.post(f"{path}/complete", json={
+                "version": 2, "command_id": str(uuid4()), "results": results,
+            }).status_code == 200
+    assert client.post(f"{corrected_path}/corrections", json={
+        "version": 3, "command_id": str(uuid4()), "position": 1,
+    }).status_code == 200
+    assert client.get(f"{profiles[0]}/progress?language=Englisch").json() == client.get(
+        f"{profiles[1]}/progress?language=Englisch"
+    ).json()
+    progress = [
+        [(word["box_level"], word["due_date"]) for word in client.get(path).json()]
+        for path in word_paths
+    ]
+    assert progress[0] == progress[1]
+
+
+def test_correction_rolls_back_on_replay_error_and_parallel_retry_is_idempotent(api, monkeypatch):
+    client, _, family, _ = api
+    profile, words_path, _ = _training_fixture(client)
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    path = f"{profile}/attempts/{attempt['id']}"
+    client.post(f"{path}/reveal", json={"version": 1})
+    completed = client.post(f"{path}/complete", json={
+        "version": 2, "command_id": str(uuid4()),
+        "results": [{"position": p, "status": "falsch", "categories": ["artikel"]} for p in range(1, 6)],
+    }).json()
+    before_words = client.get(words_path).json()
+    progress_path = f"{profile}/progress?language=Englisch"
+    before_progress = client.get(progress_path).json()
+    payload = {"version": 3, "position": 1, "command_id": str(uuid4())}
+    original = vocabulary_router._rebuild_learning
+
+    def fail_after_rebuild(*args):
+        original(*args)
+        raise HTTPException(status_code=503, detail="Neuberechnung fehlgeschlagen")
+
+    monkeypatch.setattr(vocabulary_router, "_rebuild_learning", fail_after_rebuild)
+    assert client.post(f"{path}/corrections", json=payload).status_code == 503
+    assert client.get(path).json() == completed
+    assert client.get(words_path).json() == before_words
+    assert client.get(progress_path).json() == before_progress
+    monkeypatch.setattr(vocabulary_router, "_rebuild_learning", original)
+    barrier = Barrier(2)
+
+    def correct():
+        barrier.wait(timeout=5)
+        return client.post(f"{path}/corrections", json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: correct(), range(2)))
+    assert [response.status_code for response in responses] == [200, 200]
+    assert responses[0].json() == responses[1].json()
+    conn = database.get_db_connection(family)
+    assert conn.execute("SELECT COUNT(*) FROM vocab_corrections").fetchone()[0] == 1
+    conn.close()
+
+
 def test_confirmed_weaknesses_drive_focus_and_are_resolved(api, monkeypatch):
     client, actor, family, other = api
     profile, words_path, _ = _training_fixture(client)
@@ -331,6 +748,7 @@ def test_confirmed_weaknesses_drive_focus_and_are_resolved(api, monkeypatch):
     progress_path = f"{profile}/progress?language=Englisch"
     assert client.get(progress_path).json() == {
         "focus": "akzente", "items": [{"category": "akzente", "score": 4, "state": "active"}],
+        "level": 5, "teacher_name": "Standard-Lehrer",
     }
     conn = database.get_db_connection(family)
     backup = backup_service._serialize_connection(conn, datetime.now(timezone.utc).isoformat())
@@ -343,7 +761,7 @@ def test_confirmed_weaknesses_drive_focus_and_are_resolved(api, monkeypatch):
     actor[0] = account("child", family, 11)
     assert client.get(progress_path).status_code == 404
     actor[0] = account("adult", other)
-    assert client.get(progress_path).json() == {"focus": None, "items": []}
+    assert client.get(progress_path).json() == {"focus": None, "items": [], "level": 5, "teacher_name": "Standard-Lehrer"}
     actor[0] = account("adult", family)
 
     monkeypatch.setattr(vocabulary, "family_today", lambda: date(2026, 12, 9))
@@ -372,6 +790,7 @@ def test_confirmed_weaknesses_drive_focus_and_are_resolved(api, monkeypatch):
     })
     assert client.get(progress_path).json() == {
         "focus": None, "items": [{"category": "akzente", "score": 0, "state": "resolved"}],
+        "level": 5, "teacher_name": "Standard-Lehrer",
     }
     conn = database.get_db_connection(family)
     assert conn.execute("SELECT COUNT(*) FROM vocab_weakness_events").fetchone()[0] == 6
@@ -529,6 +948,13 @@ def test_photo_evaluation_is_reviewed_and_parent_photo_is_one_use(api, monkeypat
     assert client.put(f"{profile}/settings/Englisch", json={"agent_id": teacher_id}).status_code == 200
     attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
     assert client.put(f"{profile}/settings/Englisch", json={"agent_id": None}).status_code == 200
+    conn = database.get_db_connection(family)
+    conn.execute(
+        "INSERT INTO vocab_levels (profile_id, language, teacher_key, level) VALUES (?, ?, ?, ?)",
+        (10, "Englisch", f"agent:{teacher_id}", 7),
+    )
+    conn.commit()
+    conn.close()
     path = f"{profile}/attempts/{attempt['id']}"
     image = _book_image()
     seen = []
@@ -546,6 +972,7 @@ def test_photo_evaluation_is_reviewed_and_parent_photo_is_one_use(api, monkeypat
     assert response.status_code == 200 and "event: done" in response.text
     assert seen[0][1] == image and "word0" in seen[0][0]
     assert "Bitte freundlich erklären" in seen[0][0]
+    assert "Lernniveau (1–10, nur als Hinweis für verständliche Erklärungen): 7" in seen[0][0]
     review = client.get(path).json()
     assert review["state"] == "review" and review["version"] == 2
     assert review["teacher_name"] == "Coach"
@@ -651,7 +1078,7 @@ def test_training_migration_from_v4_preserves_words_and_rejects_missing_table(ap
     client, _, family, _ = api
     profile, path, words = _training_fixture(client)
     conn = database.get_db_connection(family)
-    for table in ("vocab_weakness_events", "vocab_word_weaknesses", "vocab_weaknesses", "vocab_ai_reviews", "vocab_photo_keys", "vocab_commands", "vocab_attempts", "vocab_tests"):
+    for table in ("family_message_acknowledgements", "family_messages", "reward_claims", "vocab_corrections", "vocab_level_events", "vocab_levels", "vocab_weakness_events", "vocab_word_weaknesses", "vocab_weaknesses", "vocab_ai_reviews", "vocab_photo_keys", "vocab_commands", "vocab_attempts", "vocab_tests"):
         conn.execute(f"DROP TABLE {table}")
     conn.execute("DELETE FROM kalendar_schema_migrations WHERE version >= 5")
     conn.commit()
@@ -678,14 +1105,14 @@ def test_weakness_migration_preserves_existing_exercises_without_reclassificatio
         "results": [{"position": p, "status": "falsch"} for p in range(1, 6)],
     }).json()
     conn = database.get_db_connection(family)
-    for table in ("vocab_weakness_events", "vocab_word_weaknesses", "vocab_weaknesses"):
+    for table in ("family_message_acknowledgements", "family_messages", "reward_claims", "vocab_corrections", "vocab_level_events", "vocab_levels", "vocab_weakness_events", "vocab_word_weaknesses", "vocab_weaknesses"):
         conn.execute(f"DROP TABLE {table}")
-    conn.execute("DELETE FROM kalendar_schema_migrations WHERE version = 7")
+    conn.execute("DELETE FROM kalendar_schema_migrations WHERE version >= 7")
     conn.commit()
     conn.close()
     database.init_db(family)
     assert client.get(path).json() == result
-    assert client.get(f"{profile}/progress?language=Englisch").json() == {"focus": None, "items": []}
+    assert client.get(f"{profile}/progress?language=Englisch").json() == {"focus": None, "items": [], "level": 5, "teacher_name": "Standard-Lehrer"}
 
 
 def test_training_rejects_altered_open_attempt_index(tmp_path):
@@ -937,12 +1364,34 @@ def test_deleting_profile_removes_training_history(api):
         {"position": position, "status": "falsch", "categories": ["endungen"]}
         if position == 1 else {"position": position, "status": "korrekt"} for position in range(1, 6)
     ]})
+    assert client.post(f"{path}/corrections", json={
+        "version": 3, "command_id": str(uuid4()), "position": 1,
+    }).status_code == 200
     conn = database.get_db_connection(family)
+    conn.execute(
+        """INSERT INTO family_messages (type, profile_id, source_id, encrypted_content, created_at)
+           VALUES ('vocabulary_completed', 10, 999, 'encrypted', '2026-01-01')"""
+    )
+    message_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        """INSERT INTO family_message_acknowledgements (message_id, account_id, acknowledged_at)
+           VALUES (?, 1, '2026-01-02')""",
+        (message_id,),
+    )
+    conn.execute(
+        """INSERT INTO reward_claims (command_id, account_id, profile_id, reward_id, created_at)
+           VALUES (?, 1, 10, 1, '2026-01-01')""",
+        (str(uuid4()),),
+    )
     database.delete_user_profile_data(conn, 10)
     conn.commit()
     for table in ("vocab_tests", "vocab_attempts", "vocab_commands",
-                  "vocab_weaknesses", "vocab_word_weaknesses", "vocab_weakness_events"):
+                  "vocab_weaknesses", "vocab_word_weaknesses", "vocab_weakness_events",
+                  "vocab_levels", "vocab_level_events", "vocab_corrections"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE profile_id = 10").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM family_messages WHERE profile_id = 10").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM family_message_acknowledgements").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM reward_claims WHERE profile_id = 10").fetchone()[0] == 0
     conn.close()
 
 

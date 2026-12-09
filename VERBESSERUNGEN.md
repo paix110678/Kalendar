@@ -15,7 +15,10 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Fünferübungen mit Selbstbewertung, Kastenstand, Verlauf und lokaler Fotovorschau ergänzen.
 - [x] Schulbuchseiten lokal per Ollama auslesen und Vorschläge vor der Übernahme prüfen.
 - [x] KI-Auswertung, verschlüsselte 24-Stunden-Fotos und bestätigte Übungsschwerpunkte ergänzen.
-- [ ] Nachträgliche Korrekturen, adaptives Niveau und Eltern-Posteingang ergänzen.
+- [x] Lernniveau je Profil, Sprache und Lehrer für KI-Erklärungen berechnen.
+- [x] Nachträgliches Richtigstellen mit protokollierter Bewertung und Neuberechnung ergänzen.
+- [x] Eltern-Posteingang mit getrennten Bestätigungen ergänzen.
+- [ ] Niveauabhängige Wortvorschläge ergänzen.
 
 ## KI-Agenten in den Einstellungen
 
@@ -26,6 +29,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 
 - [x] KI-Agenten verwalten und für die Auswertung von Vokabelübungen auswählen.
 - [x] Vokabeltrainer mit Lektionen, Übungen, Schulbuchscan, Lösungsfoto-Auswertung und Übungsschwerpunkten ergänzen.
+- [ ] Vokabeltrainer und lokale KI auf dem Raspberry Pi praktisch prüfen.
+
+## Version 1.4.11 – Lernfortschritt und Familien-Posteingang
+
+- [x] Adaptives Lernniveau und nachträgliche Korrekturen mit Neuberechnung ergänzen.
+- [x] Familien-Posteingang mit getrennten Bestätigungen und atomaren Nachrichten zu Übungsabschlüssen, Korrekturen und Belohnungen bereitstellen.
 - [ ] Vokabeltrainer und lokale KI auf dem Raspberry Pi praktisch prüfen.
 
 ## Version 1.4.9 – Robusteres Pi-Deployment

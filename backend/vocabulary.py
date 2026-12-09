@@ -44,3 +44,21 @@ def next_weakness(score: int, active: bool, resolved: bool, result: Result) -> t
     if not active and score >= 4:
         return score, True, False
     return score, active, resolved
+
+
+def next_level(level: int, rounds: list[list[Result]]) -> int:
+    if not 1 <= level <= 10 or len(rounds) > 3:
+        raise ValueError("Ungültiger Niveaustand.")
+    weights = {"korrekt": 2, "fast": 1, "falsch": 0}
+    for results in rounds:
+        if any(result not in (*weights, "nicht_beurteilbar") for result in results):
+            raise ValueError("Ungültiges Bewertungsergebnis.")
+    if len(rounds) < 3 or any(not any(result != "nicht_beurteilbar" for result in results) for results in rounds):
+        return level
+    graded = [result for results in rounds for result in results if result != "nicht_beurteilbar"]
+    score = sum(weights[result] for result in graded)
+    if score * 100 >= len(graded) * 180:
+        return min(level + 1, 10)
+    if score * 100 < len(graded) * 100:
+        return max(level - 1, 1)
+    return level

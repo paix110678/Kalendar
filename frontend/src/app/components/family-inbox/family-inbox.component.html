@@ -1,0 +1,40 @@
+<section class="inbox" aria-label="Familien-Posteingang">
+  <button type="button" class="inbox-toggle" (click)="expanded = !expanded; closePhoto()" [attr.aria-expanded]="expanded">
+    Posteingang <span aria-label="Offene Nachrichten">{{ openCount }}</span>
+  </button>
+  @if (expanded) {
+    <div class="inbox-panel">
+      <div class="inbox-actions">
+        <button type="button" (click)="setMode('open')" [attr.aria-pressed]="mode === 'open'">Offen</button>
+        <button type="button" (click)="setMode('acknowledged')" [attr.aria-pressed]="mode === 'acknowledged'">Bestätigt</button>
+        <button type="button" (click)="refresh()">Aktualisieren</button>
+      </div>
+      @if (error) { <p role="alert">{{ error }}</p> }
+      @if (loading) { <p role="status">Nachrichten werden geladen …</p> }
+      @if (!loading && !error && items.length === 0) {
+        <p>{{ mode === 'open' ? 'Keine offenen Nachrichten.' : 'Keine bestätigten Nachrichten.' }}</p>
+      }
+      @for (message of items; track message.id) {
+        <article class="message">
+          <strong>{{ message.title }}</strong>
+          <p>{{ message.profile_name }} · {{ message.created_at | date:'dd.MM.yyyy, HH:mm' }}</p>
+          <p>{{ message.body }}</p>
+          @if (message.has_photo && message.attempt_id) {
+            <button type="button" (click)="openPhoto(message)" [disabled]="photoLoading">Foto ansehen</button>
+          }
+          @if (mode === 'open') {
+            <button type="button" (click)="acknowledge(message)" [disabled]="confirming !== null">Bestätigen</button>
+          }
+        </article>
+      }
+      @if (photoLoading) { <p role="status">Foto wird geladen …</p> }
+      @if (photoError) { <p role="alert">{{ photoError }}</p> }
+      @if (photoUrl) {
+        <div class="photo">
+          <img [src]="photoUrl" alt="Lösungsfoto der Vokabelübung">
+          <button type="button" (click)="closePhoto()">Foto schließen</button>
+        </div>
+      }
+    </div>
+  }
+</section>

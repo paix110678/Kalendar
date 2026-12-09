@@ -64,11 +64,11 @@
 
       @if (selectedLesson; as lesson) {
         @if (selectedUserId !== null) {
-          <app-vocabulary-training [profileId]="selectedUserId" [language]="lesson.language" [isAdult]="isAdult"></app-vocabulary-training>
+          <app-vocabulary-training [profileId]="selectedUserId" [language]="lesson.language" [isAdult]="isAdult" [teacherId]="settings?.agent_id"></app-vocabulary-training>
         }
         <section class="card" aria-labelledby="teacher-title">
           <h2 id="teacher-title">Lehrer für {{ lesson.language }}</h2>
-          <p class="notice">Die Auswahl wird für dieses Profil und diese Sprache gespeichert. Eine Nutzung des Lehrers folgt später.</p>
+          <p class="notice">Die Auswahl gilt für dieses Profil und diese Sprache. Der Lehrer begleitet die KI-Auswertung neuer Übungen.</p>
           @if (loadingSettings) { <p role="status">Lehrer-Auswahl wird geladen …</p> }
           @if (!loadingSettings && !settings) {
             <button type="button" class="secondary" (click)="selectLesson(lesson.id)">Erneut laden</button>

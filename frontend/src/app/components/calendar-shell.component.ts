@@ -20,6 +20,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { distinctUntilChanged, map } from 'rxjs';
 import { accountSessionKey } from '../services/session-boundary.service';
 import { CrossTabSessionService } from '../services/cross-tab-session.service';
+import { FamilyInboxComponent } from './family-inbox/family-inbox.component';
 
 @Component({
   selector: 'app-calendar-shell',
@@ -41,6 +42,7 @@ import { CrossTabSessionService } from '../services/cross-tab-session.service';
     HomeworkComponent,
     VocabularyComponent,
     SportComponent,
+    FamilyInboxComponent,
   ],
   templateUrl: './calendar-shell.component.html',
   styleUrls: [

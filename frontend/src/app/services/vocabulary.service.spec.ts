@@ -121,6 +121,8 @@ describe('VocabularyService', () => {
     const results = [{ position: 1, status: 'korrekt' as const }];
     api.completeAttempt(10, 8, 2, 'id', results).subscribe();
     check(`${base}/attempts/8/complete`, 'POST', { version: 2, command_id: 'id', results }, {});
+    api.correctAttempt(10, 8, 3, 'correction', 1).subscribe();
+    check(`${base}/attempts/8/corrections`, 'POST', { version: 3, command_id: 'correction', position: 1 }, {});
     api.cancelAttempt(10, 8, 1).subscribe();
     const cancel = http.expectOne(`${base}/attempts/8/cancel`);
     expect(cancel.request.body).toEqual({ version: 1 });

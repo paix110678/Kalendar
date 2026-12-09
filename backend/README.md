@@ -26,6 +26,13 @@ contents.
 
 ## Family data synchronization
 
+The adult family inbox is available through `GET /api/messages` and
+`POST /api/messages/{id}/acknowledge`. Contents are encrypted at rest and
+acknowledgements are per account. Exercise completions, corrections and reward
+claims create messages in the same family-database transaction. Existing
+events are not backfilled. Reward claims require a UUID `command_id`; older
+clients without it receive HTTP 422 and must update.
+
 Each family calendar database keeps a revision counter that SQLite triggers
 advance when shared calendar data changes. Authenticated clients can check
 `GET /api/sync/version`; the frontend polls this endpoint every five seconds
@@ -159,7 +166,8 @@ New calendar schema changes use an ordered migration registry and the
 notes by family member; the second adds family AI agent settings and the third
 adds vocabulary lessons and words; the fourth adds teacher selections and the
 fifth adds training attempts, the sixth adds photo references and AI reviews,
-and the seventh adds confirmed practice-focus scores and events. Each
+the seventh adds confirmed practice-focus scores and events, and the eighth
+adds learning levels and completion events. The ninth records corrections. Each
 pending migration and its recorded version run
 in a single transaction; unknown versions, incompatible metadata or an
 unexpected index definition stop initialization before the legacy initializer
@@ -310,7 +318,7 @@ The evaluation returns a strictly validated proposal which must be reviewed
 before completion. After successful evaluation, the reduced solution photo is
 encrypted and stored until at most 24 hours after upload; authorized adults
 can retrieve it with a short-lived single-use header token. The parent inbox
-and post-completion corrections are not implemented yet.
+is not implemented yet.
 
 Completion can include up to two explicitly selected error categories per
 `fast` or `falsch` result. Scores and word associations update atomically
@@ -320,8 +328,25 @@ reaches zero. The next exercise prioritizes up to two matching due words,
 then fills with other distinct due words. Old exercises are not retroactively
 classified. Category names, scores, word IDs and score-change events are
 stored unencrypted in the family database and calendar backups; exercise
-content and selected categories in the results remain encrypted. Adaptive
-difficulty and recalculation after later corrections remain unimplemented.
+content and selected categories in the results remain encrypted.
+
+The learning level starts at 5 per profile, language and teacher and is
+adjusted within 1–10 using the latest three completed rounds, provided each
+has at least one assessable answer. The current level is shown in progress
+and passed as guidance for explanations in photo evaluation; it does not
+change word selection. Older exercise templates without an unambiguous
+teacher identity, including their repetitions, are excluded. Level values,
+teacher identifiers and level events are unencrypted in the family database
+and backups; individual results remain encrypted.
+
+A completed answer can be corrected once to `korrekt` with a version and
+idempotency key. The correction records the original status, categories,
+time and account in encrypted data. The affected word's box and the profile's
+focus and level for the language are rebuilt atomically in completion order;
+the original completion date and repeat lock remain unchanged. The replay
+reads the entire language history and can take longer as it grows. Attempt
+and position identifiers for corrections are unencrypted metadata. A parent
+inbox notification for the correction is not implemented yet.
 
 The photo directory defaults to `vocabulary-photos` beside `KALENDAR_DB_PATH`
 (`/data/vocabulary-photos` in Docker), or can be set with

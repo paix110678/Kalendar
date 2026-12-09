@@ -6,9 +6,11 @@
   @if (loading) { <p role="status">Übungen werden geladen …</p> }
   @if (progressError) {
     <p class="error" role="alert">{{ progressError }}</p>
-    <button type="button" class="secondary" (click)="loadProgress()">Schwerpunkte erneut laden</button>
+    <button type="button" class="secondary" (click)="loadProgress()">Lernstand erneut laden</button>
   }
   @if (progress; as currentProgress) {
+    <p>Lernniveau mit {{ currentProgress.teacher_name }}: {{ currentProgress.level }}/10.
+      Es hilft der KI, Erklärungen anzupassen, und ist keine Note.</p>
     @if (currentProgress.items.length) {
       <div class="focus" aria-label="Übungsschwerpunkte">
         <h3>Deine Übungsschwerpunkte</h3>
@@ -126,6 +128,12 @@
             }
           } @else {
             <p>{{ label(item.status) }}</p>
+            @if (item.correction; as correction) {
+              <p>Nachträglich richtiggestellt · vorher: {{ label(correction.original_status) }}.</p>
+            } @else if (current.state === 'completed' && item.status && item.status !== 'korrekt') {
+              <button type="button" class="secondary" (click)="correct(item.position)" [disabled]="busy || loading"
+                [attr.aria-label]="'Antwort ' + item.position + ' nachträglich als richtig bewerten'">Als richtig korrigieren</button>
+            }
             @if (item.categories?.length) {
               <p>Ausgewählte Themen:
                 @for (category of item.categories; track category; let last = $last) {

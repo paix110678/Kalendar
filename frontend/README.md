@@ -6,13 +6,19 @@ This project was generated using [Angular CLI](https://github.com/angular/angula
 
 Das Kalender-Grid wird als lokales npm-Paket aus `vendor/` eingebunden. Aktuell wird Version `0.4.5` verwendet. Die verwendete Version ist in `package.json` und `package-lock.json` festgelegt; beide Dateien und das zugehörige Paketarchiv müssen bei einem Update gemeinsam angepasst werden.
 
-Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.10`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+Die Deploy-Pipeline setzt die angezeigte Kalender-Version bei erfolgreichem Deployment auf `1.4.11`. Der Releasewert wird in `.github/workflows/deploy.yml` gepflegt; die Frontend-Version steht zusätzlich in `package.json` und `package-lock.json`.
+
+## Version 1.4.11
+
+- Erwachsene erhalten im Familien-Posteingang Meldungen zu Vokabelübungen, Korrekturen und eingelösten Belohnungen; jedes Konto bestätigt unabhängig.
+- Wiederholte Belohnungseinlösungen sind abgesichert, Nachrichteninhalte verschlüsselt gespeichert und Lösungsfotos nur über den geschützten Abruf verfügbar.
+- Lernniveau und nachträgliche Korrekturen ergänzen den Vokabeltrainer. Der Praxistest auf dem Raspberry Pi steht aus.
 
 ## Version 1.4.10
 
 - KI-Agenten lassen sich unter **Einstellungen → KI** verwalten und als Lehrer für die KI-Auswertung im Vokabeltrainer auswählen.
 - Der Vokabeltrainer bietet Lektionen, Übungen, Schulbuchscan, optionale Lösungsfoto-Auswertung und bestätigte Übungsschwerpunkte.
-- Ein Eltern-Posteingang, nachträgliche Korrekturen und das adaptive Niveau folgen später; ein Praxistest auf dem Raspberry Pi steht aus.
+- Erwachsene sehen im Posteingang Übungsabschlüsse, Korrekturen und eingelöste Belohnungen und bestätigen Nachrichten für ihr eigenes Konto. Ein Praxistest auf dem Raspberry Pi steht aus.
 
 ## Version 1.4.9
 
@@ -83,15 +89,25 @@ kann frühestens am nächsten Kalendertag wiederholt werden. Optional kann ein
 Lösungsfoto nach Kontrolle der Vorschau mit der lokalen KI ausgewertet werden.
 Der Vorschlag ist vor dem Abschluss veränderbar. Bei erfolgreicher Auswertung
 wird das Foto ab Upload höchstens 24 Stunden verschlüsselt gespeichert und
-kann von Erwachsenen im Übungsverlauf angesehen werden. Der Eltern-Posteingang
-und nachträgliche Korrekturen abgeschlossener Übungen folgen später.
+kann von Erwachsenen im Übungsverlauf angesehen werden. Abgeschlossene
+Antworten können dort nachträglich als richtig korrigiert werden; die
+ursprüngliche Bewertung bleibt sichtbar. Erwachsene erhalten eine Nachricht im Posteingang.
+
+Der Posteingang wird beim Öffnen und bei sichtbarer App regelmäßig aktualisiert.
+Es gibt keinen externen Push-Dienst und keine Offline-Garantie. Lösungsfotos
+können vor ihrem Ablauf geöffnet werden; danach wird die fehlende Verfügbarkeit
+beim Abruf angezeigt. Eine noch unbestätigte Belohnungseinlösung wird für einen
+erneuten Versuch im selben Tab vorgemerkt; andere Tabs sind unabhängig.
 
 Bei **Fast richtig** oder **Falsch** können bis zu zwei Themen für die
 Antwort ausgewählt werden. Vorgeschlagene KI-Themen lassen sich ändern oder
 entfernen; ohne ausgewähltes Thema entsteht kein neuer Übungsschwerpunkt.
 Aktive Schwerpunkte werden angezeigt und bis zu zwei passende fällige Wörter
-pro neuer Übung bevorzugt. Die Werte sind keine Noten. Das adaptive Niveau
-folgt später.
+pro neuer Übung bevorzugt. Das Lernniveau kann angepasst werden, wenn jede
+der letzten drei Übungen mindestens eine bewertete Antwort enthält. Es gilt
+je Familienmitglied, Sprache und Lehrer und dient als Hinweis für die
+KI-Erklärung verwendet. Die Wortauswahl ändert sich durch das Niveau noch
+nicht. Die Werte sind keine Noten.
 
 Erwachsene können unter **Vokabelseite fotografieren** eine Schulbuchseite
 aufnehmen oder auswählen. Das Foto wird im Browser auf höchstens 896 Pixel

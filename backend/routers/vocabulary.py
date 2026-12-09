@@ -17,6 +17,7 @@ import homework
 import vocabulary_import
 import vocabulary_evaluation
 import vocabulary_photos
+import family_messages
 from routers.homework import _sse, inference_gate
 from routers.notes import cipher_suite
 from security import AccountContext, check_child_profile_access, require_authenticated, require_roles
@@ -129,6 +130,11 @@ class CompleteAttempt(VersionPayload):
         return value
 
 
+class CorrectAttempt(VersionPayload):
+    command_id: UUID
+    position: StrictInt = Field(ge=1, le=5)
+
+
 class SnapshotItem(BaseModel):
     word_id: int
     word_event_id: int
@@ -139,6 +145,7 @@ class TestSnapshot(BaseModel):
     items: list[SnapshotItem] = Field(min_length=5, max_length=5)
     teacher_name: str
     teacher_prompt: str | None
+    teacher_key: str | None = Field(default=None, pattern=r"^(standard|agent:[1-9][0-9]*)$")
     focus_category: vocabulary_evaluation.Category | None = None
     focus_positions: list[StrictInt] = Field(default_factory=list, max_length=2)
 
@@ -158,8 +165,15 @@ class TestSnapshot(BaseModel):
         return self
 
 
+class CorrectionInfo(BaseModel):
+    original_status: Literal["fast", "falsch", "nicht_beurteilbar"]
+    corrected_at: str
+    account_id: StrictInt
+
+
 class StoredAssessment(Assessment):
     progress_updated: bool
+    correction: CorrectionInfo | None = None
 
 
 class StoredResults(BaseModel):
@@ -554,6 +568,8 @@ def _attempt_view(row) -> dict:
         if position in assessments:
             assessment = assessments[position]
             entry.update(status=assessment.status, progress_updated=assessment.progress_updated, categories=assessment.categories)
+            if assessment.correction is not None:
+                entry["correction"] = assessment.correction.model_dump()
         items.append(entry)
     feedback = None
     if row["encrypted_feedback"] is not None:
@@ -590,6 +606,95 @@ def _focus_category(conn, profile_id: int, language: str) -> str | None:
     return row["category"] if row else None
 
 
+def _teacher_key(agent_id: int | None) -> str:
+    return f"agent:{agent_id}" if agent_id is not None else "standard"
+
+
+def _level(conn, profile_id: int, language: str, teacher_key: str) -> int:
+    row = conn.execute(
+        "SELECT level FROM vocab_levels WHERE profile_id = ? AND language = ? AND teacher_key = ?",
+        (profile_id, language, teacher_key),
+    ).fetchone()
+    return row["level"] if row else 5
+
+
+def _apply_level(conn, profile_id: int, language: str, attempt_id: int, teacher_key: str, results: StoredResults):
+    previous = conn.execute(
+        """SELECT a.encrypted_results FROM vocab_level_events e
+           JOIN vocab_attempts a ON a.id = e.attempt_id
+           WHERE e.profile_id = ? AND e.language = ? AND e.teacher_key = ?
+           ORDER BY e.id DESC LIMIT 2""",
+        (profile_id, language, teacher_key),
+    ).fetchall()
+    rounds = []
+    for row in previous:
+        if row["encrypted_results"] is None:
+            logger.error("Ein Niveauereignis enthält keine Bewertung.")
+            raise HTTPException(status_code=503, detail="Das Lernniveau konnte nicht aktualisiert werden.")
+        rounds.append([item.status for item in _results(row["encrypted_results"]).items])
+    rounds.append([item.status for item in results.items])
+    old_level = _level(conn, profile_id, language, teacher_key)
+    new_level = vocabulary.next_level(old_level, rounds)
+    conn.execute(
+        """INSERT INTO vocab_levels (profile_id, language, teacher_key, level) VALUES (?, ?, ?, ?)
+           ON CONFLICT(profile_id, language, teacher_key) DO UPDATE SET level = excluded.level""",
+        (profile_id, language, teacher_key, new_level),
+    )
+    conn.execute(
+        """INSERT INTO vocab_level_events
+           (attempt_id, profile_id, language, teacher_key, old_level, new_level)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (attempt_id, profile_id, language, teacher_key, old_level, new_level),
+    )
+
+
+def _rebuild_learning(conn, profile_id: int, language: str, word_id: int, update_word: bool):
+    rows = conn.execute(
+        """SELECT a.id, a.completed_date, a.encrypted_results, t.encrypted_snapshot
+           FROM vocab_attempts a JOIN vocab_tests t ON t.id = a.test_id AND t.profile_id = a.profile_id
+           WHERE a.profile_id = ? AND a.language = ? AND a.state = 'completed' ORDER BY a.id""",
+        (profile_id, language),
+    ).fetchall()
+    word = conn.execute(
+        "SELECT due_date FROM vocab_words WHERE id = ? AND profile_id = ?", (word_id, profile_id)
+    ).fetchone()
+    if word is None:
+        logger.error("Eine korrigierte Vokabel fehlt.")
+        raise HTTPException(status_code=503, detail="Der Lernstand konnte nicht aktualisiert werden.")
+    box_level = 1
+    due_date = date.fromisoformat(word["due_date"])
+    conn.execute("DELETE FROM vocab_weakness_events WHERE profile_id = ? AND language = ?", (profile_id, language))
+    conn.execute(
+        """DELETE FROM vocab_word_weaknesses WHERE profile_id = ?
+           AND word_id IN (SELECT id FROM vocab_words WHERE profile_id = ? AND language = ?)""",
+        (profile_id, profile_id, language),
+    )
+    conn.execute("DELETE FROM vocab_weaknesses WHERE profile_id = ? AND language = ?", (profile_id, language))
+    conn.execute("DELETE FROM vocab_level_events WHERE profile_id = ? AND language = ?", (profile_id, language))
+    conn.execute("DELETE FROM vocab_levels WHERE profile_id = ? AND language = ?", (profile_id, language))
+    for row in rows:
+        if row["encrypted_results"] is None or row["completed_date"] is None:
+            logger.error("Eine abgeschlossene Übung enthält unvollständige Lernstandsdaten.")
+            raise HTTPException(status_code=503, detail="Der Lernstand konnte nicht aktualisiert werden.")
+        snapshot = _snapshot(row["encrypted_snapshot"])
+        results = _results(row["encrypted_results"])
+        for assessment, item in zip(sorted(results.items, key=lambda value: value.position), snapshot.items):
+            if not assessment.progress_updated:
+                continue
+            if update_word and item.word_id == word_id:
+                box_level, due_date = vocabulary.next_box(
+                    box_level, assessment.status, date.fromisoformat(row["completed_date"]), due_date
+                )
+            _apply_weaknesses(conn, profile_id, language, row["id"], item, assessment)
+        if snapshot.teacher_key is not None:
+            _apply_level(conn, profile_id, language, row["id"], snapshot.teacher_key, results)
+    if update_word:
+        conn.execute(
+            "UPDATE vocab_words SET box_level = ?, due_date = ? WHERE id = ? AND profile_id = ?",
+            (box_level, due_date.isoformat(), word_id, profile_id),
+        )
+
+
 @router.get("/profiles/{profile_id}/progress")
 def progress(
     profile_id: int, language: str = Query(min_length=1, max_length=50),
@@ -605,8 +710,11 @@ def progress(
                WHERE profile_id = ? AND language = ? ORDER BY category""",
             (profile_id, language),
         ).fetchall()
+        teacher = _teacher(conn, profile_id, language)
         return {
             "focus": _focus_category(conn, profile_id, language),
+            "level": _level(conn, profile_id, language, _teacher_key(teacher["agent_id"])),
+            "teacher_name": teacher["agent_name"],
             "items": [
                 {"category": row["category"], "score": row["score"],
                  "state": "active" if row["active"] else "resolved" if row["score"] == 0 and row["resolved"] else "learning"}
@@ -770,6 +878,7 @@ def create_test(profile_id: int, payload: StartTest, actor: AccountContext = Dep
             prompt = conn.execute("SELECT system_prompt FROM ai_agents WHERE id = ?", (teacher["agent_id"],)).fetchone()[0]
         snapshot = TestSnapshot(
             items=items, teacher_name=teacher["agent_name"], teacher_prompt=prompt,
+            teacher_key=_teacher_key(teacher["agent_id"]),
             focus_category=focus if focus_positions else None, focus_positions=focus_positions,
         )
         cursor = conn.execute(
@@ -833,6 +942,7 @@ async def evaluate_photo(
             raise HTTPException(status_code=409, detail="Die Übung wurde bereits geändert. Bitte neu laden.")
         snapshot = _snapshot(row["encrypted_snapshot"])
         language = row["language"]
+        level = _level(conn, profile_id, language, snapshot.teacher_key) if snapshot.teacher_key else None
     finally:
         conn.close()
     content = await vocabulary_import.read_photo(request)
@@ -877,7 +987,7 @@ async def evaluate_photo(
             await inference_gate.acquire()
             acquired = True
             await events.put(("status", "Die lokale KI wertet das Foto aus. Das kann etwas dauern."))
-            feedback = await vocabulary_evaluation.evaluate(content, language, items, snapshot.teacher_prompt)
+            feedback = await vocabulary_evaluation.evaluate(content, language, items, snapshot.teacher_prompt, level)
             await asyncio.to_thread(persist, feedback)
             await events.put(("done", "Der Vorschlag ist bereit. Bitte prüfe alle Bewertungen."))
         except asyncio.CancelledError:
@@ -1038,18 +1148,109 @@ def complete_attempt(
                 )
                 _apply_weaknesses(conn, profile_id, row["language"], attempt_id, item, assessment)
             stored.append(StoredAssessment(**assessment.model_dump(), progress_updated=unchanged))
-        encrypted = _encrypt(StoredResults(items=stored).model_dump())
+        results = StoredResults(items=stored)
+        encrypted = _encrypt(results.model_dump())
         conn.execute(
             """UPDATE vocab_attempts SET state = 'completed', version = version + 1,
                completed_at = ?, completed_date = ?, encrypted_results = ? WHERE id = ?""",
             (datetime.now(timezone.utc).isoformat(), today.isoformat(), encrypted, attempt_id),
         )
         conn.execute("UPDATE vocab_tests SET last_completed_date = ? WHERE id = ?", (today.isoformat(), row["test_id"]))
+        if snapshot.teacher_key is not None:
+            _apply_level(conn, profile_id, row["language"], attempt_id, snapshot.teacher_key, results)
         conn.execute(
             "INSERT INTO vocab_commands (profile_id, command_id, encrypted_request, attempt_id) VALUES (?, ?, ?, ?)",
             (profile_id, str(payload.command_id), _encrypt(request), attempt_id),
         )
         result = _attempt_view(_attempt(conn, profile_id, attempt_id))
+        counts = {key: sum(item.status == key for item in sorted_results)
+                  for key in ("korrekt", "fast", "falsch", "nicht_beurteilbar")}
+        body = (
+            f"{row['language']}: {counts['korrekt']} richtig, {counts['fast']} fast richtig, "
+            f"{counts['falsch']} falsch, {counts['nicht_beurteilbar']} nicht bewertet."
+        )
+        feedback = result["feedback"]
+        if feedback is not None:
+            stars = feedback["handwriting"]["stars"]
+            body += f" Schriftbild: {stars}/5 Sterne." if stars is not None else " Schriftbild nicht sicher bewertbar."
+            if any(item.status != suggestion["status"] for item, suggestion in zip(sorted_results, feedback["items"])):
+                body += " Mindestens eine Bewertung weicht vom KI-Vorschlag ab."
+            if feedback["image_notice"] in ("moeglicherweise_gedruckt", "moeglicherweise_bildschirm"):
+                body += " Die KI meldet eine mögliche Bildauffälligkeit; das ist kein sicherer Nachweis."
+        family_messages.add_message(
+            conn, "vocabulary_completed", profile_id, attempt_id,
+            family_messages.MessageContent(
+                title="Vokabelübung abgeschlossen", body=body, attempt_id=attempt_id, has_photo=feedback is not None,
+            ),
+        )
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/corrections")
+def correct_attempt(
+    profile_id: int, attempt_id: int, payload: CorrectAttempt,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        check_child_profile_access(conn, actor, profile_id)
+        row = _attempt(conn, profile_id, attempt_id)
+        command = conn.execute(
+            "SELECT * FROM vocab_corrections WHERE profile_id = ? AND command_id = ?",
+            (profile_id, str(payload.command_id)),
+        ).fetchone()
+        if command is not None:
+            details = _decrypt(command["encrypted_details"])
+            if (command["attempt_id"] != attempt_id or command["position"] != payload.position
+                    or details.get("version") != payload.version or details.get("account_id") != actor.id):
+                raise HTTPException(status_code=409, detail="Diese Korrekturkennung wurde bereits anders verwendet.")
+            return _attempt_view(row)
+        if row["state"] != "completed" or row["version"] != payload.version:
+            raise HTTPException(status_code=409, detail="Die Übung wurde bereits geändert. Bitte neu laden.")
+        if row["encrypted_results"] is None:
+            logger.error("Abgeschlossener Versuch enthält keine Bewertung.")
+            raise HTTPException(status_code=503, detail="Die Bewertungen konnten nicht gelesen werden.")
+        results = _results(row["encrypted_results"])
+        assessment = next(item for item in results.items if item.position == payload.position)
+        if assessment.status == "korrekt" or assessment.correction is not None:
+            raise HTTPException(status_code=409, detail="Diese Antwort ist bereits als richtig bewertet.")
+        snapshot = _snapshot(row["encrypted_snapshot"])
+        item = snapshot.items[payload.position - 1]
+        correction = CorrectionInfo(
+            original_status=assessment.status, corrected_at=datetime.now(timezone.utc).isoformat(), account_id=actor.id
+        )
+        details = {
+            "version": payload.version, "account_id": actor.id,
+            "original_status": assessment.status, "original_categories": assessment.categories,
+            "corrected_at": correction.corrected_at,
+        }
+        assessment.status = "korrekt"
+        assessment.categories = []
+        assessment.correction = correction
+        correction_event = conn.execute(
+            """INSERT INTO vocab_corrections
+               (profile_id, attempt_id, position, command_id, encrypted_details) VALUES (?, ?, ?, ?, ?)""",
+            (profile_id, attempt_id, payload.position, str(payload.command_id), _encrypt(details)),
+        )
+        conn.execute(
+            "UPDATE vocab_attempts SET encrypted_results = ?, version = version + 1 WHERE id = ?",
+            (_encrypt(results.model_dump()), attempt_id),
+        )
+        _rebuild_learning(conn, profile_id, row["language"], item.word_id, assessment.progress_updated)
+        result = _attempt_view(_attempt(conn, profile_id, attempt_id))
+        labels = {"fast": "Fast richtig", "falsch": "Falsch", "nicht_beurteilbar": "Nicht bewertet"}
+        family_messages.add_message(
+            conn, "vocabulary_corrected", profile_id, correction_event.lastrowid,
+            family_messages.MessageContent(
+                title="Vokabelantwort korrigiert",
+                body=f"{row['language']}: Antwort {payload.position} wurde von „{labels[correction.original_status]}“ auf „Richtig“ gesetzt.",
+                attempt_id=attempt_id, has_photo=row["encrypted_feedback"] is not None,
+            ),
+        )
         conn.commit()
         return result
     finally:

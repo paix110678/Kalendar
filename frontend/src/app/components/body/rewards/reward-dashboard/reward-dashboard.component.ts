@@ -76,7 +76,7 @@ export class RewardDashboardComponent implements OnChanges, OnDestroy {
     if (!this.user) return;
     this.calendarService.claimReward(this.user.id, reward.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => this.triggerFireworks(),
-      error: (err: any) => alert(err.error?.detail || 'Mangelnde Sterne im Sparschwein!')
+      error: (err: any) => alert(err.error?.detail || (err.status === undefined ? err.message : 'Fehler beim Einlösen. Bitte versuche es erneut.'))
     });
   }
 

@@ -533,7 +533,7 @@ export class ApiService {
   addReward(t: string, p: number, type: string): Observable<any> { return this.http.post(this.apiBase + '/rewards', { title: t, point_cost: p, type }); }
   updateReward(id: number, t: string, p: number, type: string): Observable<any> { return this.http.put(this.apiBase + '/rewards/' + id, { title: t, point_cost: p, type }); }
   deleteReward(id: number): Observable<any> { return this.http.delete(this.apiBase + '/rewards/' + id); }
-  claimReward(uid: number, rid: number): Observable<{ remaining_points: number }> { return this.http.post<{ remaining_points: number }>(this.apiBase + '/rewards/claim', { user_id: uid, reward_id: rid }); }
+  claimReward(uid: number, rid: number, commandId: string): Observable<{ remaining_points: number }> { return this.http.post<{ remaining_points: number }>(this.apiBase + '/rewards/claim', { user_id: uid, reward_id: rid, command_id: commandId }); }
 
   getHeaderPreferences(): Observable<HeaderPreferences> {
     return this.http.get<HeaderPreferences>(`${this.apiBase}/config/header-preferences`);
