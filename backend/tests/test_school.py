@@ -146,6 +146,8 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     image = io.BytesIO()
     Image.new("RGB", (2400, 1600), "white").save(image, format="PNG")
     original_image = image.getvalue()
+    inference_started = asyncio.Event()
+    release_inference = asyncio.Event()
 
     class Request:
         async def stream(self):
@@ -160,6 +162,8 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
         with Image.open(io.BytesIO(image)) as prepared:
             assert prepared.format == "JPEG"
             assert prepared.size == (1800, 1200)
+        inference_started.set()
+        await release_inference.wait()
         yield json.dumps({
             "school_name": "Grundschule Am Park",
             "school_year": "2025/2026",
@@ -177,14 +181,36 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
         conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
         conn.commit()
         conn.close()
-        assert asyncio.run(school.recognize_report(10, Request(), actor(db_path, "child", 10))) == {
-            "title": "Grundschule Am Park · 1. und 2. Halbjahr · 2025/2026",
-            "subjects": [{"name": "Deutsch", "grade": "2"}],
-        }
-        assert len(recognized_images) == 1
-        with pytest.raises(HTTPException) as error:
-            asyncio.run(school.recognize_report(10, Request(), actor(db_path, "guest", 10)))
-        assert error.value.status_code == 404
+
+    async def run():
+        with database.use_database_file(db_path):
+            accepted = await school.recognize_report(10, Request(), actor(db_path, "child", 10))
+            assert accepted.status_code == 202
+            accepted_body = json.loads(accepted.body)
+            job_id = accepted_body["job_id"]
+            assert accepted_body["status"] == "queued"
+            queued = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
+            assert json.loads(queued.body)["status"] == "queued"
+            await asyncio.wait_for(inference_started.wait(), timeout=1)
+            processing = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
+            assert json.loads(processing.body)["status"] == "processing"
+            release_inference.set()
+            await asyncio.gather(*list(school._report_recognition_tasks))
+            complete = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
+            assert json.loads(complete.body) == {
+                "job_id": job_id,
+                "status": "complete",
+                "result": {
+                    "title": "Grundschule Am Park · 1. und 2. Halbjahr · 2025/2026",
+                    "subjects": [{"name": "Deutsch", "grade": "2"}],
+                },
+            }
+            with pytest.raises(HTTPException) as error:
+                await school.recognize_report(10, Request(), actor(db_path, "guest", 10))
+            assert error.value.status_code == 404
+
+    asyncio.run(run())
+    assert len(recognized_images) == 1
 
 
 def test_recognition_accepts_both_semesters_and_omits_null_grades(monkeypatch):

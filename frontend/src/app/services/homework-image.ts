@@ -4,10 +4,11 @@ const MAX_IMAGE_SIDE = 1600;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 export async function compressHomeworkPhoto(
-  source: File, maxSide = MAX_IMAGE_SIDE, maxBytes = MAX_OUTPUT_BYTES,
+  source: File, maxSide = MAX_IMAGE_SIDE, maxBytes = MAX_OUTPUT_BYTES, quality = 0.82,
 ): Promise<File> {
   if (!Number.isInteger(maxSide) || maxSide < 1) throw new Error('Ungültige Bildgröße.');
   if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('Ungültige Dateigröße.');
+  if (!Number.isFinite(quality) || quality <= 0 || quality > 1) throw new Error('Ungültige Bildqualität.');
   if (!['image/jpeg', 'image/png'].includes(source.type)) {
     throw new Error('Bitte ein JPEG- oder PNG-Foto auswählen.');
   }
@@ -49,7 +50,7 @@ export async function compressHomeworkPhoto(
       canvas.toBlob((result) => {
         if (result) resolve(result);
         else reject(new Error('Das Foto konnte nicht verkleinert werden.'));
-      }, 'image/jpeg', 0.82);
+      }, 'image/jpeg', quality);
     });
     if (blob.size > maxBytes) {
       throw new Error('Das verkleinerte Foto ist größer als das erlaubte Uploadlimit. Bitte wähle ein kleineres Bild.');

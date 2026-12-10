@@ -2,7 +2,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastService } from '../../../../../../services/toast.service';
-import { SchoolReport, SchoolReportRecognition, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
+import {
+  SchoolReport, SchoolReportRecognitionJob, SchoolReportWritePayload, SchoolService,
+} from '../../../../../../services/school.service';
 import { MemberCertificatesComponent } from './member-certificates.component';
 
 describe('MemberCertificatesComponent', () => {
@@ -21,15 +23,28 @@ describe('MemberCertificatesComponent', () => {
   const updateReport = vi.fn((_userId: number, reportId: number, report: SchoolReportWritePayload) =>
     of({ id: reportId, ...report }),
   );
-  const recognize = vi.fn((_userId: number, _file: File) => of({
+  const recognitionResult = {
     title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
     subjects: [{ name: 'Deutsch', grade: '2' }],
+  };
+  const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
+    job_id: 'recognition-job', status: 'queued',
+  }));
+  const recognitionJob = vi.fn((_userId: number, _jobId: string) => of<SchoolReportRecognitionJob>({
+    job_id: 'recognition-job', status: 'complete', result: recognitionResult,
   }));
   const toastShow = vi.fn();
   const createObjectUrl = vi.fn(() => 'blob:zeugnis-preview');
   const revokeObjectUrl = vi.fn();
 
   beforeEach(async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      { fillRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D,
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+      callback(new Blob(['compressed'], { type: 'image/jpeg' }));
+    });
     createObjectUrl.mockClear();
     revokeObjectUrl.mockClear();
     const NativeURL = globalThis.URL;
@@ -43,16 +58,21 @@ describe('MemberCertificatesComponent', () => {
     createReport.mockImplementation((_userId, report) => of({ id: 5, ...report }));
     updateReport.mockClear();
     recognize.mockReset();
-    recognize.mockReturnValue(of({
-      title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
-      subjects: [{ name: 'Deutsch', grade: '2' }],
+    recognize.mockReturnValue(of<SchoolReportRecognitionJob>({
+      job_id: 'recognition-job', status: 'queued',
+    }));
+    recognitionJob.mockReset();
+    recognitionJob.mockReturnValue(of<SchoolReportRecognitionJob>({
+      job_id: 'recognition-job', status: 'complete', result: recognitionResult,
     }));
     toastShow.mockClear();
     await TestBed.configureTestingModule({
       imports: [MemberCertificatesComponent],
       providers: [{
         provide: SchoolService,
-        useValue: { listReports, createReport, updateReport, recognize, deleteReport: vi.fn(() => of(undefined)) },
+        useValue: {
+          listReports, createReport, updateReport, recognize, recognitionJob, deleteReport: vi.fn(() => of(undefined)),
+        },
       }, { provide: ToastService, useValue: { show: toastShow } }],
     }).compileComponents();
     fixture = TestBed.createComponent(MemberCertificatesComponent);
@@ -60,7 +80,11 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it('saves a manually entered title and subject details', () => {
     const component = fixture.componentInstance;
@@ -114,7 +138,7 @@ describe('MemberCertificatesComponent', () => {
     });
   });
 
-  it('previews the selected photo and requires confirmation before recognition and saving', () => {
+  it('previews the compressed photo and requires confirmation before recognition and saving', async () => {
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -124,18 +148,21 @@ describe('MemberCertificatesComponent', () => {
     const event = new Event('change');
     Object.defineProperty(event, 'target', { value: input });
 
-    component.selectPhoto(event);
+    await component.selectPhoto(event);
     fixture.detectChanges();
 
     expect(recognize).not.toHaveBeenCalled();
     expect(component.photoPreviewOpen).toBe(true);
-    expect(createObjectUrl).toHaveBeenCalledWith(file);
+    expect(component.selectedPhoto?.type).toBe('image/jpeg');
+    expect(component.selectedPhoto?.name).toBe('zeugnis.jpg');
+    expect(createObjectUrl).toHaveBeenCalledWith(expect.any(File));
     expect((fixture.nativeElement as HTMLElement).querySelector('.photo-preview-dialog img')?.getAttribute('src'))
       .toBe('blob:zeugnis-preview');
 
     component.confirmPhotoRecognition();
 
-    expect(recognize).toHaveBeenCalledWith(10, file);
+    expect(recognize).toHaveBeenCalledWith(10, expect.any(File));
+    expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
     expect(component.editing?.title).toBe('Grundschule Am Park · 1. Halbjahr · 2025/2026');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
@@ -149,7 +176,7 @@ describe('MemberCertificatesComponent', () => {
     expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
-  it('discards the photo when the preview is cancelled', () => {
+  it('discards the photo when the preview is cancelled', async () => {
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -159,7 +186,7 @@ describe('MemberCertificatesComponent', () => {
     const event = new Event('change');
     Object.defineProperty(event, 'target', { value: input });
 
-    component.selectPhoto(event);
+    await component.selectPhoto(event);
     component.dismissPhotoPreview();
 
     expect(component.selectedPhoto).toBeNull();
@@ -168,12 +195,23 @@ describe('MemberCertificatesComponent', () => {
     expect(recognize).not.toHaveBeenCalled();
   });
 
-  it('shows recognition status, leaves the result for review, and saves only on a separate action', () => {
+  it('shows recognition status, leaves the result for review, and saves only on a separate action', async () => {
     const component = fixture.componentInstance;
-    const recognition = new Subject<SchoolReportRecognition>();
+    const recognition = new Subject<{ job_id: string; status: 'queued' }>();
     const persistence = new Subject<SchoolReport>();
     recognize.mockReturnValue(recognition);
     createReport.mockReturnValue(persistence);
+    recognitionJob
+      .mockReturnValueOnce(of({ job_id: 'recognition-job', status: 'queued' }))
+      .mockReturnValueOnce(of({ job_id: 'recognition-job', status: 'processing' }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'complete',
+        result: {
+          title: 'Grundschule · 2. Halbjahr · 2025/2026',
+          subjects: [{ name: 'Mathematik', grade: '1' }],
+        },
+      }));
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
     const input = document.createElement('input');
@@ -182,21 +220,23 @@ describe('MemberCertificatesComponent', () => {
     const event = new Event('change');
     Object.defineProperty(event, 'target', { value: input });
 
-    component.selectPhoto(event);
+    await component.selectPhoto(event);
     component.confirmPhotoRecognition();
     fixture.detectChanges();
 
     expect(component.processingStage).toBe('recognizing');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Foto wird übertragen und die Zeugnisdaten werden ausgewertet');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Das Foto wird übertragen');
     expect(toastShow).not.toHaveBeenCalled();
 
-    recognition.next({
-      title: 'Grundschule · 2. Halbjahr · 2025/2026',
-      subjects: [{ name: 'Mathematik', grade: '1' }],
-    });
+    vi.useFakeTimers();
+    recognition.next({ job_id: 'recognition-job', status: 'queued' });
     recognition.complete();
     fixture.detectChanges();
 
+    expect(component.recognitionMessage).toContain('wartet auf die lokale KI');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(component.recognitionMessage).toContain('wertet das Zeugnisfoto aus');
+    await vi.advanceTimersByTimeAsync(2000);
     expect(component.processingStage).toBeNull();
     expect(component.editing?.title).toBe('Grundschule · 2. Halbjahr · 2025/2026');
     expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '1', goal: '' }]);

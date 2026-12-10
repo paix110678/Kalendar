@@ -77,6 +77,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Bildvorschau-URLs beim Abbrechen, nach erfolgreicher Erkennung und beim Verlassen der Komponente freigeben.
 - [x] Gezielte Frontendtests und Produktionsbuild lokal prüfen.
 
+## Version 1.4.19 – Lange KI-Anfragen entkoppeln
+
+- Die Zeugnis-Erkennung läuft als Hintergrundjob mit `202 Accepted` und
+  geschützten Statusabfragen statt die Anfrage während der lokalen KI offen zu halten.
+- Zeugnisfotos werden vor dem Upload im Browser auf höchstens 1800 Pixel und
+  JPEG-Qualität 0,9 verkleinert.
+- Hausaufgaben-SSE sendet alle 15 Sekunden einen Keepalive, falls OCR oder die
+  erste Ollama-Ausgabe länger dauert.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte

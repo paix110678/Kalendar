@@ -268,6 +268,13 @@ unreadable; restoring a backup on another installation requires the same key.
 Server operators who can access the key and database can decrypt the data.
 The API limits access to family administrators/adults and the child or teen
 account linked to the report's child profile; guests cannot access it.
+
+Certificate photos are previewed in the browser, then resized to at most
+1800 pixels on the longest edge and JPEG-compressed before upload. Recognition
+is submitted as a short `202 Accepted` request; the client polls a protected
+job-status endpoint while the local model runs. The extracted fields are
+returned for review and are not saved until the user separately saves the
+report.
 Adult sport entries belong to an account. Administrators and adults in the same family
 can also view and edit entries of child profiles, even without a child account,
 but not those of other adult accounts. A linked child or teen account can

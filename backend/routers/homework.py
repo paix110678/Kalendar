@@ -16,6 +16,7 @@ from security import AccountContext, check_child_profile_access, require_authent
 
 router = APIRouter(prefix="/api/homework", tags=["Homework"])
 logger = logging.getLogger(__name__)
+STREAM_HEARTBEAT_SECONDS = 15
 inference_gate = homework.InferenceGate()
 _inference_tasks: set[asyncio.Task] = set()
 MAX_FORM_OVERHEAD_BYTES = 16 * 1024
@@ -136,7 +137,11 @@ async def _stream_response(events: AsyncIterator[tuple[str, str]], closed: async
     async def stream():
         try:
             while True:
-                event = await queue.get()
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=STREAM_HEARTBEAT_SECONDS)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
                 if event is None:
                     break
                 yield _sse(*event)

@@ -2,10 +2,15 @@ import asyncio
 import io
 import logging
 import re
+from dataclasses import dataclass
+from threading import RLock
+from time import monotonic
 from typing import Literal
+from uuid import uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -21,6 +26,24 @@ logger = logging.getLogger(__name__)
 MAX_RECOGNITION_RESPONSE_LENGTH = 12_000
 MAX_REPORT_IMAGE_DIMENSION = 1_800
 REPORT_IMAGE_JPEG_QUALITY = 90
+MAX_PENDING_REPORT_RECOGNITION_JOBS = 2
+MAX_RETAINED_REPORT_RECOGNITION_JOBS = 20
+REPORT_RECOGNITION_JOB_TTL_SECONDS = 10 * 60
+
+
+@dataclass
+class _ReportRecognitionJob:
+    family_id: str
+    user_id: int
+    created_at: float
+    status: Literal["queued", "processing", "complete", "error"] = "queued"
+    result: dict[str, object] | None = None
+    error: str | None = None
+
+
+_report_recognition_jobs_lock = RLock()
+_report_recognition_jobs: dict[str, _ReportRecognitionJob] = {}
+_report_recognition_tasks: set[asyncio.Task] = set()
 
 
 class SchoolSubject(BaseModel):
@@ -312,7 +335,69 @@ def delete_report(
         conn.close()
 
 
-@router.post("/profiles/{user_id}/recognize")
+def _prune_report_recognition_jobs() -> None:
+    now = monotonic()
+    with _report_recognition_jobs_lock:
+        expired = [
+            job_id for job_id, job in _report_recognition_jobs.items()
+            if job.status in {"complete", "error"}
+            and now - job.created_at > REPORT_RECOGNITION_JOB_TTL_SECONDS
+        ]
+        for job_id in expired:
+            _report_recognition_jobs.pop(job_id, None)
+        completed = sorted(
+            (job.created_at, job_id)
+            for job_id, job in _report_recognition_jobs.items()
+            if job.status in {"complete", "error"}
+        )
+        for _, job_id in completed[:-MAX_RETAINED_REPORT_RECOGNITION_JOBS]:
+            _report_recognition_jobs.pop(job_id, None)
+
+
+def _update_report_recognition_job(
+    job_id: str,
+    *,
+    status: Literal["queued", "processing", "complete", "error"],
+    result: dict[str, object] | None = None,
+    error: str | None = None,
+) -> None:
+    with _report_recognition_jobs_lock:
+        job = _report_recognition_jobs.get(job_id)
+        if job is not None:
+            job.status = status
+            job.result = result
+            job.error = error
+
+
+async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
+    acquired = False
+    try:
+        await inference_gate.acquire()
+        acquired = True
+        _update_report_recognition_job(job_id, status="processing")
+        prepared_image = await asyncio.to_thread(prepare_report_image, image)
+        result = await extract_report_details(prepared_image)
+        _update_report_recognition_job(job_id, status="complete", result=result)
+    except asyncio.CancelledError:
+        _update_report_recognition_job(
+            job_id, status="error", error="Die Zeugnis-Erkennung wurde unterbrochen. Bitte versuche es erneut.",
+        )
+        raise
+    except HTTPException as error:
+        _update_report_recognition_job(job_id, status="error", error=str(error.detail))
+    except homework.HomeworkServiceError as error:
+        _update_report_recognition_job(job_id, status="error", error=error.detail)
+    except Exception:
+        logger.exception("Zeugnis-Erkennung fehlgeschlagen.")
+        _update_report_recognition_job(
+            job_id, status="error", error="Das Zeugnisfoto konnte nicht ausgewertet werden. Bitte versuche es erneut.",
+        )
+    finally:
+        if acquired:
+            inference_gate.release()
+
+
+@router.post("/profiles/{user_id}/recognize", status_code=202)
 async def recognize_report(
     user_id: int,
     request: Request,
@@ -325,15 +410,61 @@ async def recognize_report(
     finally:
         conn.close()
 
-    image = await read_image(request)
-    acquired = False
+    _prune_report_recognition_jobs()
+    with _report_recognition_jobs_lock:
+        pending = sum(
+            job.status in {"queued", "processing"} for job in _report_recognition_jobs.values()
+        )
+        if pending >= MAX_PENDING_REPORT_RECOGNITION_JOBS:
+            raise HTTPException(
+                status_code=503,
+                detail="Die lokale Zeugnis-Erkennung ist ausgelastet. Bitte versuche es später erneut.",
+            )
+        job_id = uuid4().hex
+        _report_recognition_jobs[job_id] = _ReportRecognitionJob(
+            family_id=actor.family_id,
+            user_id=user_id,
+            created_at=monotonic(),
+        )
     try:
-        await inference_gate.acquire()
-        acquired = True
-        image = await asyncio.to_thread(prepare_report_image, image)
-        return await extract_report_details(image)
-    except homework.HomeworkServiceError as error:
-        raise HTTPException(status_code=503, detail=error.detail) from None
+        image = await read_image(request)
+    except BaseException:
+        with _report_recognition_jobs_lock:
+            _report_recognition_jobs.pop(job_id, None)
+        raise
+
+    task = asyncio.create_task(_process_report_recognition_job(job_id, image))
+    _report_recognition_tasks.add(task)
+    task.add_done_callback(_report_recognition_tasks.discard)
+    return JSONResponse(
+        {"job_id": job_id, "status": "queued"},
+        status_code=202,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/profiles/{user_id}/recognize/jobs/{job_id}")
+def get_report_recognition_job(
+    user_id: int,
+    job_id: str,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, user_id)
     finally:
-        if acquired:
-            inference_gate.release()
+        conn.close()
+    _prune_report_recognition_jobs()
+    with _report_recognition_jobs_lock:
+        job = _report_recognition_jobs.get(job_id)
+        if job is None or (
+            job.family_id != actor.family_id
+            or job.user_id != user_id
+        ):
+            raise HTTPException(status_code=404, detail="Die Zeugnis-Erkennung wurde nicht gefunden.")
+        payload: dict[str, object] = {"job_id": job_id, "status": job.status}
+        if job.status == "complete":
+            payload["result"] = job.result
+        if job.status == "error":
+            payload["error"] = job.error
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})

@@ -23,6 +23,13 @@ export interface SchoolReportRecognition {
   subjects: Array<Pick<SchoolSubject, 'name' | 'grade'>>;
 }
 
+export interface SchoolReportRecognitionJob {
+  job_id: string;
+  status: 'queued' | 'processing' | 'complete' | 'error';
+  result?: SchoolReportRecognition;
+  error?: string;
+}
+
 export type SchoolReportPayload = Omit<SchoolReport, 'id'>;
 export type SchoolReportWritePayload = Omit<SchoolReportPayload, 'school_year' | 'semester' | 'school_class'>;
 
@@ -37,10 +44,16 @@ export class SchoolService {
     return this.http.get<SchoolReport[]>(`${this.apiBase}/profiles/${userId}/reports`);
   }
 
-  recognize(userId: number, image: File): Observable<SchoolReportRecognition> {
-    return this.http.post<SchoolReportRecognition>(
+  recognize(userId: number, image: File): Observable<SchoolReportRecognitionJob> {
+    return this.http.post<SchoolReportRecognitionJob>(
       `${this.apiBase}/profiles/${userId}/recognize`, image,
       { headers: { 'Content-Type': image.type || 'application/octet-stream' } },
+    );
+  }
+
+  recognitionJob(userId: number, jobId: string): Observable<SchoolReportRecognitionJob> {
+    return this.http.get<SchoolReportRecognitionJob>(
+      `${this.apiBase}/profiles/${userId}/recognize/jobs/${encodeURIComponent(jobId)}`,
     );
   }
 

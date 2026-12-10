@@ -20,12 +20,15 @@
       </label>
       <div class="photo-actions">
         <label class="photo-button">Zeugnis fotografieren
-          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="selectPhoto($event)" [disabled]="busy">
+          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="selectPhoto($event)" [disabled]="busy || photoPreparing">
         </label>
         <label class="photo-button">Bilddatei auswählen
-          <input type="file" accept="image/jpeg,image/png" (change)="selectPhoto($event)" [disabled]="busy">
+          <input type="file" accept="image/jpeg,image/png" (change)="selectPhoto($event)" [disabled]="busy || photoPreparing">
         </label>
       </div>
+      @if (photoPreparing) {
+        <p class="hint" role="status" aria-live="polite">Das Zeugnisfoto wird für den Upload verkleinert …</p>
+      }
       @if (selectedPhoto; as photo) {
         <div class="photo-actions">
           <p class="hint">Ausgewählt: {{ photo.name }}.</p>
@@ -39,7 +42,7 @@
       @if (processingStage; as stage) {
         <div class="processing-status" role="status" aria-live="polite">
           <progress aria-hidden="true"></progress>
-          <span>{{ stage === 'recognizing' ? 'Foto wird übertragen und die Zeugnisdaten werden ausgewertet …' : 'Zeugnis wird gespeichert …' }}</span>
+          <span>{{ stage === 'recognizing' ? 'Die Zeugnisdaten werden lokal ausgewertet …' : 'Zeugnis wird gespeichert …' }}</span>
         </div>
       }
       <div class="subjects-heading">

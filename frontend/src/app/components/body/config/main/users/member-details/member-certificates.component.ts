@@ -3,10 +3,14 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Observable, finalize } from 'rxjs';
+import { EMPTY, Observable, TimeoutError, expand, finalize, switchMap, tap, timeout, timer } from 'rxjs';
 import { AdminEditorActions } from '../../../action-footer/action-footer.component';
 import { ToastService } from '../../../../../../services/toast.service';
-import { SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
+import { compressHomeworkPhoto } from '../../../../../../services/homework-image';
+import {
+  SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportRecognitionJob, SchoolReportWritePayload,
+  SchoolService,
+} from '../../../../../../services/school.service';
 
 @Component({
   selector: 'app-member-certificates',
@@ -34,13 +38,17 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   selectedPhoto: File | null = null;
   photoPreviewUrl: string | null = null;
   photoPreviewOpen = false;
+  photoPreparing = false;
   private loadVersion = 0;
+  private photoVersion = 0;
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['userId'] && this.userId !== undefined) this.loadReports();
   }
 
   ngOnDestroy(): void {
+    this.photoVersion++;
+    this.photoPreparing = false;
     this.releasePhotoPreview();
   }
 
@@ -93,25 +101,29 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing?.subjects.splice(index, 1);
   }
 
-  selectPhoto(event: Event): void {
+  async selectPhoto(event: Event): Promise<void> {
     const input = event.target;
-    if (!(input instanceof HTMLInputElement) || !input.files?.length) return;
+    if (!(input instanceof HTMLInputElement) || !input.files?.length || this.busy) return;
     const file = input.files[0];
     input.value = '';
     this.clearSelectedPhoto();
     this.recognitionMessage = '';
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
-      this.error = 'Bitte wähle ein JPEG- oder PNG-Bild aus.';
-      return;
-    }
-    if (file.size > 8 * 1024 * 1024) {
-      this.error = 'Das Foto darf höchstens 8 MB groß sein.';
-      return;
-    }
     this.error = '';
-    this.selectedPhoto = file;
-    this.photoPreviewUrl = URL.createObjectURL(file);
-    this.photoPreviewOpen = true;
+    const version = this.photoVersion;
+    this.photoPreparing = true;
+    try {
+      const photo = await compressHomeworkPhoto(file, 1800, 8 * 1024 * 1024, 0.9);
+      if (version !== this.photoVersion) return;
+      this.selectedPhoto = photo;
+      this.photoPreviewUrl = URL.createObjectURL(photo);
+      this.photoPreviewOpen = true;
+    } catch (error) {
+      if (version === this.photoVersion) {
+        this.error = this.errorMessage(error, 'Das Zeugnisfoto konnte nicht vorbereitet werden.');
+      }
+    } finally {
+      if (version === this.photoVersion) this.photoPreparing = false;
+    }
   }
 
   clearPhoto(): void {
@@ -171,10 +183,13 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.busy = true;
     this.processingStage = 'recognizing';
     this.error = '';
-    this.recognitionMessage = '';
+    this.recognitionMessage = 'Das Foto wird übertragen …';
     this.publishEditorActions();
     const version = this.loadVersion;
     this.schoolService.recognize(this.userId, photo).pipe(
+      timeout({ first: 110_000 }),
+      tap(() => { this.recognitionMessage = 'Foto angekommen. Die Erkennung wurde eingereiht …'; }),
+      switchMap(({ job_id }) => this.monitorRecognition(job_id)),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
         this.busy = false;
@@ -182,19 +197,46 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
         this.publishEditorActions();
       }),
     ).subscribe({
-      next: (extraction) => {
+      next: (job) => {
         if (version !== this.loadVersion || !this.editing) return;
-        if (this.applyRecognition(extraction)) {
+        if (job.status === 'queued') {
+          this.recognitionMessage = 'Foto angekommen. Die Erkennung wartet auf die lokale KI …';
+          return;
+        }
+        if (job.status === 'processing') {
+          this.recognitionMessage = 'Die lokale KI wertet das Zeugnisfoto aus …';
+          return;
+        }
+        if (job.status === 'error') {
+          this.error = job.error || 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
+          return;
+        }
+        if (!job.result) {
+          this.error = 'Die Zeugnis-Erkennung hat kein Ergebnis zurückgegeben. Bitte versuche es erneut.';
+          return;
+        }
+        if (this.applyRecognition(job.result)) {
           this.clearSelectedPhoto();
           this.recognitionMessage = 'Erkennung abgeschlossen. Bitte prüfe die Angaben und speichere das Zeugnis anschließend.';
         }
       },
       error: (error: unknown) => {
         if (version === this.loadVersion) {
-          this.error = this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
+          this.error = error instanceof TimeoutError
+            ? 'Der Server hat den Upload oder den Erkennungsstatus nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
+            : this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
         }
       },
     });
+  }
+
+  private monitorRecognition(jobId: string): Observable<SchoolReportRecognitionJob> {
+    const poll = () => this.schoolService.recognitionJob(this.userId, jobId).pipe(timeout({ first: 15_000 }));
+    return poll().pipe(expand((job) =>
+      job.status === 'queued' || job.status === 'processing'
+        ? timer(2000).pipe(switchMap(poll))
+        : EMPTY,
+    ));
   }
 
   private applyRecognition(extraction: SchoolReportRecognition): boolean {
@@ -316,6 +358,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   private clearSelectedPhoto(): void {
+    this.photoVersion++;
+    this.photoPreparing = false;
     this.selectedPhoto = null;
     this.photoPreviewOpen = false;
     this.releasePhotoPreview();

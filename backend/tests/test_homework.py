@@ -149,6 +149,43 @@ def test_disconnect_keeps_gate_until_inference_stops_without_saving_exercise(tmp
     conn.close()
 
 
+def test_exercise_stream_sends_heartbeats_while_inference_is_silent(tmp_path, monkeypatch):
+    from routers import homework as router
+
+    db_path = tmp_path / "exercise-heartbeat.sqlite3"
+    database.init_db(db_path)
+    conn = database.get_db_connection(db_path)
+    conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+    conn.commit()
+    conn.close()
+    gate = homework.InferenceGate()
+    monkeypatch.setattr(router, "inference_gate", gate)
+    monkeypatch.setattr(router, "STREAM_HEARTBEAT_SECONDS", 0.01)
+
+    async def run():
+        finish = asyncio.Event()
+
+        async def silent_exercise(subject, hint):
+            yield "status", "Die lokale KI arbeitet."
+            await finish.wait()
+            yield "done", "Fertig."
+
+        monkeypatch.setattr(homework, "generate_exercise", silent_exercise)
+        with database.use_database_file(db_path):
+            response = await router.create_exercise(
+                10, router.ExerciseRequest(subject="Mathe"), _actor(db_path),
+            )
+        iterator = response.body_iterator
+        assert "Die lokale KI arbeitet" in await anext(iterator)
+        assert await anext(iterator) == ": keepalive\n\n"
+        await iterator.aclose()
+        finish.set()
+        await asyncio.gather(*list(router._inference_tasks))
+
+    asyncio.run(run())
+    assert not gate._semaphore.locked()
+
+
 def test_exercise_endpoint_requires_access_and_subject(tmp_path, monkeypatch):
     db_path = tmp_path / "exercise.sqlite3"
     database.init_db(db_path)
