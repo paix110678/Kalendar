@@ -1,7 +1,10 @@
 import asyncio
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import json
 import logging
+from threading import RLock
+from time import monotonic
 from typing import Literal
 import unicodedata
 from uuid import UUID, uuid4
@@ -28,6 +31,24 @@ logger = logging.getLogger(__name__)
 require_adult = require_roles("admin", "adult")
 _import_tasks: set[asyncio.Task] = set()
 IMPORT_HEARTBEAT_SECONDS = 15
+PHOTO_IMPORT_JOB_TTL_SECONDS = 600
+MAX_PENDING_PHOTO_IMPORT_JOBS = 2
+MAX_RETAINED_PHOTO_IMPORT_JOBS = 20
+_photo_import_jobs_lock = RLock()
+
+
+@dataclass
+class _PhotoImportJob:
+    family_id: str
+    profile_id: int
+    lesson_id: int
+    created_at: float
+    status: Literal["queued", "processing", "complete", "error"] = "queued"
+    items: list[dict[str, str | None]] | None = None
+    error: str | None = None
+
+
+_photo_import_jobs: dict[str, _PhotoImportJob] = {}
 
 
 def _validate_language(value: str) -> str:
@@ -438,6 +459,145 @@ async def preview_import(
         conn.close()
     content = await vocabulary_import.read_photo(request)
     return _import_response(vocabulary_import.extract_words(content, language))
+
+
+def _prune_photo_import_jobs() -> None:
+    now = monotonic()
+    with _photo_import_jobs_lock:
+        expired = [
+            job_id for job_id, job in _photo_import_jobs.items()
+            if job.status in {"complete", "error"}
+            and now - job.created_at > PHOTO_IMPORT_JOB_TTL_SECONDS
+        ]
+        for job_id in expired:
+            _photo_import_jobs.pop(job_id, None)
+        completed = sorted(
+            (
+                (job.created_at, job_id)
+                for job_id, job in _photo_import_jobs.items()
+                if job.status in {"complete", "error"}
+            ),
+        )
+        for _, job_id in completed[:-MAX_RETAINED_PHOTO_IMPORT_JOBS]:
+            _photo_import_jobs.pop(job_id, None)
+
+
+def _update_photo_import_job(
+    job_id: str, *, status: Literal["queued", "processing", "complete", "error"],
+    items: list[dict[str, str | None]] | None = None, error: str | None = None,
+) -> None:
+    with _photo_import_jobs_lock:
+        job = _photo_import_jobs.get(job_id)
+        if job is not None:
+            job.status = status
+            job.items = items
+            job.error = error
+
+
+def _discard_photo_import_job(job_id: str) -> None:
+    with _photo_import_jobs_lock:
+        _photo_import_jobs.pop(job_id, None)
+
+
+async def _process_photo_import_job(job_id: str, content: bytes, language: str) -> None:
+    acquired = False
+    try:
+        await inference_gate.acquire()
+        acquired = True
+        _update_photo_import_job(job_id, status="processing")
+        items = None
+        async for event, text in vocabulary_import.extract_words(content, language):
+            if event == "result":
+                items = json.loads(text)["items"]
+        if items is None:
+            raise homework.HomeworkServiceError("Die lokale KI hat keine Wortpaare zurückgegeben.")
+        _update_photo_import_job(job_id, status="complete", items=items)
+    except asyncio.CancelledError:
+        _update_photo_import_job(
+            job_id, status="error", error="Die Erkennung wurde unterbrochen. Bitte versuche es erneut.",
+        )
+        raise
+    except HTTPException as error:
+        _update_photo_import_job(job_id, status="error", error=str(error.detail))
+    except homework.HomeworkServiceError as error:
+        _update_photo_import_job(job_id, status="error", error=error.detail)
+    except Exception:
+        logger.exception("Vokabelimport-Job fehlgeschlagen.")
+        _update_photo_import_job(
+            job_id, status="error", error="Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut.",
+        )
+    finally:
+        if acquired:
+            inference_gate.release()
+
+
+@router.post("/profiles/{profile_id}/lessons/{lesson_id}/imports/jobs", status_code=202)
+async def create_photo_import_job(
+    profile_id: int, lesson_id: int, request: Request,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        language = _lesson(conn, profile_id, lesson_id)["language"]
+    finally:
+        conn.close()
+    _prune_photo_import_jobs()
+    with _photo_import_jobs_lock:
+        pending = sum(job.status in {"queued", "processing"} for job in _photo_import_jobs.values())
+        if pending >= MAX_PENDING_PHOTO_IMPORT_JOBS:
+            raise HTTPException(
+                status_code=503,
+                detail="Die lokale KI-Warteschlange ist voll. Bitte versuche es gleich erneut.",
+            )
+        job_id = uuid4().hex
+        _photo_import_jobs[job_id] = _PhotoImportJob(
+            family_id=actor.family_id,
+            profile_id=profile_id,
+            lesson_id=lesson_id,
+            created_at=monotonic(),
+        )
+    try:
+        content = await vocabulary_import.read_photo(request)
+    except BaseException:
+        _discard_photo_import_job(job_id)
+        raise
+    task = asyncio.create_task(_process_photo_import_job(job_id, content, language))
+    _import_tasks.add(task)
+    task.add_done_callback(_import_tasks.discard)
+    return JSONResponse(
+        {"job_id": job_id, "status": "queued"},
+        status_code=202,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/profiles/{profile_id}/lessons/{lesson_id}/imports/jobs/{job_id}")
+def get_photo_import_job(
+    profile_id: int, lesson_id: int, job_id: str,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        _lesson(conn, profile_id, lesson_id)
+    finally:
+        conn.close()
+    _prune_photo_import_jobs()
+    with _photo_import_jobs_lock:
+        job = _photo_import_jobs.get(job_id)
+        if job is None or (
+            job.family_id != actor.family_id
+            or job.profile_id != profile_id
+            or job.lesson_id != lesson_id
+        ):
+            raise HTTPException(status_code=404, detail="Die Fotoauswertung wurde nicht gefunden.")
+        payload: dict[str, object] = {"job_id": job_id, "status": job.status}
+        if job.status == "complete":
+            payload["items"] = job.items
+        if job.status == "error":
+            payload["error"] = job.error
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/profiles/{profile_id}/lessons/{lesson_id}/imports/document-preview")

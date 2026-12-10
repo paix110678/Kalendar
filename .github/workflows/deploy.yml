@@ -70,7 +70,7 @@ jobs:
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.4.14
+      KALENDAR_VERSION: 1.4.15
       COMPOSE_HTTP_TIMEOUT: "300"
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}

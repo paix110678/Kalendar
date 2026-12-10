@@ -1287,6 +1287,73 @@ def _book_image():
     return buffer.getvalue()
 
 
+def test_book_import_job_returns_before_analysis_and_polls_without_saving(api, monkeypatch):
+    client, actor, family, other = api
+    profile, path, words = _training_fixture(client)
+    calls = []
+    lesson_id = path.split("/")[-2]
+
+    async def run():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def controlled_ollama(prompt, *, image, json_schema):
+            calls.append((prompt, image, json_schema))
+            started.set()
+            await release.wait()
+            yield '{"items":[{"foreign":"hello","translation":"hallo","example":null}]}'
+
+        monkeypatch.setattr(homework, "stream_ollama", controlled_ollama)
+        body = (
+            b'--photo-job\r\nContent-Disposition: form-data; name="image"; filename="page.png"\r\n'
+            b'Content-Type: image/png\r\n\r\n' + _book_image() + b'\r\n--photo-job--\r\n'
+        )
+        received = False
+
+        async def receive():
+            nonlocal received
+            if received:
+                return {"type": "http.disconnect"}
+            received = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        request = Request({"type": "http", "method": "POST", "headers": [
+            (b"content-type", b"multipart/form-data; boundary=photo-job")
+        ]}, receive)
+        with database.use_database_file(family):
+            accepted = await vocabulary_router.create_photo_import_job(10, int(lesson_id), request, actor[0])
+            assert accepted.status_code == 202
+            assert accepted.headers["cache-control"] == "no-store"
+            accepted_body = json.loads(accepted.body)
+            assert accepted_body["status"] == "queued"
+            job_id = accepted_body["job_id"]
+            status_path = vocabulary_router.get_photo_import_job(10, int(lesson_id), job_id, actor[0])
+            assert json.loads(status_path.body)["status"] == "queued"
+            await started.wait()
+            status_path = vocabulary_router.get_photo_import_job(10, int(lesson_id), job_id, actor[0])
+            assert json.loads(status_path.body)["status"] == "processing"
+            release.set()
+            await asyncio.gather(*list(vocabulary_router._import_tasks))
+            result = vocabulary_router.get_photo_import_job(10, int(lesson_id), job_id, actor[0])
+        assert result.status_code == 200
+        assert json.loads(result.body) == {
+            "job_id": job_id,
+            "status": "complete",
+            "items": [{"foreign": "hello", "translation": "hallo", "example": None}],
+        }
+        return f"{profile}/lessons/{lesson_id}/imports/jobs/{job_id}"
+
+    status_path = asyncio.run(run())
+    assert calls[0][1] == _book_image()
+    assert calls[0][2]["additionalProperties"] is False
+    assert client.get(path).json() == words
+
+    actor[0] = account("child", family, 10)
+    assert client.get(status_path).status_code == 403
+    actor[0] = account("adult", other)
+    assert client.get(status_path).status_code == 404
+
+
 def test_book_import_is_scoped_validated_and_never_saves_automatically(api, monkeypatch):
     client, actor, family, other = api
     profile, path, words = _training_fixture(client)

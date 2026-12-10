@@ -61,6 +61,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Vollständige Backendtests und gezielte Angular-Tests lokal prüfen.
 - [ ] Qualität der textbasierten Vorschläge und Laufzeit auf dem Raspberry Pi praktisch prüfen.
 
+## Version 1.4.15 – Vokabel-Fotoimport als Hintergrundjob
+
+- [x] Fotoauswertung nach Auswahl automatisch starten und eine kleine Bildvorschau bis zur Prüfung anzeigen.
+- [x] Foto per kurzer `202 Accepted`-Antwort einreihen; Status und Ergebnis anschließend über kurze Anfragen abrufen.
+- [x] Gemeinsame KI-Warteschlange und zwei gleichzeitige Fotojobs begrenzen; Vorschläge nur nach Prüfung ausdrücklich speichern.
+- [x] Job-Ergebnisse flüchtig im Arbeitsspeicher halten und nach spätestens zehn Minuten verwerfen.
+- [x] Backend-Vokabeltests, gezielte Frontendtests und Produktionsbuild lokal prüfen.
+- [ ] Hintergrundjob und Fotoimport mit Cloudflare und lokaler KI auf dem Raspberry Pi praktisch prüfen.
+
 ## Version 1.4.9 – Robusteres Pi-Deployment
 
 - [x] Modellbereitstellung erst nach erfolgreichem Kalenderstart beginnen und Docker-Compose-Zeitlimit erhöhen.

@@ -26,6 +26,13 @@ export interface VocabularySettings {
 }
 
 export type WordInput = Pick<VocabularyWord, 'foreign' | 'translation' | 'example'>;
+export interface PhotoImportJob {
+  job_id: string;
+  status: 'queued' | 'processing' | 'complete' | 'error';
+  items?: WordInput[];
+  error?: string;
+}
+
 export type ImportEvent =
   | { type: 'status'; text: string }
   | { type: 'result'; items: WordInput[] }
@@ -114,6 +121,18 @@ export class VocabularyService {
   }
   addWords(profile: number, lesson: number, items: WordInput[]) {
     return this.http.post<VocabularyWord[]>(`${this.base}/profiles/${profile}/lessons/${lesson}/words`, { items });
+  }
+  startPhotoImport(profile: number, lesson: number, image: File) {
+    const form = new FormData();
+    form.append('image', image, image.name);
+    return this.http.post<PhotoImportJob>(
+      `${this.base}/profiles/${profile}/lessons/${lesson}/imports/jobs`, form,
+    );
+  }
+  photoImportJob(profile: number, lesson: number, jobId: string) {
+    return this.http.get<PhotoImportJob>(
+      `${this.base}/profiles/${profile}/lessons/${lesson}/imports/jobs/${encodeURIComponent(jobId)}`,
+    );
   }
   previewImport(profile: number, lesson: number, image: File): Observable<ImportEvent> {
     const form = new FormData();

@@ -3,10 +3,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Observable, Subject, takeUntil } from 'rxjs';
+import { EMPTY, Observable, Subject, expand, switchMap, takeUntil, timer } from 'rxjs';
 import { compressHomeworkPhoto } from '../../../services/homework-image';
 import { SessionBoundaryService } from '../../../services/session-boundary.service';
-import { ImportEvent, VocabularyService, VocabularyWord, WordInput } from '../../../services/vocabulary.service';
+import { ImportEvent, PhotoImportJob, VocabularyService, VocabularyWord, WordInput } from '../../../services/vocabulary.service';
 
 @Component({
   selector: 'app-book-import',
@@ -82,19 +82,73 @@ export class BookImportComponent implements OnChanges {
       const image = await compressHomeworkPhoto(source, 896);
       if (version !== this.photoVersion) return;
       if (image.size > 2 * 1024 * 1024) throw new Error('Das verkleinerte Foto ist größer als 2 MB. Bitte wähle ein anderes Bild.');
+      const imageUrl = URL.createObjectURL(image);
       this.image = image;
-      this.imageUrl = URL.createObjectURL(image);
-      this.status = 'Foto bereit. Prüfe, ob die Vokabeln gut lesbar sind.';
+      this.imageUrl = imageUrl;
+      this.status = 'Foto ausgewählt. Die automatische Erkennung startet gleich.';
     } catch (error) {
       if (version === this.photoVersion) this.error = this.errorText(error, 'Das Foto konnte nicht vorbereitet werden.');
     } finally {
       if (version === this.photoVersion) this.reading = false;
     }
+    if (version !== this.photoVersion || !this.image) return;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if (version === this.photoVersion && this.image) this.scan();
   }
 
   scan(): void {
     if (!this.image || this.busy) return;
-    this.startPreview(this.vocabulary.previewImport(this.profileId, this.lessonId, this.image));
+    const image = this.image;
+    this.scanning = true;
+    this.rows = null;
+    this.error = '';
+    this.status = 'Das Foto wird hochgeladen und zur Erkennung eingereiht.';
+    this.vocabulary.startPhotoImport(this.profileId, this.lessonId, image).pipe(
+      switchMap(({ job_id }) => {
+        this.status = 'Das Foto wartet auf die lokale KI.';
+        return this.vocabulary.photoImportJob(this.profileId, this.lessonId, job_id).pipe(
+          expand((job) => job.status === 'queued' || job.status === 'processing'
+            ? timer(2000).pipe(switchMap(() => this.vocabulary.photoImportJob(this.profileId, this.lessonId, job_id)))
+            : EMPTY),
+        );
+      }),
+      takeUntil(this.contextChanged), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (job) => this.handlePhotoImportJob(job),
+      error: (error) => {
+        this.scanning = false;
+        this.status = '';
+        this.error = this.errorText(error, 'Das Foto konnte nicht ausgewertet werden.');
+      },
+    });
+  }
+
+  private handlePhotoImportJob(job: PhotoImportJob): void {
+    if (job.status === 'queued') {
+      this.status = 'Das Foto wartet auf die lokale KI.';
+      return;
+    }
+    if (job.status === 'processing') {
+      this.status = 'Die lokale KI wertet das Foto aus.';
+      return;
+    }
+    this.scanning = false;
+    if (job.status === 'error') {
+      this.status = '';
+      this.error = job.error || 'Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut.';
+      return;
+    }
+    if (!Array.isArray(job.items)) {
+      this.status = '';
+      this.error = 'Die Fotoauswertung hat keine gültige Wortliste geliefert.';
+      return;
+    }
+    this.rows = job.items.map((item) => ({
+      foreign: item.foreign, translation: item.translation, example: item.example ?? '',
+    }));
+    this.status = this.rows.length
+      ? 'Bitte kontrolliere alle Vorschläge. Gespeichert wird erst nach deiner Bestätigung.'
+      : 'Keine Wortpaare sicher erkannt. Bitte versuche ein anderes Foto.';
   }
 
   readDocument(event: Event): void {
@@ -160,7 +214,6 @@ export class BookImportComponent implements OnChanges {
         this.rows = pending.items.map((item) => ({
           foreign: item.foreign, translation: item.translation, example: item.example ?? '',
         }));
-        this.clearPhoto();
         this.documentFile = null;
         this.documentName = '';
         this.status = this.rows.length
@@ -204,6 +257,7 @@ export class BookImportComponent implements OnChanges {
       next: (words) => {
         this.saving = false;
         this.rows = null;
+        this.clearPhoto();
         this.status = `${words.length} Wortpaare gespeichert.`;
         this.imported.emit(words);
       },

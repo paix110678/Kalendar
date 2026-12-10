@@ -5,6 +5,36 @@ import { describe, expect, it } from 'vitest';
 import { VocabularyService } from './vocabulary.service';
 
 describe('VocabularyService', () => {
+  it('uploads a photo as a short job request and retrieves the result separately', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const api = TestBed.inject(VocabularyService);
+    const http = TestBed.inject(HttpTestingController);
+    const image = new File(['image'], 'page.jpg', { type: 'image/jpeg' });
+    let result: unknown;
+
+    api.startPhotoImport(10, 2, image).subscribe();
+    const upload = http.expectOne((req) => req.url.endsWith('/profiles/10/lessons/2/imports/jobs'));
+    expect(upload.request.method).toBe('POST');
+    expect(upload.request.body instanceof FormData).toBe(true);
+    expect((upload.request.body as FormData).get('image')).toBeInstanceOf(File);
+    upload.flush({ job_id: 'photo-job', status: 'queued' });
+
+    api.photoImportJob(10, 2, 'photo-job').subscribe((job) => { result = job; });
+    const poll = http.expectOne((req) => req.url.endsWith('/profiles/10/lessons/2/imports/jobs/photo-job'));
+    expect(poll.request.method).toBe('GET');
+    poll.flush({
+      job_id: 'photo-job',
+      status: 'complete',
+      items: [{ foreign: 'cat', translation: 'Katze', example: null }],
+    });
+    expect(result).toEqual({
+      job_id: 'photo-job',
+      status: 'complete',
+      items: [{ foreign: 'cat', translation: 'Katze', example: null }],
+    });
+    http.verify();
+  });
+
   it('streams import status and validates completion before saving anything', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const api = TestBed.inject(VocabularyService);

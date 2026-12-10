@@ -454,9 +454,13 @@ The OCR/LLM pipeline permits one active request and one waiting request per
 backend process. Further requests receive 503 and can be retried. The default
 Uvicorn command uses one worker; adding workers or replicas would require a
 shared, process-wide queue to preserve the Raspberry Pi memory limit. The
-homework Nginx route disables buffering and allows up to 360 seconds for
-streaming; any external reverse proxy must also pass `text/event-stream`
-without buffering and allow the same processing time.
+homework and vocabulary Nginx routes disable buffering and set a 360-second
+upstream read timeout. The book-photo importer uses a short `202 Accepted`
+response and status polling, so no HTTP request stays open for the AI work.
+Other streaming endpoints send SSE status/heartbeat events every 15 seconds;
+Cloudflare and any other external reverse proxy must pass those
+`text/event-stream` responses without buffering and use an idle timeout longer
+than 15 seconds.
 
 ## Personal notes
 

@@ -37,8 +37,10 @@ für die Abnahme; noch nicht umgesetzte Regeln können angepasst werden.
 2. Im **Vokabeltrainer** ein Familienmitglied auswählen und eine Sammlung
    mit Fach/Sprache, Klasse und Titel anlegen. Wortpaare lassen sich manuell
    eingeben oder über Foto, eingefügten Text, TXT, PDF und DOCX vorschlagen.
-   Prüfe und bearbeite jede Zeile und speichere die Sammlung ausdrücklich.
-   Quelldateien werden nicht dauerhaft gespeichert.
+   Nach der Fotoauswahl startet die Erkennung automatisch; ein kleines
+   Vorschaubild bleibt währenddessen und bei der Prüfung sichtbar. Prüfe und
+   bearbeite jede Zeile und speichere die Sammlung ausdrücklich. Quelldateien
+   werden nicht dauerhaft gespeichert.
 3. **Neue Übung starten** wählen und die fünf Übersetzungen nummeriert auf
    Papier schreiben.
 4. Entweder **Lösungen anzeigen** und selbst bewerten oder ein Foto aufnehmen
@@ -345,7 +347,9 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | `GET/PUT /settings` | Familienzeitzone lesen bzw. durch Erwachsene ändern. |
 | `GET/POST /profiles/{profile_id}/lessons` | Sammlungen auflisten/anlegen: `{language, class_name, title}`; Klassenname höchstens 50 Zeichen, Zeit wird serverseitig ergänzt. |
 | `GET /profiles/{profile_id}/lessons/{lesson_id}/words` | Wörter und Kastenstand auflisten. |
-| `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/preview` | Nur Erwachsene; `multipart/form-data` mit `image`, JPEG/PNG bis 2 MiB. SSE mit `status`, `result`, `error`, `done`; temporärer KI-Vorschlag, noch keine Wörter speichern. |
+| `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/jobs` | Nur Erwachsene; `multipart/form-data` mit `image`, JPEG/PNG bis 2 MiB. Nimmt das Foto an, reiht die lokale Auswertung ein und antwortet sofort mit `202 {job_id, status}`. Höchstens zwei Fotojobs gleichzeitig. |
+| `GET /profiles/{profile_id}/lessons/{lesson_id}/imports/jobs/{job_id}` | Nur berechtigte Erwachsene; kurzer Statusabruf (`queued`, `processing`, `complete`, `error`). Ergebnis bleibt höchstens zehn Minuten im Arbeitsspeicher und wird nicht gespeichert; erst nach Prüfung bestätigt die Wort-API den Import. |
+| `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/preview` | Ältere SSE-Route für Fotoimporte; die Oberfläche verwendet stattdessen die Job-Endpunkte, damit keine Anfrage während der KI-Auswertung offen bleiben muss. |
 | `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/document-preview` | Nur Erwachsene; `multipart/form-data` mit `file`, TXT, PDF oder DOCX bis 5 MiB. Text höchstens 30.000 Zeichen, PDF höchstens 30 Seiten; SSE-Vorschläge werden nicht vor der ausdrücklichen Bestätigung gespeichert. |
 | `POST /profiles/{profile_id}/lessons/{lesson_id}/words` | Kontrollierte Wortpaare bestätigen und speichern: `{items: [...]}`; alternativ manuelle Eingabe. |
 | `PUT/DELETE /profiles/{profile_id}/words/{word_id}` | Wort bearbeiten bzw. archivieren; Testhistorie bleibt erhalten. |

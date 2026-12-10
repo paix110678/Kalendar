@@ -10,6 +10,8 @@ button, .photo-button { min-height: 44px; padding: 9px 14px; border: 0; border-r
 button:disabled { opacity: .55; cursor: not-allowed; }
 .photo-button { position: relative; }
 .photo-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.photo-preview { display: flex; align-items: center; gap: 10px; color: #38475a; font-size: 14px; }
+.photo-preview img { width: 76px; height: 76px; border: 1px solid #cbd2db; border-radius: 6px; background: #f8fafc; object-fit: contain; }
 .photo-button:focus-within, input:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
 .text-import { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; padding-top: 14px; border-top: 1px solid #e1d8c8; }
 .pair { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; padding: 12px; border: 1px solid #e1d8c8; border-radius: 8px; }
