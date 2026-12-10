@@ -90,7 +90,15 @@ class RecognizedSubject(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, max_length=100)
-    grade: str | None = Field(default=None, max_length=100)
+    grade: str | None = Field(
+        default=None,
+        max_length=100,
+        description=(
+            "Only the grade visibly written in this subject's own row. Use null for a dash, "
+            "an empty field, an unreadable grade, or any uncertain row-to-grade association. "
+            "Never infer a grade from another row."
+        ),
+    )
 
     @field_validator("name")
     @classmethod
@@ -197,9 +205,11 @@ async def extract_report_details(image: bytes) -> dict:
         "oder kein Geburtsdatum aus. school_name ist der Schulname, school_year das ausdrücklich "
         "genannte Schuljahr. semester ist '1. Halbjahr', '2. Halbjahr' oder '1. und 2. Halbjahr'; "
         "wenn beide Halbjahre auf dem Zeugnis stehen, gib genau '1. und 2. Halbjahr' zurück. "
-        "Setze nicht erkannte Angaben auf null. subjects enthält nur lesbare Fächer. grade ist die "
-        "sichtbare Zensur als Text oder null, wenn das Fach nicht benotet ist, ein Strich angezeigt "
-        "wird oder die Zensur nicht eindeutig lesbar ist. Erfinde niemals eine Zensur. "
+        "Setze nicht erkannte Angaben auf null. subjects enthält nur lesbare Fächer. "
+        "Ordne eine Zensur nur dann einem Fach zu, wenn sie sichtbar in derselben Zeile steht. "
+        "Ein leeres Feld oder ein Strich bedeutet grade=null. Übernimm niemals eine Zensur aus "
+        "einer Nachbarzeile oder aus einem vermuteten Muster. Bei jeder Unsicherheit gilt "
+        "grade=null. Erfinde niemals eine Zensur. "
         "Antworte ausschließlich im vorgegebenen JSON-Format."
     )
     chunks: list[str] = []

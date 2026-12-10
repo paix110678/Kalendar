@@ -86,6 +86,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Hausaufgaben-SSE sendet alle 15 Sekunden einen Keepalive, falls OCR oder die
   erste Ollama-Ausgabe länger dauert.
 
+## Version 1.4.20 – Zeugniszensuren einzeln prüfen
+
+- Erkannte Zensuren werden zunächst als unverbindliche Vorschläge angezeigt;
+  die Eingabefelder bleiben leer und lassen sich nur nach ausdrücklicher
+  Übernahme oder manueller Eingabe speichern.
+- Das Zeugnisfoto bleibt während der Prüfung sichtbar. Leere Felder und
+  Striche werden im Erkennungsprompt ausdrücklich als nicht benotet behandelt;
+  Zensuren dürfen nicht aus Nachbarzeilen abgeleitet werden.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte

@@ -37,6 +37,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   editingId: number | null = null;
   selectedPhoto: File | null = null;
   photoPreviewUrl: string | null = null;
+  recognizedPhotoUrl: string | null = null;
+  gradeSuggestions: (string | null)[] = [];
   photoPreviewOpen = false;
   photoPreparing = false;
   private loadVersion = 0;
@@ -50,6 +52,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.photoVersion++;
     this.photoPreparing = false;
     this.releasePhotoPreview();
+    this.clearRecognitionReview();
   }
 
   @HostListener('document:keydown.escape')
@@ -60,6 +63,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   newReport(): void {
     this.editingId = null;
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.editing = {
       title: '',
@@ -73,6 +77,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   editReport(report: SchoolReport): void {
     this.editingId = report.id;
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.editing = {
       title: report.title,
@@ -88,6 +93,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing = null;
     this.editingId = null;
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.error = '';
     this.publishEditorActions();
@@ -95,10 +101,23 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   addSubject(): void {
     this.editing?.subjects.push({ name: '', grade: '', goal: '' });
+    this.gradeSuggestions.push(null);
   }
 
   removeSubject(index: number): void {
     this.editing?.subjects.splice(index, 1);
+    this.gradeSuggestions.splice(index, 1);
+  }
+
+  acceptGradeSuggestion(index: number): void {
+    const suggestion = this.gradeSuggestions[index];
+    if (!this.editing || !suggestion || !this.editing.subjects[index]) return;
+    this.editing.subjects[index].grade = suggestion;
+    this.gradeSuggestions[index] = null;
+  }
+
+  onGradeChange(index: number): void {
+    this.gradeSuggestions[index] = null;
   }
 
   async selectPhoto(event: Event): Promise<void> {
@@ -107,6 +126,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     const file = input.files[0];
     input.value = '';
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.error = '';
     const version = this.photoVersion;
@@ -128,6 +148,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   clearPhoto(): void {
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.error = '';
   }
@@ -216,8 +237,10 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
           return;
         }
         if (this.applyRecognition(job.result)) {
-          this.clearSelectedPhoto();
-          this.recognitionMessage = 'Erkennung abgeschlossen. Bitte prüfe die Angaben und speichere das Zeugnis anschließend.';
+          this.recognizedPhotoUrl = this.photoPreviewUrl;
+          this.photoPreviewUrl = null;
+          this.selectedPhoto = null;
+          this.recognitionMessage = 'Erkennung fertig. Prüfe jede Zensur am Foto; KI-Vorschläge werden nicht automatisch eingetragen.';
         }
       },
       error: (error: unknown) => {
@@ -243,17 +266,18 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     const title = extraction.title.trim();
     const subjects = extraction.subjects.map((subject) => ({
       name: subject.name.trim(),
-      grade: subject.grade.trim(),
+      grade: '',
       goal: '',
     }));
-    if (!title || subjects.length === 0 || subjects.some((subject) => !subject.name || !subject.grade)) {
-      this.error = 'Schulname, Halbjahr, Jahr sowie Fächer und Zensuren konnten nicht zuverlässig erkannt werden.';
+    if (!title || subjects.length === 0 || subjects.some((subject) => !subject.name)) {
+      this.error = 'Schulname, Halbjahr, Jahr oder Fächer konnten nicht zuverlässig erkannt werden.';
       return false;
     }
     if (!this.editing) return false;
     this.editing.title = title;
     this.editing.recognized_text = '';
     this.editing.subjects = subjects;
+    this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade.trim());
     return true;
   }
 
@@ -291,6 +315,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing = null;
     this.editingId = null;
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.error = '';
     this.toastService.show(true, 'Zeugnis gespeichert.');
@@ -332,6 +357,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing = null;
     this.editingId = null;
     this.clearSelectedPhoto();
+    this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.reports = [];
     this.error = '';
@@ -363,6 +389,12 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.selectedPhoto = null;
     this.photoPreviewOpen = false;
     this.releasePhotoPreview();
+  }
+
+  private clearRecognitionReview(): void {
+    this.gradeSuggestions = [];
+    if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
+    this.recognizedPhotoUrl = null;
   }
 
   private releasePhotoPreview(): void {

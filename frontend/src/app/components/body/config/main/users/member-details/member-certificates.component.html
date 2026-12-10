@@ -6,7 +6,7 @@
         aria-label="Zeugnis hinzufügen" title="Zeugnis hinzufügen">+</button>
     }
   </div>
-  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Prüfe die Vorschau, bevor du die lokale Erkennung startest. Erkannte Angaben kannst du vor dem Speichern bearbeiten. Das Foto und der erkannte Rohtext werden nicht gespeichert.</p>
+  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Prüfe die Vorschau, bevor du die lokale Erkennung startest. KI-Zensuren sind nur Vorschläge: Leere Felder bleiben leer und du musst jede Zensur am Foto prüfen, bevor du sie übernimmst. Das Foto und der erkannte Rohtext werden nicht gespeichert.</p>
 
   @if (error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -39,6 +39,13 @@
       @if (recognitionMessage) {
         <p class="hint" role="status" aria-live="polite">{{ recognitionMessage }}</p>
       }
+      @if (recognizedPhotoUrl) {
+        <div class="recognized-photo">
+          <p class="hint">Vergleiche die Vorschläge mit dem Zeugnisfoto. Übernimm eine Zensur nur, wenn sie in dieser Fachzeile lesbar steht.</p>
+          <img [src]="recognizedPhotoUrl" alt="Zeugnisfoto zum Prüfen der vorgeschlagenen Zensuren">
+          <button type="button" class="remove" (click)="clearPhoto()" [disabled]="busy">Foto und Vorschläge entfernen</button>
+        </div>
+      }
       @if (processingStage; as stage) {
         <div class="processing-status" role="status" aria-live="polite">
           <progress aria-hidden="true"></progress>
@@ -55,12 +62,18 @@
             <input [(ngModel)]="subject.name" maxlength="100" placeholder="Zum Beispiel Deutsch" [disabled]="busy" required>
           </label>
           <label>Zensur
-            <input [(ngModel)]="subject.grade" maxlength="100" placeholder="Zum Beispiel 2" [disabled]="busy" required>
+            <input [(ngModel)]="subject.grade" (ngModelChange)="onGradeChange(index)" maxlength="100" placeholder="Zensur prüfen und eintragen" [disabled]="busy" required>
           </label>
+          @if (gradeSuggestions[index]; as suggestion) {
+            <div class="grade-suggestion">
+              <span>KI-Vorschlag: {{ suggestion }} – bitte am Foto prüfen.</span>
+              <button type="button" class="secondary" (click)="acceptGradeSuggestion(index)" [disabled]="busy">Vorschlag übernehmen</button>
+            </div>
+          }
           <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
         </div>
       }
-      <p class="hint">Prüfe die Angaben. Über die Aktionen am unteren Rand kannst du das Zeugnis speichern oder die Bearbeitung abbrechen.</p>
+      <p class="hint">Leere Zensurfelder lassen sich nicht speichern. Übernimm einen KI-Vorschlag nur, wenn die Zensur im Foto sichtbar in der passenden Fachzeile steht.</p>
     </section>
   } @else if (loading) {
     <p class="notice" role="status">Zeugnisse werden geladen …</p>

@@ -164,9 +164,15 @@ describe('MemberCertificatesComponent', () => {
     expect(recognize).toHaveBeenCalledWith(10, expect.any(File));
     expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
     expect(component.editing?.title).toBe('Grundschule Am Park · 1. Halbjahr · 2025/2026');
+    expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]);
+    expect(component.gradeSuggestions).toEqual(['2']);
+    expect(component.recognizedPhotoUrl).toBe('blob:zeugnis-preview');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
+    component.saveReport();
+    expect(createReport).not.toHaveBeenCalled();
+    component.acceptGradeSuggestion(0);
     component.saveReport();
     expect(createReport).toHaveBeenCalledWith(10, {
       title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
@@ -239,9 +245,10 @@ describe('MemberCertificatesComponent', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(component.processingStage).toBeNull();
     expect(component.editing?.title).toBe('Grundschule · 2. Halbjahr · 2025/2026');
-    expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '1', goal: '' }]);
-    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:zeugnis-preview');
-    expect(component.recognitionMessage).toContain('Bitte prüfe die Angaben');
+    expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '', goal: '' }]);
+    expect(component.gradeSuggestions).toEqual(['1']);
+    component.acceptGradeSuggestion(0);
+    expect(component.recognitionMessage).toContain('Prüfe jede Zensur am Foto');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
@@ -264,6 +271,7 @@ describe('MemberCertificatesComponent', () => {
     persistence.complete();
 
     expect(component.editing).toBeNull();
+    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:zeugnis-preview');
     expect(toastShow).toHaveBeenCalledOnce();
     expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
