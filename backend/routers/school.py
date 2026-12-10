@@ -240,15 +240,14 @@ async def extract_report_details(image: bytes) -> dict:
             detail="Die Zeugnisdaten konnten nicht zuverlässig erkannt werden. Bitte versuche es erneut.",
         ) from None
 
-    graded_subjects = [
+    recognized_subjects = [
         {"name": subject.name, "grade": subject.grade}
         for subject in extracted.subjects or []
-        if subject.grade
     ]
-    if not graded_subjects:
+    if not recognized_subjects:
         raise HTTPException(
             status_code=422,
-            detail="Es wurden keine Fächer mit Zensuren erkannt. Bitte prüfe das Foto.",
+            detail="Es wurden keine Fächer erkannt. Bitte prüfe das Foto.",
         )
     title_parts = [
         value for value in (extracted.school_name, extracted.semester, extracted.school_year) if value
@@ -268,7 +267,7 @@ async def extract_report_details(image: bytes) -> dict:
 
     return {
         "title": title,
-        "subjects": graded_subjects,
+        "subjects": recognized_subjects,
     }
 
 

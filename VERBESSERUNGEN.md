@@ -103,6 +103,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
   ausdrücklich untersagt; bei Unsicherheit soll die KI `null` zurückgeben.
 - Die Schema-Beschreibung für Zensuren ist ebenfalls auf Deutsch formuliert.
 
+## Version 1.4.22 – Nicht benotete Fächer sichtbar lassen
+
+- Die Erkennung gibt lesbare Fächer auch dann zur Prüfung zurück, wenn keine
+  Zensur erkannt wurde; unbekannte Zensuren bleiben leer statt den ganzen Import
+  mit einer Fehlermeldung abzubrechen.
+- Das Prüfungsformular kennzeichnet Fächer ohne sicher erkannte Zensur und
+  verlangt weiterhin eine manuelle Note oder das Entfernen des Fachs vor dem Speichern.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte

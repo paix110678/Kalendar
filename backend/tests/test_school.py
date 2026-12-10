@@ -206,7 +206,11 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
                 "status": "complete",
                 "result": {
                     "title": "Grundschule Am Park · 1. und 2. Halbjahr · 2025/2026",
-                    "subjects": [{"name": "Deutsch", "grade": "2"}],
+                    "subjects": [
+                        {"name": "Deutsch", "grade": "2"},
+                        {"name": "Musik", "grade": None},
+                        {"name": "Kunst", "grade": None},
+                    ],
                 },
             }
             with pytest.raises(HTTPException) as error:
@@ -217,7 +221,7 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     assert len(recognized_images) == 1
 
 
-def test_recognition_accepts_both_semesters_and_omits_null_grades(monkeypatch):
+def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monkeypatch):
     async def stream_ollama(prompt, *, image, json_schema):
         assert "Ein leeres Feld oder ein Strich bedeutet grade=null" in prompt
         assert "einer vorherigen oder folgenden Zeile" in prompt
@@ -245,13 +249,16 @@ def test_recognition_accepts_both_semesters_and_omits_null_grades(monkeypatch):
         "title": "1. und 2. Halbjahr",
         "subjects": [
             {"name": "Deutsch", "grade": "3"},
+            {"name": "Musik", "grade": None},
+            {"name": "Kunst", "grade": None},
+            {"name": "Mathematik", "grade": None},
             {"name": "Biologie", "grade": "2"},
             {"name": "Physik", "grade": "4"},
         ],
     }
 
 
-def test_recognition_rejects_reports_without_any_grade(monkeypatch):
+def test_recognition_returns_subjects_even_when_all_grades_are_unknown(monkeypatch):
     async def stream_ollama(prompt, *, image, json_schema):
         yield json.dumps({
             "school_name": "Grundschule",
@@ -261,10 +268,27 @@ def test_recognition_rejects_reports_without_any_grade(monkeypatch):
         })
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    result = asyncio.run(school.extract_report_details(b"image-bytes"))
+    assert result == {
+        "title": "Grundschule · 1. Halbjahr · 2025/2026",
+        "subjects": [{"name": "Musik", "grade": None}],
+    }
+
+
+def test_recognition_rejects_reports_without_subjects(monkeypatch):
+    async def stream_ollama(prompt, *, image, json_schema):
+        yield json.dumps({
+            "school_name": "Grundschule",
+            "school_year": "2025/2026",
+            "semester": "1. Halbjahr",
+            "subjects": [],
+        })
+
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     with pytest.raises(HTTPException) as error:
         asyncio.run(school.extract_report_details(b"image-bytes"))
     assert error.value.status_code == 422
-    assert "keine Fächer mit Zensuren" in error.value.detail
+    assert "keine Fächer erkannt" in error.value.detail
 
 
 def test_recognition_requires_at_least_one_title_field(monkeypatch):

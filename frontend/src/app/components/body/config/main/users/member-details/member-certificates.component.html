@@ -69,11 +69,13 @@
               <span>KI-Vorschlag: {{ suggestion }} – bitte am Foto prüfen.</span>
               <button type="button" class="secondary" (click)="acceptGradeSuggestion(index)" [disabled]="busy">Vorschlag übernehmen</button>
             </div>
+          } @else if (ungradedSubjects[index]) {
+            <p class="hint">Keine Zensur sicher erkannt; das Feld bleibt leer.</p>
           }
           <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
         </div>
       }
-      <p class="hint">Leere Zensurfelder lassen sich nicht speichern. Übernimm einen KI-Vorschlag nur, wenn die Zensur im Foto sichtbar in der passenden Fachzeile steht.</p>
+      <p class="hint">Fächer ohne sicher erkannte Zensur bleiben sichtbar und leer. Zum Speichern muss für jedes Fach eine Zensur eingetragen sein; nicht benotete Fächer kannst du entfernen.</p>
     </section>
   } @else if (loading) {
     <p class="notice" role="status">Zeugnisse werden geladen …</p>

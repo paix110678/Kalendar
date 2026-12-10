@@ -39,6 +39,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   photoPreviewUrl: string | null = null;
   recognizedPhotoUrl: string | null = null;
   gradeSuggestions: (string | null)[] = [];
+  ungradedSubjects: boolean[] = [];
   photoPreviewOpen = false;
   photoPreparing = false;
   private loadVersion = 0;
@@ -102,11 +103,13 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   addSubject(): void {
     this.editing?.subjects.push({ name: '', grade: '', goal: '' });
     this.gradeSuggestions.push(null);
+    this.ungradedSubjects.push(false);
   }
 
   removeSubject(index: number): void {
     this.editing?.subjects.splice(index, 1);
     this.gradeSuggestions.splice(index, 1);
+    this.ungradedSubjects.splice(index, 1);
   }
 
   acceptGradeSuggestion(index: number): void {
@@ -118,6 +121,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   onGradeChange(index: number): void {
     this.gradeSuggestions[index] = null;
+    this.ungradedSubjects[index] = false;
   }
 
   async selectPhoto(event: Event): Promise<void> {
@@ -277,7 +281,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing.title = title;
     this.editing.recognized_text = '';
     this.editing.subjects = subjects;
-    this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade.trim());
+    this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
+    this.ungradedSubjects = extraction.subjects.map((subject) => !subject.grade?.trim());
     return true;
   }
 
@@ -393,6 +398,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   private clearRecognitionReview(): void {
     this.gradeSuggestions = [];
+    this.ungradedSubjects = [];
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

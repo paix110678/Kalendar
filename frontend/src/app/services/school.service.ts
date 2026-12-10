@@ -20,7 +20,7 @@ export interface SchoolReport {
 
 export interface SchoolReportRecognition {
   title: string;
-  subjects: Array<Pick<SchoolSubject, 'name' | 'grade'>>;
+  subjects: Array<{ name: string; grade: string | null }>;
 }
 
 export interface SchoolReportRecognitionJob {

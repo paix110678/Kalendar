@@ -276,6 +276,44 @@ describe('MemberCertificatesComponent', () => {
     expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
+  it('displays recognized subjects with unknown grades as empty fields', async () => {
+    recognitionJob.mockReturnValue(of({
+      job_id: 'recognition-job',
+      status: 'complete',
+      result: {
+        title: 'Zeugnis 2025/2026',
+        subjects: [
+          { name: 'Informatik', grade: null },
+          { name: 'Sport', grade: '1' },
+          { name: 'Textiles Gestalten', grade: null },
+        ],
+      },
+    }));
+    const component = fixture.componentInstance;
+    component.newReport();
+    const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
+    const input = document.createElement('input');
+    input.type = 'file';
+    Object.defineProperty(input, 'files', { value: [file] });
+    const event = new Event('change');
+    Object.defineProperty(event, 'target', { value: input });
+
+    await component.selectPhoto(event);
+    component.confirmPhotoRecognition();
+    fixture.detectChanges();
+
+    expect(component.error).toBe('');
+    expect(component.editing?.subjects).toEqual([
+      { name: 'Informatik', grade: '', goal: '' },
+      { name: 'Sport', grade: '', goal: '' },
+      { name: 'Textiles Gestalten', grade: '', goal: '' },
+    ]);
+    expect(component.gradeSuggestions).toEqual([null, '1', null]);
+    expect(component.ungradedSubjects).toEqual([true, false, true]);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Keine Zensur sicher erkannt');
+    expect(createReport).not.toHaveBeenCalled();
+  });
+
   it('shows existing certificates by their saved title in a list', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Altes Halbjahreszeugnis');
     expect((fixture.nativeElement as HTMLElement).querySelectorAll('.report')).toHaveLength(1);
