@@ -95,6 +95,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
   Striche werden im Erkennungsprompt ausdrücklich als nicht benotet behandelt;
   Zensuren dürfen nicht aus Nachbarzeilen abgeleitet werden.
 
+## Version 1.4.21 – Zeugnis-Prompt gegen erfundene Zensuren schärfen
+
+- Die KI soll Fächer und Zensuren strikt zeilenweise zuordnen und ausschließlich
+  klar sichtbare Zeichen aus dem Zensurenfeld derselben Zeile verwenden.
+- Raten, Ergänzen und Übertragen aus Nachbarzeilen oder vermuteten Mustern ist
+  ausdrücklich untersagt; bei Unsicherheit soll die KI `null` zurückgeben.
+- Die Schema-Beschreibung für Zensuren ist ebenfalls auf Deutsch formuliert.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte

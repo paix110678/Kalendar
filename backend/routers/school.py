@@ -94,9 +94,10 @@ class RecognizedSubject(BaseModel):
         default=None,
         max_length=100,
         description=(
-            "Only the grade visibly written in this subject's own row. Use null for a dash, "
-            "an empty field, an unreadable grade, or any uncertain row-to-grade association. "
-            "Never infer a grade from another row."
+            "Nur die Zensur, die direkt im Zensurenfeld derselben Fachzeile sichtbar steht. "
+            "Verwende null bei einem leeren Feld, einem Strich, einer unleserlichen Zensur "
+            "oder einer nicht zweifelsfreien Zuordnung. Übertrage keine Zensur aus einer "
+            "anderen Zeile und ergänze nichts aus vermuteten Mustern. Rate oder erfinde nichts."
         ),
     )
 
@@ -206,10 +207,16 @@ async def extract_report_details(image: bytes) -> dict:
         "genannte Schuljahr. semester ist '1. Halbjahr', '2. Halbjahr' oder '1. und 2. Halbjahr'; "
         "wenn beide Halbjahre auf dem Zeugnis stehen, gib genau '1. und 2. Halbjahr' zurück. "
         "Setze nicht erkannte Angaben auf null. subjects enthält nur lesbare Fächer. "
-        "Ordne eine Zensur nur dann einem Fach zu, wenn sie sichtbar in derselben Zeile steht. "
-        "Ein leeres Feld oder ein Strich bedeutet grade=null. Übernimm niemals eine Zensur aus "
-        "einer Nachbarzeile oder aus einem vermuteten Muster. Bei jeder Unsicherheit gilt "
-        "grade=null. Erfinde niemals eine Zensur. "
+        "Arbeite die Fächer zeilenweise und unabhängig voneinander ab. Lies für jede Zeile zuerst "
+        "das Fach und dann ausschließlich das Zensurenfeld, das eindeutig auf derselben Höhe in "
+        "derselben Zeile steht. Übernimm niemals eine Zensur aus einer vorherigen oder folgenden "
+        "Zeile, auch wenn sie räumlich nahe liegt oder dort eine passende Zahl steht. "
+        "Verwende nur Zeichen, die im Zensurenfeld klar sichtbar sind. Ergänze, vervollständige, "
+        "errate oder extrapoliere keine Angaben; leite keine Zensur aus üblichen Noten, anderen "
+        "Fächern, Reihenfolgen oder Mustern ab. Ein leeres Feld oder ein Strich bedeutet "
+        "grade=null. Wenn das Zeichen oder die Zuordnung zwischen Fach und Zensurenfeld nicht "
+        "zweifelsfrei erkennbar ist, gilt grade=null. Im Zweifel lieber null als eine vermutete "
+        "Zensur. Erfinde niemals eine Zensur. "
         "Antworte ausschließlich im vorgegebenen JSON-Format."
     )
     chunks: list[str] = []
