@@ -64,4 +64,18 @@ describe('compressHomeworkPhoto', () => {
     await compressHomeworkPhoto(new File(['photo'], 'solution.png', { type: 'image/png' }), 896);
     expect(dimensions).toEqual([expectedWidth, expectedHeight]);
   });
+
+  it('rejects compressed output that exceeds the selected upload limit', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      { fillRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D,
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+      callback(new Blob(['compressed'], { type: 'image/jpeg' }));
+    });
+
+    await expect(compressHomeworkPhoto(
+      new File(['photo'], 'solution.jpg', { type: 'image/jpeg' }), 896, 4,
+    )).rejects.toThrow('erlaubte Uploadlimit');
+  });
 });

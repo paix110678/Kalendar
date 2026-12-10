@@ -133,7 +133,9 @@ Bereits im Projekt vorhanden:
 4. Das Kind fotografiert das Blatt oder wählt eine JPEG-/PNG-Datei. Der
    Browser zeigt eine Vorschau mit Helligkeits- und Ausrichtungshinweisen und
    verkleinert das Bild vor dem Upload proportional auf höchstens
-   896 × 896 Pixel. Es zeigt Warteschlange und Verarbeitung sichtbar an.
+   896 × 896 Pixel und höchstens 2 MiB. Während des Uploads wird dieser
+   Schritt angezeigt; nach Annahme des Fotos zeigt die App Warteschlange und
+   Verarbeitung sichtbar an.
 5. Die KI schlägt für jede Antwort eine Bewertung und einen Kommentar vor.
    Unleserliche Antworten sind **nicht beurteilbar**, nicht automatisch
    falsch. Das Kind kann die KI-Einschätzung pro Wort auf „Richtig“ ändern.
@@ -358,7 +360,7 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | `POST /profiles/{profile_id}/tests/{test_id}/attempts` | Neuen oder wiederholten Versuch starten; Sperre serverseitig prüfen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/reveal` | `{version}`: Lösungen zur Selbstbewertung anzeigen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/cancel` | `{version}`: offenen Versuch abbrechen. |
-| `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation` | Multipart `image`, Übungsversion im Header `X-Vocabulary-Version`; nimmt die Auswertung an und antwortet mit `202 {job_id, status}`. Höchstens zwei Fotojobs für Import und Bewertung zusammen. |
+| `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation` | Multipart `image` (JPEG/PNG bis 2 MiB), Übungsversion im Header `X-Vocabulary-Version`; liest und validiert das Foto, reiht danach die Auswertung ein und antwortet mit `202 {job_id, status}`. Höchstens zwei Fotojobs für Import und Bewertung zusammen. |
 | `GET /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation/jobs/{job_id}` | Kurzer, berechtigter Statusabruf (`queued`, `processing`, `complete`, `error`). Ergebnisstatus bleibt höchstens zehn Minuten im Arbeitsspeicher; die Bewertung und das Foto werden bei erfolgreicher Prüfung atomar gespeichert. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/complete` | `{version, command_id, results: [{position, status, categories?}]}` für genau fünf Bewertungen; bei `fast`/`falsch` sind optional bis zu zwei unterschiedliche Themen erlaubt. Atomarer Abschluss mit Lernständen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/corrections` | `{version, command_id, position}`: Antwort nachträglich als richtig protokollieren und Lernstände neu berechnen. |

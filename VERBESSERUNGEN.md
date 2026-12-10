@@ -77,6 +77,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Bildvorschau-URLs beim Abbrechen, nach erfolgreicher Erkennung und beim Verlassen der Komponente freigeben.
 - [x] Gezielte Frontendtests und Produktionsbuild lokal prüfen.
 
+## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
+
+- Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte
+  Schritte; ausbleibende Upload- oder Statusantworten enden mit einer Meldung.
+- Der Browser prüft das komprimierte Vokabelfoto gegen das Backendlimit von
+  2 MiB, bevor es gesendet wird.
+- Die API-Dokumentation stellt klar, dass `202` erst nach dem Einlesen des
+  vollständigen Fotos zurückkommt.
+
 ## Version 1.4.17 – Handschriftbewertung als Hintergrundjob
 
 - [x] Lange Fotoauswertung im Vokabeltraining durch eine kurze `202 Accepted`-Antwort und Statusabfragen ersetzen.

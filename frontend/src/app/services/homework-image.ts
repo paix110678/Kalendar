@@ -1,9 +1,13 @@
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_SOURCE_PIXELS = 30_000_000;
 const MAX_IMAGE_SIDE = 1600;
+const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
-export async function compressHomeworkPhoto(source: File, maxSide = MAX_IMAGE_SIDE): Promise<File> {
+export async function compressHomeworkPhoto(
+  source: File, maxSide = MAX_IMAGE_SIDE, maxBytes = MAX_OUTPUT_BYTES,
+): Promise<File> {
   if (!Number.isInteger(maxSide) || maxSide < 1) throw new Error('Ungültige Bildgröße.');
+  if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new Error('Ungültige Dateigröße.');
   if (!['image/jpeg', 'image/png'].includes(source.type)) {
     throw new Error('Bitte ein JPEG- oder PNG-Foto auswählen.');
   }
@@ -47,8 +51,8 @@ export async function compressHomeworkPhoto(source: File, maxSide = MAX_IMAGE_SI
         else reject(new Error('Das Foto konnte nicht verkleinert werden.'));
       }, 'image/jpeg', 0.82);
     });
-    if (blob.size > 8 * 1024 * 1024) {
-      throw new Error('Das verkleinerte Foto ist noch zu groß. Bitte wähle ein anderes Bild.');
+    if (blob.size > maxBytes) {
+      throw new Error('Das verkleinerte Foto ist größer als das erlaubte Uploadlimit. Bitte wähle ein kleineres Bild.');
     }
     const name = source.name.replace(/\.[^.]+$/, '') || 'aufgabe';
     return new File([blob], `${name}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });

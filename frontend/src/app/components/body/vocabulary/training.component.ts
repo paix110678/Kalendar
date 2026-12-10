@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, Input, OnChanges, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, Subject, expand, switchMap, takeUntil, timer } from 'rxjs';
+import { EMPTY, Observable, Subject, TimeoutError, expand, switchMap, takeUntil, tap, timeout, timer } from 'rxjs';
 import { SessionBoundaryService } from '../../../services/session-boundary.service';
 import { compressHomeworkPhoto } from '../../../services/homework-image';
 import {
@@ -258,7 +258,7 @@ export class VocabularyTrainingComponent implements OnChanges {
     const version = this.photoVersion;
     this.photoLoading = true;
     try {
-      const photo = await compressHomeworkPhoto(source, 896);
+      const photo = await compressHomeworkPhoto(source, 896, 2 * 1024 * 1024);
       if (version !== this.photoVersion) return;
       this.photoFile = photo;
       this.photoUrl = URL.createObjectURL(photo);
@@ -285,8 +285,10 @@ export class VocabularyTrainingComponent implements OnChanges {
     const attemptId = this.attempt.id;
     this.busy = true;
     this.error = '';
-    this.message = 'Das Foto wartet auf die lokale KI.';
+    this.message = 'Das Foto wird hochgeladen …';
     this.service.evaluatePhoto(this.profileId, attemptId, this.attempt.version, this.photoFile).pipe(
+      timeout({ first: 110_000 }),
+      tap(() => { this.message = 'Foto hochgeladen. Die Auswertung wird eingereiht …'; }),
       switchMap(({ job_id }) => this.monitorPhotoEvaluation(attemptId, job_id)),
       takeUntil(this.contextChanged), takeUntilDestroyed(this.destroyRef),
     ).subscribe({
@@ -303,12 +305,18 @@ export class VocabularyTrainingComponent implements OnChanges {
           this.error = job.error || 'Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut oder bewerte selbst.';
         }
       },
-      error: (error) => { this.busy = false; this.message = ''; this.error = this.errorText(error, 'Das Foto konnte nicht ausgewertet werden.'); },
+      error: (error) => {
+        this.busy = false;
+        this.message = '';
+        this.error = error instanceof TimeoutError
+          ? 'Der Server hat den Foto-Upload oder Status nicht rechtzeitig beantwortet. Bitte prüfe die Verbindung und versuche es erneut.'
+          : this.errorText(error, 'Das Foto konnte nicht ausgewertet werden.');
+      },
     });
   }
 
   private monitorPhotoEvaluation(attemptId: number, jobId: string): Observable<PhotoEvaluationJob> {
-    const poll = () => this.service.photoEvaluationJob(this.profileId, attemptId, jobId);
+    const poll = () => this.service.photoEvaluationJob(this.profileId, attemptId, jobId).pipe(timeout({ first: 15_000 }));
     return poll().pipe(expand((job) =>
       job.status === 'queued' || job.status === 'processing'
         ? timer(2000).pipe(switchMap(poll))

@@ -243,6 +243,7 @@ describe('VocabularyTrainingComponent', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
       callback(new Blob(['photo'], { type: 'image/jpeg' }));
     });
+
     const input = document.createElement('input');
     Object.defineProperty(input, 'files', { value: [new File(['photo'], 'solution.jpg', { type: 'image/jpeg' })] });
     const event = new Event('change');
@@ -269,6 +270,40 @@ describe('VocabularyTrainingComponent', () => {
     changes.next();
     expect(revoke).toHaveBeenCalledWith('blob:stored');
     expect(component.storedPhotoUrl).toBeNull();
+  });
+
+  it('shows upload status until the 202 response arrives, then starts polling', async () => {
+    const component = fixture.componentInstance;
+    component.start();
+    const acceptance = new Subject<{ job_id: string; status: 'queued' }>();
+    const status = new Subject<{ job_id: string; status: 'queued' }>();
+    service.evaluatePhoto.mockReturnValueOnce(acceptance);
+    service.photoEvaluationJob.mockReturnValueOnce(status);
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      { fillRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D,
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+      callback(new Blob(['photo'], { type: 'image/jpeg' }));
+    });
+    const input = document.createElement('input');
+    Object.defineProperty(input, 'files', { value: [new File(['photo'], 'solution.jpg', { type: 'image/jpeg' })] });
+    const event = new Event('change');
+    input.addEventListener('change', () => { void component.readPhoto(event); });
+    input.dispatchEvent(event);
+    await fixture.whenStable();
+
+    component.evaluatePhoto();
+    expect(component.message).toContain('hochgeladen');
+    expect(service.photoEvaluationJob).not.toHaveBeenCalled();
+
+    acceptance.next({ job_id: 'photo-job', status: 'queued' });
+    expect(service.photoEvaluationJob).toHaveBeenCalledWith(10, 8, 'photo-job');
+    expect(component.message).toContain('hochgeladen');
+    status.next({ job_id: 'photo-job', status: 'queued' });
+    expect(component.message).toContain('wartet');
+    acceptance.complete();
+    status.complete();
   });
 
   it('does not show an old photo if another attempt is opened while it loads', () => {

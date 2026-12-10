@@ -79,9 +79,8 @@ export class BookImportComponent implements OnChanges {
     const version = this.photoVersion;
     this.reading = true;
     try {
-      const image = await compressHomeworkPhoto(source, 896);
+      const image = await compressHomeworkPhoto(source, 896, 2 * 1024 * 1024);
       if (version !== this.photoVersion) return;
-      if (image.size > 2 * 1024 * 1024) throw new Error('Das verkleinerte Foto ist größer als 2 MB. Bitte wähle ein anderes Bild.');
       const imageUrl = URL.createObjectURL(image);
       this.image = image;
       this.imageUrl = imageUrl;
