@@ -129,6 +129,12 @@ export class VocabularyService {
       `${this.base}/profiles/${profile}/lessons/${lesson}/imports/document-preview`, form,
     ));
   }
+  suggestWords(profile: number, lesson: number, count: number, draftWords: WordInput[]): Observable<ImportEvent> {
+    return this.readImportEvents(this.streamEvents(
+      `${this.base}/profiles/${profile}/lessons/${lesson}/suggestions/preview`,
+      { count, draft_words: draftWords },
+    ));
+  }
   private readImportEvents(stream: Observable<{ type: string; text: string }>): Observable<ImportEvent> {
     return new Observable<ImportEvent>((subscriber) => {
       let hasResult = false;
@@ -164,7 +170,7 @@ export class VocabularyService {
       return () => subscription.unsubscribe();
     });
   }
-  private streamEvents(url: string, form: FormData, headers: Record<string, string> = {}): Observable<{ type: string; text: string }> {
+  private streamEvents(url: string, body: FormData | object, headers: Record<string, string> = {}): Observable<{ type: string; text: string }> {
     return new Observable((subscriber) => {
       let received = 0;
       let buffer = '';
@@ -197,7 +203,7 @@ export class VocabularyService {
         }
       };
       const subscription = this.http.post(
-        url, form,
+        url, body,
         { observe: 'events', responseType: 'text', reportProgress: true, headers },
       ).subscribe({
         next: (event) => {

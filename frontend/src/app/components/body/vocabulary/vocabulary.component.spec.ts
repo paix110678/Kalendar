@@ -24,6 +24,7 @@ describe('VocabularyComponent', () => {
   let api: {
     lessons: ReturnType<typeof vi.fn>; createLesson: ReturnType<typeof vi.fn>;
     words: ReturnType<typeof vi.fn>; addWords: ReturnType<typeof vi.fn>;
+    suggestWords: ReturnType<typeof vi.fn>;
     settings: ReturnType<typeof vi.fn>; saveSettings: ReturnType<typeof vi.fn>;
     updateWord: ReturnType<typeof vi.fn>; deleteWord: ReturnType<typeof vi.fn>;
     tests: ReturnType<typeof vi.fn>; progress: ReturnType<typeof vi.fn>;
@@ -37,6 +38,11 @@ describe('VocabularyComponent', () => {
     api = {
       lessons: vi.fn(() => of([lesson])), createLesson: vi.fn(() => of(lesson)),
       words: vi.fn(() => of([word])), addWords: vi.fn(() => of([word])),
+      suggestWords: vi.fn(() => of(
+        { type: 'status', text: 'Erstelle Vorschläge' },
+        { type: 'result', items: [{ foreign: 'wolf', translation: 'Wolf', example: null }] },
+        { type: 'done' },
+      )),
       settings: vi.fn(() => of({ language: 'Englisch', agent_id: null, agent_name: '' })),
       saveSettings: vi.fn(() => of({ language: 'Englisch', agent_id: 3, agent_name: 'Lehrer' })),
       updateWord: vi.fn(() => of({ ...word, translation: 'Kater' })),
@@ -118,6 +124,28 @@ describe('VocabularyComponent', () => {
     expect(api.deleteWord).toHaveBeenCalledWith(10, 2);
     expect(component.words).toEqual([]);
     confirm.mockRestore();
+  });
+
+  it('uses confirmed learning context for editable text suggestions and never saves them automatically', () => {
+    const component = fixture.componentInstance;
+    component.suggestionCount = 1;
+    component.rows = [{ foreign: 'dog', translation: 'Hund', example: '' }];
+    component.suggestWords();
+    expect(api.suggestWords).toHaveBeenCalledWith(10, 1, 1, [
+      { foreign: 'dog', translation: 'Hund', example: null },
+    ]);
+    expect(component.rows).toEqual([
+      { foreign: 'dog', translation: 'Hund', example: '' },
+      { foreign: 'wolf', translation: 'Wolf', example: '' },
+    ]);
+    expect(component.status).toContain('Gespeichert wird erst nach deiner Bestätigung');
+    expect(api.addWords).not.toHaveBeenCalled();
+
+    component.addWords();
+    expect(api.addWords).toHaveBeenCalledWith(10, 1, [
+      { foreign: 'dog', translation: 'Hund', example: null },
+      { foreign: 'wolf', translation: 'Wolf', example: null },
+    ]);
   });
 
   it('updates the displayed learning level after saving another teacher', () => {

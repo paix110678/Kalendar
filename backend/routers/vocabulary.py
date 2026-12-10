@@ -88,6 +88,11 @@ class WordBatch(BaseModel):
     items: list[WordPayload] = Field(min_length=1, max_length=40)
 
 
+class WordSuggestionRequest(BaseModel):
+    count: StrictInt = Field(ge=1, le=5)
+    draft_words: list[WordPayload] = Field(default_factory=list, max_length=40)
+
+
 class TeacherSelection(BaseModel):
     agent_id: StrictInt | None = Field(..., gt=0)
 
@@ -451,6 +456,44 @@ async def preview_document_import(
     return _import_response(vocabulary_import.extract_words_from_text(text, language))
 
 
+@router.post("/profiles/{profile_id}/lessons/{lesson_id}/suggestions/preview")
+async def preview_word_suggestions(
+    profile_id: int, lesson_id: int, payload: WordSuggestionRequest,
+    actor: AccountContext = Depends(require_adult),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        lesson = _lesson(conn, profile_id, lesson_id)
+        lesson_data = _lesson_data(lesson["encrypted_title"])
+        stored_rows = conn.execute(
+            """SELECT encrypted_content FROM vocab_words
+               WHERE lesson_id = ? AND profile_id = ? AND archived_at IS NULL ORDER BY id""",
+            (lesson_id, profile_id),
+        ).fetchall()
+        existing_words = [_word_content(row["encrypted_content"]).model_dump() for row in stored_rows]
+        existing_words.extend(word.model_dump() for word in payload.draft_words)
+        current_keys = [_word_key(WordPayload.model_validate(word)) for word in existing_words]
+        if len(current_keys) != len(set(current_keys)):
+            raise HTTPException(status_code=422, detail="Die vorhandenen Wortpaare enthalten Duplikate.")
+        if len(payload.draft_words) + payload.count > 40:
+            raise HTTPException(status_code=422, detail="Es können höchstens 40 Wortpaare gleichzeitig geprüft werden.")
+        teacher = _teacher(conn, profile_id, lesson["language"])
+        level = _level(conn, profile_id, lesson["language"], _teacher_key(teacher["agent_id"]))
+        learning_context = _retrieved_learning_context(conn, profile_id, lesson["language"])
+    finally:
+        conn.close()
+    return _import_response(vocabulary_import.suggest_words(
+        language=lesson["language"],
+        class_name=lesson_data["class_name"],
+        title=lesson_data["title"],
+        level=level,
+        count=payload.count,
+        existing_words=existing_words,
+        learning_context=learning_context,
+    ))
+
+
 def _import_response(extract):
     events: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
 
@@ -639,6 +682,44 @@ def _focus_category(conn, profile_id: int, language: str) -> str | None:
         (profile_id, language),
     ).fetchone()
     return row["category"] if row else None
+
+
+def _retrieved_learning_context(conn, profile_id: int, language: str) -> dict:
+    focuses = [
+        {"category": row["category"], "score": row["score"]}
+        for row in conn.execute(
+            """SELECT category, score FROM vocab_weaknesses
+               WHERE profile_id = ? AND language = ? AND active = 1
+               ORDER BY score DESC, last_increased_event_id DESC, category ASC LIMIT 3""",
+            (profile_id, language),
+        )
+    ]
+    examples = []
+    if focuses:
+        rows = conn.execute(
+            """SELECT ww.category, w.encrypted_content
+               FROM vocab_word_weaknesses ww
+               JOIN vocab_words w ON w.id = ww.word_id AND w.profile_id = ww.profile_id
+               JOIN vocab_word_events e ON e.id = ww.word_event_id
+                 AND e.word_id = ww.word_id AND e.profile_id = ww.profile_id
+                 AND e.type IN ('created', 'updated')
+               JOIN vocab_weaknesses focus ON focus.profile_id = ww.profile_id
+                 AND focus.language = w.language AND focus.category = ww.category AND focus.active = 1
+               WHERE ww.profile_id = ? AND w.language = ? AND w.archived_at IS NULL
+                 AND ww.category IN (
+                   SELECT category FROM vocab_weaknesses
+                   WHERE profile_id = ? AND language = ? AND active = 1
+                   ORDER BY score DESC, last_increased_event_id DESC, category ASC LIMIT 3
+                 )
+               ORDER BY focus.score DESC, focus.last_increased_event_id DESC, ww.category, ww.word_id
+               LIMIT 6""",
+            (profile_id, language, profile_id, language),
+        ).fetchall()
+        examples = [
+            {"category": row["category"], **_word_content(row["encrypted_content"]).model_dump()}
+            for row in rows
+        ]
+    return {"focuses": focuses, "examples": examples}
 
 
 def _teacher_key(agent_id: int | None) -> str:

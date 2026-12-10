@@ -152,28 +152,41 @@
             <div class="editor">
               <h3>Wortpaare hinzufügen</h3>
               <p class="notice">Bis zu 40 Wortpaare gleichzeitig; das Beispiel ist optional.</p>
+              <p class="notice">Die lokale KI kann Vorschläge an bestätigten Lernschwerpunkten aus dieser Sprache ausrichten. Nichts wird automatisch gespeichert.</p>
+              <div class="fields">
+                <label>Anzahl der Vorschläge
+                  <select [(ngModel)]="suggestionCount" [disabled]="savingWords || suggestingWords">
+                    @for (count of [1, 2, 3, 4, 5]; track count) {
+                      <option [ngValue]="count">{{ count }}</option>
+                    }
+                  </select>
+                </label>
+              </div>
+              <button type="button" class="secondary" (click)="suggestWords()" [disabled]="savingWords || suggestingWords || savingWordEdit || editingWordId !== null">
+                {{ suggestingWords ? 'Vorschläge werden erstellt …' : 'Vokabelvorschläge erstellen' }}
+              </button>
               @for (row of rows; track $index; let i = $index) {
                 <div class="word-editor">
                   <h4>Wortpaar {{ i + 1 }}</h4>
                   <div class="fields">
                     <label>Fremdwort
-                      <input [(ngModel)]="row.foreign" maxlength="150" [disabled]="savingWords">
+                      <input [(ngModel)]="row.foreign" maxlength="150" [disabled]="savingWords || suggestingWords">
                     </label>
                     <label>Übersetzung
-                      <input [(ngModel)]="row.translation" maxlength="150" [disabled]="savingWords">
+                      <input [(ngModel)]="row.translation" maxlength="150" [disabled]="savingWords || suggestingWords">
                     </label>
                   </div>
                   <label>Beispiel (optional)
-                    <input [(ngModel)]="row.example" maxlength="300" [disabled]="savingWords">
+                    <input [(ngModel)]="row.example" maxlength="300" [disabled]="savingWords || suggestingWords">
                   </label>
                   @if (rows.length > 1) {
-                    <button type="button" class="secondary" (click)="removeRow(i)" [disabled]="savingWords" [attr.aria-label]="'Wortpaar ' + (i + 1) + ' entfernen'">Entfernen</button>
+                    <button type="button" class="secondary" (click)="removeRow(i)" [disabled]="savingWords || suggestingWords" [attr.aria-label]="'Wortpaar ' + (i + 1) + ' entfernen'">Entfernen</button>
                   }
                 </div>
               }
               <div class="actions">
-                <button type="button" class="secondary" (click)="addRow()" [disabled]="savingWords || rows.length >= 40">Weiteres Wortpaar</button>
-                <button type="button" class="primary" (click)="addWords()" [disabled]="savingWords">
+                <button type="button" class="secondary" (click)="addRow()" [disabled]="savingWords || suggestingWords || rows.length >= 40">Weiteres Wortpaar</button>
+                <button type="button" class="primary" (click)="addWords()" [disabled]="savingWords || suggestingWords">
                   {{ savingWords ? 'Wird gespeichert …' : 'Wortpaare speichern' }}
                 </button>
               </div>

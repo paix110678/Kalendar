@@ -457,13 +457,24 @@ gescannte PDF-Seiten ohne Textebene müssen über den Fotoimport hinzugefügt
 werden. Eingefügter Text wird ebenfalls vorübergehend als TXT verarbeitet;
 Importdateien werden nicht dauerhaft aufbewahrt.
 
-### 7.2 Neue Vokabelvorschläge zum Auffüllen
+### 7.2 Textbasierte Vokabelvorschläge mit SQL-RAG
 
-Es gilt das Import-Schema, ergänzt um `minItems` und `maxItems` entsprechend
-der fehlenden Anzahl (1–5). Die KI erhält Sprache, Niveau, Schwerpunkt und
-vorhandene Wörter; der Server prüft Duplikate und zeigt alle Vorschläge vor
-der Übernahme an. Ist die Antwort unbrauchbar, bleibt die Runde offen;
-manuelle Eingabe oder neuer Versuch sind möglich.
+Im Bereich **Wortpaare hinzufügen** kann ein Erwachsener 1–5 neue Vorschläge
+anfordern. Der Server liest Sprache, Klassenstufe, Sammlungstitel und bereits
+vorhandene Wortpaare aus der Familien-SQLite-Datenbank. Zusätzlich ruft er
+höchstens drei aktive, bestätigte Fehlerschwerpunkte des ausgewählten Profils
+und der Sprache sowie höchstens sechs dazugehörige aktuelle Wortpaare ab.
+Diese kleine SQL-RAG-Auswahl steuert den lokalen Textprompt; es gibt keine
+Bildübergabe, Embeddings oder separate Vektordatenbank. Der Prompt beschränkt
+den mitgesendeten Wortschatz auf ein begrenztes Textbudget, während der Server
+Duplikate gegen den vollständigen gespeicherten Bestand prüft.
+
+Die Antwort muss genau die angeforderte Anzahl gültiger, neuer Wortpaare
+enthalten. Sie wird als bearbeitbare Vorschau angezeigt und nicht automatisch
+gespeichert. Erst nach manueller Prüfung können die Vorschläge zusammen mit
+anderen Eingaben ausdrücklich gespeichert werden. Bei fehlenden oder
+ungültigen Vorschlägen bleibt die Sammlung unverändert und ein neuer Versuch
+ist möglich.
 
 ### 7.3 Auswertung des Lösungsfotos
 

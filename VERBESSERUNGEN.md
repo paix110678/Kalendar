@@ -19,7 +19,7 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Nachträgliches Richtigstellen mit protokollierter Bewertung und Neuberechnung ergänzen.
 - [x] Eltern-Posteingang mit getrennten Bestätigungen ergänzen.
 - [x] Vokabelsammlungen mit Fach/Sprache, Klasse und Titel sowie geprüftem Import aus Foto, Text, TXT, PDF und DOCX ergänzen.
-- [ ] Niveauabhängige Wortvorschläge ergänzen.
+- [x] Niveauabhängige Wortvorschläge mit SQL-RAG und expliziter Prüfung vor dem Speichern ergänzen.
 
 ## KI-Agenten in den Einstellungen
 
@@ -52,6 +52,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Familien-Posteingang als eigene Kalenderansicht und Header-Symbole vereinheitlichen.
 - [x] Fachbereichsvorlagen für KI-Agenten ergänzen.
 - [x] Frontend- und Backendtests sowie Produktionsbuild lokal prüfen.
+
+## Version 1.4.14 – SQL-RAG für Vokabelvorschläge
+
+- [x] Neue Vokabelpaare mit einem lokalen Text-only-Prompt anhand von Sprache, Klassenstufe, Niveau und Sammlungstitel vorschlagen.
+- [x] Höchstens drei bestätigte Lernschwerpunkte und sechs passende Wortpaare profil- und sprachbezogen aus SQLite abrufen.
+- [x] Vorschläge auf Anzahl und Duplikate prüfen; nur nach manueller Bearbeitung und ausdrücklichem Speichern übernehmen.
+- [x] Vollständige Backendtests und gezielte Angular-Tests lokal prüfen.
+- [ ] Qualität der textbasierten Vorschläge und Laufzeit auf dem Raspberry Pi praktisch prüfen.
 
 ## Version 1.4.9 – Robusteres Pi-Deployment
 

@@ -53,6 +53,8 @@ export class VocabularyComponent implements OnInit {
   savingWords = false;
   savingSettings = false;
   savingWordEdit = false;
+  suggestingWords = false;
+  suggestionCount = 5;
   error = '';
   status = '';
 
@@ -116,6 +118,8 @@ export class VocabularyComponent implements OnInit {
     this.editRow = this.emptyRow();
     this.wordsLoaded = this.loadingWords = this.loadingSettings = false;
     this.savingWords = this.savingSettings = this.savingWordEdit = false;
+    this.suggestingWords = false;
+    this.suggestionCount = 5;
   }
 
   loadLessons(): void {
@@ -199,11 +203,11 @@ export class VocabularyComponent implements OnInit {
   }
 
   addRow(): void {
-    if (this.isAdult && this.rows.length < 40) this.rows.push(this.emptyRow());
+    if (this.isAdult && !this.suggestingWords && this.rows.length < 40) this.rows.push(this.emptyRow());
   }
 
   removeRow(index: number): void {
-    if (this.isAdult && this.rows.length > 1) this.rows.splice(index, 1);
+    if (this.isAdult && !this.suggestingWords && this.rows.length > 1) this.rows.splice(index, 1);
   }
 
   agentsContainCurrent(): boolean {
@@ -266,7 +270,7 @@ export class VocabularyComponent implements OnInit {
   }
 
   addWords(): void {
-    if (!this.isAdult || this.selectedUserId === null || !this.selectedLesson || this.savingWords) return;
+    if (!this.isAdult || this.selectedUserId === null || !this.selectedLesson || this.savingWords || this.suggestingWords) return;
     const items: WordInput[] = this.rows.map((row) => ({
       foreign: row.foreign.trim(), translation: row.translation.trim(), example: row.example.trim() || null,
     }));
@@ -288,6 +292,55 @@ export class VocabularyComponent implements OnInit {
         this.status = 'Wortpaare gespeichert.';
       },
       error: (error) => { this.savingWords = false; this.error = this.message(error, 'Wörter konnten nicht gespeichert werden.'); },
+    });
+  }
+
+  suggestWords(): void {
+    if (!this.isAdult || this.selectedUserId === null || !this.selectedLesson || this.savingWords
+      || this.savingWordEdit || this.editingWordId !== null || this.suggestingWords) return;
+    const drafts = this.rows
+      .filter((row) => row.foreign.trim() || row.translation.trim() || row.example.trim())
+      .map((row) => ({
+        foreign: row.foreign.trim(),
+        translation: row.translation.trim(),
+        example: row.example.trim() || null,
+      }));
+    if (drafts.some((word) => !word.foreign || !word.translation)) {
+      this.error = 'Vervollständige oder entferne unvollständige Wortpaare, bevor du Vorschläge erstellst.';
+      return;
+    }
+    if (!Number.isInteger(this.suggestionCount) || this.suggestionCount < 1 || this.suggestionCount > 5
+      || drafts.length + this.suggestionCount > 40) {
+      this.error = 'Bitte wähle 1 bis 5 Vorschläge; zusammen mit deinen Eingaben sind höchstens 40 Wortpaare möglich.';
+      return;
+    }
+    this.error = this.status = '';
+    this.suggestingWords = true;
+    const pending: { items: WordInput[] | null; done: boolean } = { items: null, done: false };
+    this.vocabulary.suggestWords(this.selectedUserId, this.selectedLesson.id, this.suggestionCount, drafts).pipe(
+      takeUntil(this.lessonChanged), takeUntil(this.profileChanged), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (event) => {
+        if (event.type === 'status') this.status = event.text;
+        if (event.type === 'result') pending.items = event.items;
+        if (event.type === 'done') pending.done = true;
+      },
+      error: (error) => {
+        this.suggestingWords = false;
+        this.status = '';
+        this.error = this.message(error, 'Vokabelvorschläge konnten nicht erstellt werden.');
+      },
+      complete: () => {
+        this.suggestingWords = false;
+        if (!pending.done || pending.items === null) return;
+        this.rows = [
+          ...drafts.map((word) => ({ ...word, example: word.example ?? '' })),
+          ...pending.items.map((word) => ({
+            foreign: word.foreign, translation: word.translation, example: word.example ?? '',
+          })),
+        ];
+        this.status = 'Bitte prüfe und bearbeite alle Vorschläge. Gespeichert wird erst nach deiner Bestätigung.';
+      },
     });
   }
 

@@ -1098,6 +1098,65 @@ def test_photo_evaluation_is_reviewed_and_parent_photo_is_one_use(api, monkeypat
     assert result["feedback"]["items"][0]["status"] == "korrekt"
 
 
+def test_word_suggestions_use_scoped_sql_context_and_require_manual_save(api, monkeypatch):
+    client, _, family, _ = api
+    profile, words_path, words = _training_fixture(client)
+    lesson_id = int(words_path.split("/")[-2])
+    conn = database.get_db_connection(family)
+    conn.execute(
+        """INSERT INTO vocab_weaknesses
+           (profile_id, language, category, score, active, resolved, last_increased_event_id)
+           VALUES (10, 'Englisch', 'artikel', 7, 1, 0, 1)"""
+    )
+    word_event_id = conn.execute(
+        """SELECT id FROM vocab_word_events
+           WHERE word_id = ? AND profile_id = 10 AND type = 'created'""",
+        (words[0]["id"],),
+    ).fetchone()["id"]
+    conn.execute(
+        """INSERT INTO vocab_word_weaknesses (profile_id, word_id, word_event_id, category)
+           VALUES (10, ?, ?, 'artikel')""",
+        (words[0]["id"], word_event_id),
+    )
+    conn.executemany(
+        """INSERT INTO vocab_weaknesses
+           (profile_id, language, category, score, active, resolved, last_increased_event_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        [
+            (10, "Französisch", "akzente", 10, 1, 0, 2),
+            (11, "Englisch", "doppelkonsonanten", 10, 1, 0, 3),
+            (10, "Englisch", "rechtschreibung", 3, 0, 1, 4),
+        ],
+    )
+    conn.commit()
+    conn.close()
+    calls = []
+
+    async def fake_ollama(prompt, *, json_schema):
+        calls.append((prompt, json_schema))
+        yield json.dumps({"items": [
+            {"foreign": "newword1", "translation": "Neu eins", "example": None},
+            {"foreign": "newword2", "translation": "Neu zwei", "example": None},
+        ]})
+
+    monkeypatch.setattr(homework, "stream_ollama", fake_ollama)
+    endpoint = f"{profile}/lessons/{lesson_id}/suggestions/preview"
+    response = client.post(endpoint, json={
+        "count": 2,
+        "draft_words": [{"foreign": "draft", "translation": "Entwurf", "example": None}],
+    })
+    assert response.status_code == 200
+    assert "event: result" in response.text and "newword1" in response.text and "event: done" in response.text
+    prompt, schema = calls[0]
+    assert '"category":"artikel","score":7' in prompt
+    assert '"category":"artikel","foreign":"word0","translation":"Wort0"' in prompt
+    assert '"foreign":"draft","translation":"Entwurf"' in prompt
+    assert "akzente" not in prompt and "doppelkonsonanten" not in prompt and "rechtschreibung" not in prompt
+    assert schema["properties"]["items"]["minItems"] == 2
+    assert schema["properties"]["items"]["maxItems"] == 2
+    assert len(client.get(words_path).json()) == 5
+
+
 @pytest.mark.parametrize("kind", ["duplicate", "unreadable", "truncated", "stars", "categories"])
 def test_invalid_photo_evaluation_keeps_self_assessment_available(api, monkeypatch, kind):
     client, _, family, _ = api
