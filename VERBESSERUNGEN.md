@@ -111,6 +111,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Das Prüfungsformular kennzeichnet Fächer ohne sicher erkannte Zensur und
   verlangt weiterhin eine manuelle Note oder das Entfernen des Fachs vor dem Speichern.
 
+## Version 1.4.23 – Fester deutscher Zeugnis-Erkennungslehrer
+
+- Zeugnisfotos werden durch einen festen, nicht editierbaren Zeugnis-Agenten ausgewertet.
+- Der deutsche Systemprompt gibt eine feste Ausgabe mit Schule, Schuljahr, Halbjahr
+  und Fachzeilen vor und verbietet das Erfinden oder Übertragen von Zensuren.
+- Das JSON-Schema bleibt unveränderlich; Zensuren werden auf sichtbare deutsche
+  Notenformen begrenzt und unbekannte Werte werden zu `null` bereinigt.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte
