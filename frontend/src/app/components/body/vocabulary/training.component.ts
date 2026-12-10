@@ -2,11 +2,12 @@ import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, Input, OnChanges, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, Subject, takeUntil } from 'rxjs';
+import { EMPTY, Observable, Subject, expand, switchMap, takeUntil, timer } from 'rxjs';
 import { SessionBoundaryService } from '../../../services/session-boundary.service';
 import { compressHomeworkPhoto } from '../../../services/homework-image';
 import {
-  TrainingAttempt, TrainingResult, TrainingSummary, VocabularyCategory, VocabularyProgress, VocabularyService,
+  PhotoEvaluationJob, TrainingAttempt, TrainingResult, TrainingSummary, VocabularyCategory, VocabularyProgress,
+  VocabularyService,
 } from '../../../services/vocabulary.service';
 
 @Component({
@@ -286,17 +287,33 @@ export class VocabularyTrainingComponent implements OnChanges {
     this.error = '';
     this.message = 'Das Foto wartet auf die lokale KI.';
     this.service.evaluatePhoto(this.profileId, attemptId, this.attempt.version, this.photoFile).pipe(
+      switchMap(({ job_id }) => this.monitorPhotoEvaluation(attemptId, job_id)),
       takeUntil(this.contextChanged), takeUntilDestroyed(this.destroyRef),
     ).subscribe({
-      next: (event) => {
-        if (event.type === 'status') this.message = event.text;
-        if (event.type === 'done') {
+      next: (job) => {
+        if (job.status === 'queued') this.message = 'Das Foto wartet auf die lokale KI.';
+        if (job.status === 'processing') this.message = 'Die lokale KI wertet das Foto aus. Das kann etwas dauern.';
+        if (job.status === 'complete') {
           this.busy = false;
           this.run(this.service.attempt(this.profileId, attemptId), 'Die Bewertung konnte nicht geladen werden.');
+        }
+        if (job.status === 'error') {
+          this.busy = false;
+          this.message = '';
+          this.error = job.error || 'Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut oder bewerte selbst.';
         }
       },
       error: (error) => { this.busy = false; this.message = ''; this.error = this.errorText(error, 'Das Foto konnte nicht ausgewertet werden.'); },
     });
+  }
+
+  private monitorPhotoEvaluation(attemptId: number, jobId: string): Observable<PhotoEvaluationJob> {
+    const poll = () => this.service.photoEvaluationJob(this.profileId, attemptId, jobId);
+    return poll().pipe(expand((job) =>
+      job.status === 'queued' || job.status === 'processing'
+        ? timer(2000).pipe(switchMap(poll))
+        : EMPTY,
+    ));
   }
 
   showStoredPhoto(): void {

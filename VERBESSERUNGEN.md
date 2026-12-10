@@ -77,6 +77,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Bildvorschau-URLs beim Abbrechen, nach erfolgreicher Erkennung und beim Verlassen der Komponente freigeben.
 - [x] Gezielte Frontendtests und Produktionsbuild lokal prüfen.
 
+## Version 1.4.17 – Handschriftbewertung als Hintergrundjob
+
+- [x] Lange Fotoauswertung im Vokabeltraining durch eine kurze `202 Accepted`-Antwort und Statusabfragen ersetzen.
+- [x] KI-Status anzeigen, Job-Ergebnisse flüchtig halten und Fotoimport sowie Handschriftbewertung auf zwei gemeinsame Warteschlangenplätze begrenzen.
+- [x] Backend- und Frontendtests sowie Produktionsbuild lokal prüfen.
+
 ## Version 1.4.9 – Robusteres Pi-Deployment
 
 - [x] Modellbereitstellung erst nach erfolgreichem Kalenderstart beginnen und Docker-Compose-Zeitlimit erhöhen.

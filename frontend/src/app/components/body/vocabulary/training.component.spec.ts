@@ -21,7 +21,8 @@ describe('VocabularyTrainingComponent', () => {
     tests: ReturnType<typeof vi.fn>; progress: ReturnType<typeof vi.fn>; createTest: ReturnType<typeof vi.fn>;
     attempt: ReturnType<typeof vi.fn>; revealAttempt: ReturnType<typeof vi.fn>;
     completeAttempt: ReturnType<typeof vi.fn>; correctAttempt: ReturnType<typeof vi.fn>; repeatTest: ReturnType<typeof vi.fn>;
-    cancelAttempt: ReturnType<typeof vi.fn>; evaluatePhoto: ReturnType<typeof vi.fn>; photo: ReturnType<typeof vi.fn>;
+    cancelAttempt: ReturnType<typeof vi.fn>; evaluatePhoto: ReturnType<typeof vi.fn>;
+    photoEvaluationJob: ReturnType<typeof vi.fn>; photo: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -33,7 +34,8 @@ describe('VocabularyTrainingComponent', () => {
       completeAttempt: vi.fn(() => of({ ...review, state: 'completed', version: 3 })),
       correctAttempt: vi.fn(),
       repeatTest: vi.fn(() => of(draft)), cancelAttempt: vi.fn(() => of(undefined)),
-      evaluatePhoto: vi.fn(() => of({ type: 'done', text: 'Fertig' })),
+      evaluatePhoto: vi.fn(() => of({ job_id: 'photo-job', status: 'queued' })),
+      photoEvaluationJob: vi.fn(() => of({ job_id: 'photo-job', status: 'complete' })),
       photo: vi.fn(() => of(new Blob(['photo'], { type: 'image/jpeg' }))),
     };
     await TestBed.configureTestingModule({
@@ -52,6 +54,7 @@ describe('VocabularyTrainingComponent', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('only reveals answers after the paper round and requires five ratings', () => {
@@ -210,11 +213,15 @@ describe('VocabularyTrainingComponent', () => {
     expect(fixture.componentInstance.photoUrl).toBeNull();
   });
 
-  it('uploads only on request, presents editable AI suggestions and clears the parent photo on session change', async () => {
+  it('polls photo evaluation status and presents the completed suggestions for review', async () => {
     const component = fixture.componentInstance;
     fixture.componentRef.setInput('isAdult', true);
     fixture.detectChanges();
     component.start();
+    service.photoEvaluationJob
+      .mockReturnValueOnce(of({ job_id: 'photo-job', status: 'queued' }))
+      .mockReturnValueOnce(of({ job_id: 'photo-job', status: 'processing' }))
+      .mockReturnValueOnce(of({ job_id: 'photo-job', status: 'complete' }));
     const feedback: NonNullable<TrainingAttempt['feedback']> = {
       items: Array.from({ length: 5 }, (_, i) => ({
         position: i + 1, recognized: `word ${i + 1}`, status: 'korrekt',
@@ -243,8 +250,14 @@ describe('VocabularyTrainingComponent', () => {
     input.dispatchEvent(event);
     await fixture.whenStable();
     expect(service.evaluatePhoto).not.toHaveBeenCalled();
+    vi.useFakeTimers();
     component.evaluatePhoto();
     expect(service.evaluatePhoto).toHaveBeenCalledWith(10, 8, 1, expect.any(File));
+    expect(service.photoEvaluationJob).toHaveBeenCalledWith(10, 8, 'photo-job');
+    expect(component.message).toContain('wartet');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(component.message).toContain('KI wertet das Foto aus');
+    await vi.advanceTimersByTimeAsync(2000);
     expect(component.attempt?.state).toBe('review');
     expect(component.ratings[1]).toBe('korrekt');
     expect(service.completeAttempt).not.toHaveBeenCalled();

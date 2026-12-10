@@ -347,7 +347,7 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | `GET/PUT /settings` | Familienzeitzone lesen bzw. durch Erwachsene ändern. |
 | `GET/POST /profiles/{profile_id}/lessons` | Sammlungen auflisten/anlegen: `{language, class_name, title}`; Klassenname höchstens 50 Zeichen, Zeit wird serverseitig ergänzt. |
 | `GET /profiles/{profile_id}/lessons/{lesson_id}/words` | Wörter und Kastenstand auflisten. |
-| `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/jobs` | Nur Erwachsene; `multipart/form-data` mit `image`, JPEG/PNG bis 2 MiB. Nimmt das Foto an, reiht die lokale Auswertung ein und antwortet sofort mit `202 {job_id, status}`. Höchstens zwei Fotojobs gleichzeitig. |
+| `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/jobs` | Nur Erwachsene; `multipart/form-data` mit `image`, JPEG/PNG bis 2 MiB. Nimmt das Foto an, reiht die lokale Auswertung ein und antwortet sofort mit `202 {job_id, status}`. Höchstens zwei Fotojobs für Import und Bewertung zusammen. |
 | `GET /profiles/{profile_id}/lessons/{lesson_id}/imports/jobs/{job_id}` | Nur berechtigte Erwachsene; kurzer Statusabruf (`queued`, `processing`, `complete`, `error`). Ergebnis bleibt höchstens zehn Minuten im Arbeitsspeicher und wird nicht gespeichert; erst nach Prüfung bestätigt die Wort-API den Import. |
 | `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/preview` | Ältere SSE-Route für Fotoimporte; die Oberfläche verwendet stattdessen die Job-Endpunkte, damit keine Anfrage während der KI-Auswertung offen bleiben muss. |
 | `POST /profiles/{profile_id}/lessons/{lesson_id}/imports/document-preview` | Nur Erwachsene; `multipart/form-data` mit `file`, TXT, PDF oder DOCX bis 5 MiB. Text höchstens 30.000 Zeichen, PDF höchstens 30 Seiten; SSE-Vorschläge werden nicht vor der ausdrücklichen Bestätigung gespeichert. |
@@ -358,7 +358,8 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | `POST /profiles/{profile_id}/tests/{test_id}/attempts` | Neuen oder wiederholten Versuch starten; Sperre serverseitig prüfen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/reveal` | `{version}`: Lösungen zur Selbstbewertung anzeigen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/cancel` | `{version}`: offenen Versuch abbrechen. |
-| `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation` | Multipart `image`, Übungsversion im Header `X-Vocabulary-Version`; SSE `status`, `error`, `done`. Bei Erfolg Vorschlag und Foto atomar übernehmen und `review` öffnen, bei Fehler keine endgültige Wertung. |
+| `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation` | Multipart `image`, Übungsversion im Header `X-Vocabulary-Version`; nimmt die Auswertung an und antwortet mit `202 {job_id, status}`. Höchstens zwei Fotojobs für Import und Bewertung zusammen. |
+| `GET /profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation/jobs/{job_id}` | Kurzer, berechtigter Statusabruf (`queued`, `processing`, `complete`, `error`). Ergebnisstatus bleibt höchstens zehn Minuten im Arbeitsspeicher; die Bewertung und das Foto werden bei erfolgreicher Prüfung atomar gespeichert. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/complete` | `{version, command_id, results: [{position, status, categories?}]}` für genau fünf Bewertungen; bei `fast`/`falsch` sind optional bis zu zwei unterschiedliche Themen erlaubt. Atomarer Abschluss mit Lernständen. |
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/corrections` | `{version, command_id, position}`: Antwort nachträglich als richtig protokollieren und Lernstände neu berechnen. |
 | `GET /profiles/{profile_id}/attempts/{attempt_id}` | Detailansicht mit ursprünglicher und gegebenenfalls korrigierter Bewertung. |
@@ -366,11 +367,13 @@ Auslastung 503 mit verständlichem Wiederholungshinweis.
 | `POST /profiles/{profile_id}/attempts/{attempt_id}/photo-token` | Nach Berechtigungsprüfung für Erwachsene ein einmaliges, höchstens fünf Minuten gültiges Abruf-Token ausgeben. |
 | `GET /profiles/{profile_id}/attempts/{attempt_id}/photo` | Nur berechtigte Erwachsene, Token im Header `X-Vocabulary-Photo-Token`, vor Ablauf der 24 Stunden; erneuter Abruf mit neuem Token. |
 
-SSE-Ereignisse: `status`, `result`, `error`, `done`. Der Server speichert
-erst nach erfolgreicher vollständiger Schema- und Inhaltsprüfung. Aufruf-IDs
-für Abschluss und Korrektur machen Wiederholungen nach Netzfehlern
-idempotent; `version` schützt vor gleichzeitigen Änderungen. Bei
-Verbindungsabbruch kann der Client den Versuch per GET erneut abfragen.
+Die Vorschau-Routen streamen `status`, `result`, `error` und `done`; die
+Handschriftbewertung verwendet kurze Job- und Statusanfragen, damit während
+der KI-Auswertung keine einzelne lange HTTP-Verbindung offen bleiben muss.
+Der Server speichert erst nach erfolgreicher vollständiger Schema- und
+Inhaltsprüfung. Aufruf-IDs für Abschluss und Korrektur machen Wiederholungen
+nach Netzfehlern idempotent; `version` schützt vor gleichzeitigen Änderungen.
+Nach einer Unterbrechung kann der Client den Versuch per GET erneut abfragen.
 
 ### Familien-Posteingang
 

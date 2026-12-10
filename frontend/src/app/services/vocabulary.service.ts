@@ -33,6 +33,12 @@ export interface PhotoImportJob {
   error?: string;
 }
 
+export interface PhotoEvaluationJob {
+  job_id: string;
+  status: 'queued' | 'processing' | 'complete' | 'error';
+  error?: string;
+}
+
 export type ImportEvent =
   | { type: 'status'; text: string }
   | { type: 'result'; items: WordInput[] }
@@ -277,9 +283,16 @@ export class VocabularyService {
   evaluatePhoto(profile: number, attempt: number, version: number, image: File) {
     const form = new FormData();
     form.append('image', image, image.name);
-    return this.streamEvents(`${this.base}/profiles/${profile}/attempts/${attempt}/photo-evaluation`, form, {
-      'X-Vocabulary-Version': String(version),
-    });
+    return this.http.post<PhotoEvaluationJob>(
+      `${this.base}/profiles/${profile}/attempts/${attempt}/photo-evaluation`, form, {
+        headers: { 'X-Vocabulary-Version': String(version) },
+      },
+    );
+  }
+  photoEvaluationJob(profile: number, attempt: number, jobId: string) {
+    return this.http.get<PhotoEvaluationJob>(
+      `${this.base}/profiles/${profile}/attempts/${attempt}/photo-evaluation/jobs/${encodeURIComponent(jobId)}`,
+    );
   }
   photo(profile: number, attempt: number) {
     const url = `${this.base}/profiles/${profile}/attempts/${attempt}/photo`;

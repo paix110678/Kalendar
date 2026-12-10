@@ -32,9 +32,13 @@ require_adult = require_roles("admin", "adult")
 _import_tasks: set[asyncio.Task] = set()
 IMPORT_HEARTBEAT_SECONDS = 15
 PHOTO_IMPORT_JOB_TTL_SECONDS = 600
-MAX_PENDING_PHOTO_IMPORT_JOBS = 2
+MAX_PENDING_PHOTO_JOBS = 2
 MAX_RETAINED_PHOTO_IMPORT_JOBS = 20
 _photo_import_jobs_lock = RLock()
+PHOTO_EVALUATION_JOB_TTL_SECONDS = 600
+MAX_RETAINED_PHOTO_EVALUATION_JOBS = 20
+_photo_evaluation_jobs_lock = RLock()
+_photo_jobs_admission_lock = RLock()
 
 
 @dataclass
@@ -49,6 +53,29 @@ class _PhotoImportJob:
 
 
 _photo_import_jobs: dict[str, _PhotoImportJob] = {}
+
+
+@dataclass
+class _PhotoEvaluationJob:
+    family_id: str
+    profile_id: int
+    attempt_id: int
+    created_at: float
+    status: Literal["queued", "processing", "complete", "error"] = "queued"
+    error: str | None = None
+
+
+_photo_evaluation_jobs: dict[str, _PhotoEvaluationJob] = {}
+
+
+def _pending_photo_jobs_count() -> int:
+    with _photo_import_jobs_lock:
+        import_jobs = sum(job.status in {"queued", "processing"} for job in _photo_import_jobs.values())
+    with _photo_evaluation_jobs_lock:
+        evaluation_jobs = sum(
+            job.status in {"queued", "processing"} for job in _photo_evaluation_jobs.values()
+        )
+    return import_jobs + evaluation_jobs
 
 
 def _validate_language(value: str) -> str:
@@ -543,20 +570,21 @@ async def create_photo_import_job(
     finally:
         conn.close()
     _prune_photo_import_jobs()
-    with _photo_import_jobs_lock:
-        pending = sum(job.status in {"queued", "processing"} for job in _photo_import_jobs.values())
-        if pending >= MAX_PENDING_PHOTO_IMPORT_JOBS:
+    _prune_photo_evaluation_jobs()
+    with _photo_jobs_admission_lock:
+        if _pending_photo_jobs_count() >= MAX_PENDING_PHOTO_JOBS:
             raise HTTPException(
                 status_code=503,
                 detail="Die lokale KI-Warteschlange ist voll. Bitte versuche es gleich erneut.",
             )
         job_id = uuid4().hex
-        _photo_import_jobs[job_id] = _PhotoImportJob(
-            family_id=actor.family_id,
-            profile_id=profile_id,
-            lesson_id=lesson_id,
-            created_at=monotonic(),
-        )
+        with _photo_import_jobs_lock:
+            _photo_import_jobs[job_id] = _PhotoImportJob(
+                family_id=actor.family_id,
+                profile_id=profile_id,
+                lesson_id=lesson_id,
+                created_at=monotonic(),
+            )
     try:
         content = await vocabulary_import.read_photo(request)
     except BaseException:
@@ -1201,7 +1229,126 @@ def get_attempt(profile_id: int, attempt_id: int, actor: AccountContext = Depend
         conn.close()
 
 
-@router.post("/profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation")
+def _prune_photo_evaluation_jobs() -> None:
+    now = monotonic()
+    with _photo_evaluation_jobs_lock:
+        expired = [
+            job_id for job_id, job in _photo_evaluation_jobs.items()
+            if job.status in {"complete", "error"}
+            and now - job.created_at > PHOTO_EVALUATION_JOB_TTL_SECONDS
+        ]
+        for job_id in expired:
+            _photo_evaluation_jobs.pop(job_id, None)
+        completed = sorted(
+            (
+                (job.created_at, job_id)
+                for job_id, job in _photo_evaluation_jobs.items()
+                if job.status in {"complete", "error"}
+            ),
+        )
+        for _, job_id in completed[:-MAX_RETAINED_PHOTO_EVALUATION_JOBS]:
+            _photo_evaluation_jobs.pop(job_id, None)
+
+
+def _update_photo_evaluation_job(
+    job_id: str, *, status: Literal["queued", "processing", "complete", "error"],
+    error: str | None = None,
+) -> None:
+    with _photo_evaluation_jobs_lock:
+        job = _photo_evaluation_jobs.get(job_id)
+        if job is not None:
+            job.status = status
+            job.error = error
+
+
+def _discard_photo_evaluation_job(job_id: str) -> None:
+    with _photo_evaluation_jobs_lock:
+        _photo_evaluation_jobs.pop(job_id, None)
+
+
+def _persist_photo_evaluation(
+    content: bytes,
+    uploaded_at: datetime,
+    feedback: vocabulary_evaluation.Evaluation,
+    actor: AccountContext,
+    profile_id: int,
+    attempt_id: int,
+    version: int,
+) -> None:
+    family = database.get_db_connection(actor.db_file)
+    try:
+        def save_review(transaction):
+            check_child_profile_access(transaction, actor, profile_id)
+            current = _attempt(transaction, profile_id, attempt_id)
+            if current["state"] != "draft" or current["version"] != version:
+                raise HTTPException(status_code=409, detail="Die Übung wurde inzwischen geändert. Bitte neu laden.")
+            key = uuid4().hex
+            transaction.execute(
+                """INSERT INTO vocab_photo_keys (attempt_id, profile_id, photo_key) VALUES (?, ?, ?)
+                   ON CONFLICT(attempt_id) DO UPDATE SET profile_id = excluded.profile_id, photo_key = excluded.photo_key""",
+                (attempt_id, profile_id, key),
+            )
+            transaction.execute(
+                """INSERT INTO vocab_ai_reviews (attempt_id, profile_id, encrypted_feedback) VALUES (?, ?, ?)
+                   ON CONFLICT(attempt_id) DO UPDATE SET encrypted_feedback = excluded.encrypted_feedback""",
+                (attempt_id, profile_id, _encrypt(feedback.model_dump())),
+            )
+            transaction.execute(
+                "UPDATE vocab_attempts SET state = 'review', version = version + 1 WHERE id = ?", (attempt_id,)
+            )
+            return key
+
+        vocabulary_photos.save_photo(
+            family, actor.family_id, profile_id, actor.db_file, content, uploaded_at, save_review,
+        )
+    finally:
+        family.close()
+
+
+async def _process_photo_evaluation_job(
+    job_id: str,
+    content: bytes,
+    uploaded_at: datetime,
+    language: str,
+    items: list[dict[str, int | str]],
+    teacher_prompt: str | None,
+    level: int | None,
+    actor: AccountContext,
+    profile_id: int,
+    attempt_id: int,
+    version: int,
+) -> None:
+    acquired = False
+    try:
+        await inference_gate.acquire()
+        acquired = True
+        _update_photo_evaluation_job(job_id, status="processing")
+        feedback = await vocabulary_evaluation.evaluate(content, language, items, teacher_prompt, level)
+        await asyncio.to_thread(
+            _persist_photo_evaluation, content, uploaded_at, feedback, actor, profile_id, attempt_id, version,
+        )
+        _update_photo_evaluation_job(job_id, status="complete")
+    except asyncio.CancelledError:
+        _update_photo_evaluation_job(
+            job_id, status="error", error="Die Auswertung wurde unterbrochen. Bitte versuche es erneut.",
+        )
+        raise
+    except HTTPException as error:
+        _update_photo_evaluation_job(job_id, status="error", error=str(error.detail))
+    except homework.HomeworkServiceError as error:
+        _update_photo_evaluation_job(job_id, status="error", error=error.detail)
+    except Exception:
+        logger.exception("Auswertung des Vokabelfotos fehlgeschlagen.")
+        _update_photo_evaluation_job(
+            job_id, status="error",
+            error="Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut oder bewerte selbst.",
+        )
+    finally:
+        if acquired:
+            inference_gate.release()
+
+
+@router.post("/profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation", status_code=202)
 async def evaluate_photo(
     profile_id: int, attempt_id: int, request: Request,
     actor: AccountContext = Depends(require_authenticated),
@@ -1221,84 +1368,71 @@ async def evaluate_photo(
         level = _level(conn, profile_id, language, snapshot.teacher_key) if snapshot.teacher_key else None
     finally:
         conn.close()
-    content = await vocabulary_import.read_photo(request)
+
+    _prune_photo_import_jobs()
+    _prune_photo_evaluation_jobs()
+    with _photo_jobs_admission_lock:
+        if _pending_photo_jobs_count() >= MAX_PENDING_PHOTO_JOBS:
+            raise HTTPException(
+                status_code=503,
+                detail="Die lokale KI-Warteschlange ist voll. Bitte versuche es gleich erneut.",
+            )
+        job_id = uuid4().hex
+        with _photo_evaluation_jobs_lock:
+            _photo_evaluation_jobs[job_id] = _PhotoEvaluationJob(
+                family_id=actor.family_id,
+                profile_id=profile_id,
+                attempt_id=attempt_id,
+                created_at=monotonic(),
+            )
+    try:
+        content = await vocabulary_import.read_photo(request)
+    except BaseException:
+        _discard_photo_evaluation_job(job_id)
+        raise
+
     uploaded_at = datetime.now(timezone.utc)
     items = [
         {"position": position, "question": item.content.translation, "solution": item.content.foreign}
         for position, item in enumerate(snapshot.items, start=1)
     ]
-    events: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
-
-    def persist(feedback: vocabulary_evaluation.Evaluation):
-        family = database.get_db_connection(actor.db_file)
-        try:
-            def save_review(transaction):
-                check_child_profile_access(transaction, actor, profile_id)
-                current = _attempt(transaction, profile_id, attempt_id)
-                if current["state"] != "draft" or current["version"] != version:
-                    raise HTTPException(status_code=409, detail="Die Übung wurde inzwischen geändert. Bitte neu laden.")
-                key = uuid4().hex
-                transaction.execute(
-                    """INSERT INTO vocab_photo_keys (attempt_id, profile_id, photo_key) VALUES (?, ?, ?)
-                       ON CONFLICT(attempt_id) DO UPDATE SET profile_id = excluded.profile_id, photo_key = excluded.photo_key""",
-                    (attempt_id, profile_id, key),
-                )
-                transaction.execute(
-                    """INSERT INTO vocab_ai_reviews (attempt_id, profile_id, encrypted_feedback) VALUES (?, ?, ?)
-                       ON CONFLICT(attempt_id) DO UPDATE SET encrypted_feedback = excluded.encrypted_feedback""",
-                    (attempt_id, profile_id, _encrypt(feedback.model_dump())),
-                )
-                transaction.execute(
-                    "UPDATE vocab_attempts SET state = 'review', version = version + 1 WHERE id = ?", (attempt_id,)
-                )
-                return key
-
-            vocabulary_photos.save_photo(family, actor.family_id, profile_id, actor.db_file, content, uploaded_at, save_review)
-        finally:
-            family.close()
-
-    async def work():
-        acquired = False
-        try:
-            await inference_gate.acquire()
-            acquired = True
-            await events.put(("status", "Die lokale KI wertet das Foto aus. Das kann etwas dauern."))
-            feedback = await vocabulary_evaluation.evaluate(content, language, items, snapshot.teacher_prompt, level)
-            await asyncio.to_thread(persist, feedback)
-            await events.put(("done", "Der Vorschlag ist bereit. Bitte prüfe alle Bewertungen."))
-        except asyncio.CancelledError:
-            raise
-        except HTTPException as error:
-            await events.put(("error", str(error.detail)))
-        except homework.HomeworkServiceError as error:
-            await events.put(("error", error.detail))
-        except Exception:
-            logger.exception("Auswertung des Vokabelfotos fehlgeschlagen.")
-            await events.put(("error", "Das Foto konnte nicht ausgewertet werden. Bitte versuche es erneut oder bewerte selbst."))
-        finally:
-            if acquired:
-                inference_gate.release()
-            await events.put(None)
-
-    async def stream():
-        yield _sse("status", "Das Foto wartet auf die lokale KI.")
-        task = asyncio.create_task(work())
-        _import_tasks.add(task)
-        task.add_done_callback(_import_tasks.discard)
-        while True:
-            try:
-                event = await asyncio.wait_for(events.get(), timeout=IMPORT_HEARTBEAT_SECONDS)
-            except asyncio.TimeoutError:
-                yield _sse("status", "Bitte warte: Die lokale KI arbeitet oder wartet auf eine freie Stelle.")
-                continue
-            if event is None:
-                break
-            yield _sse(*event)
-
-    return StreamingResponse(
-        stream(), media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"},
+    task = asyncio.create_task(_process_photo_evaluation_job(
+        job_id, content, uploaded_at, language, items, snapshot.teacher_prompt, level,
+        actor, profile_id, attempt_id, version,
+    ))
+    _import_tasks.add(task)
+    task.add_done_callback(_import_tasks.discard)
+    return JSONResponse(
+        {"job_id": job_id, "status": "queued"},
+        status_code=202,
+        headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/profiles/{profile_id}/attempts/{attempt_id}/photo-evaluation/jobs/{job_id}")
+def get_photo_evaluation_job(
+    profile_id: int, attempt_id: int, job_id: str,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, profile_id)
+        _attempt(conn, profile_id, attempt_id)
+    finally:
+        conn.close()
+    _prune_photo_evaluation_jobs()
+    with _photo_evaluation_jobs_lock:
+        job = _photo_evaluation_jobs.get(job_id)
+        if job is None or (
+            job.family_id != actor.family_id
+            or job.profile_id != profile_id
+            or job.attempt_id != attempt_id
+        ):
+            raise HTTPException(status_code=404, detail="Die Fotoauswertung wurde nicht gefunden.")
+        payload: dict[str, object] = {"job_id": job_id, "status": job.status}
+        if job.status == "error":
+            payload["error"] = job.error
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 def _photo_key(conn, profile_id: int, attempt_id: int) -> str:

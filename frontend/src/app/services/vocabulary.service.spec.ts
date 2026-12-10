@@ -92,19 +92,24 @@ describe('VocabularyService', () => {
     http.verify();
   });
 
-  it('sends a versioned photo and requests the parent photo with a one-use header token', () => {
+  it('submits photo evaluation as a job, polls its status, and requests the parent photo with a one-use token', () => {
       TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
       const api = TestBed.inject(VocabularyService);
       const http = TestBed.inject(HttpTestingController);
-      const events: string[] = [];
+      let accepted: unknown;
       api.evaluatePhoto(10, 8, 1, new File(['image'], 'photo.jpg', { type: 'image/jpeg' }))
-        .subscribe((event) => events.push(event.type));
+        .subscribe((job) => { accepted = job; });
       const upload = http.expectOne((req) => req.url.endsWith('/attempts/8/photo-evaluation'));
       expect(upload.request.headers.get('X-Vocabulary-Version')).toBe('1');
       expect(upload.request.body instanceof FormData).toBe(true);
-      upload.flush('event: status\ndata: {"text":"Warte"}\n\nevent: done\ndata: {"text":"Fertig"}\n\n',
-        { headers: new HttpHeaders({ 'Content-Type': 'text/event-stream' }) });
-      expect(events).toEqual(['status', 'done']);
+      upload.flush({ job_id: 'evaluation-job', status: 'queued' }, { status: 202, statusText: 'Accepted' });
+      expect(accepted).toEqual({ job_id: 'evaluation-job', status: 'queued' });
+      let status: unknown;
+      api.photoEvaluationJob(10, 8, 'evaluation-job').subscribe((job) => { status = job; });
+      const poll = http.expectOne((req) => req.url.endsWith('/attempts/8/photo-evaluation/jobs/evaluation-job'));
+      expect(poll.request.method).toBe('GET');
+      poll.flush({ job_id: 'evaluation-job', status: 'complete' });
+      expect(status).toEqual({ job_id: 'evaluation-job', status: 'complete' });
       let received: Blob | undefined;
       api.photo(10, 8).subscribe((photo) => { received = photo; });
       const token = http.expectOne((req) => req.url.endsWith('/attempts/8/photo-token'));

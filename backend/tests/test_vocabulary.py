@@ -1032,6 +1032,65 @@ def _feedback():
     }
 
 
+def _photo_evaluation_request(image, version=1):
+    body = (
+        b'--photo\r\nContent-Disposition: form-data; name="image"; filename="photo.png"\r\n'
+        b'Content-Type: image/png\r\n\r\n' + image + b'\r\n--photo--\r\n'
+    )
+    received = False
+
+    async def receive():
+        nonlocal received
+        if received:
+            return {"type": "http.disconnect"}
+        received = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return Request({"type": "http", "method": "POST", "headers": [
+        (b"content-type", b"multipart/form-data; boundary=photo"),
+        (b"x-vocabulary-version", str(version).encode("ascii")),
+    ]}, receive)
+
+
+def _run_photo_evaluation(family, actor, attempt_id, image):
+    async def run():
+        request = _photo_evaluation_request(image)
+        with database.use_database_file(family):
+            accepted = await vocabulary_router.evaluate_photo(10, attempt_id, request, actor)
+        await asyncio.gather(*list(vocabulary_router._import_tasks))
+        with database.use_database_file(family):
+            job = vocabulary_router.get_photo_evaluation_job(
+                10, attempt_id, json.loads(accepted.body)["job_id"], actor,
+            )
+        return accepted, json.loads(job.body)
+
+    return asyncio.run(run())
+
+
+def test_photo_import_and_evaluation_share_the_bounded_queue(api, monkeypatch):
+    client, actor, family, _ = api
+    profile, _, _ = _training_fixture(client)
+    attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
+    now = vocabulary_router.monotonic()
+    monkeypatch.setattr(vocabulary_router, "_photo_import_jobs", {
+        "import-job": vocabulary_router._PhotoImportJob("family", 10, 2, now),
+    })
+    monkeypatch.setattr(vocabulary_router, "_photo_evaluation_jobs", {
+        "evaluation-job": vocabulary_router._PhotoEvaluationJob("family", 10, attempt["id"], now),
+    })
+
+    async def submit():
+        with database.use_database_file(family):
+            return await vocabulary_router.evaluate_photo(
+                10, attempt["id"], _photo_evaluation_request(_book_image()), actor[0],
+            )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(submit())
+    assert error.value.status_code == 503
+    assert "Warteschlange ist voll" in error.value.detail
+
+
 def test_photo_evaluation_is_reviewed_and_parent_photo_is_one_use(api, monkeypatch):
     client, actor, family, _ = api
     profile, _, _ = _training_fixture(client)
@@ -1058,11 +1117,12 @@ def test_photo_evaluation_is_reviewed_and_parent_photo_is_one_use(api, monkeypat
 
     monkeypatch.setattr(homework, "stream_ollama", fake_ollama)
     actor[0] = account("child", family, 10)
-    response = client.post(
-        f"{path}/photo-evaluation", headers={"X-Vocabulary-Version": "1"},
-        files={"image": ("photo.png", image, "image/png")},
-    )
-    assert response.status_code == 200 and "event: done" in response.text
+    response, job = _run_photo_evaluation(family, actor[0], attempt["id"], image)
+    assert response.status_code == 202
+    assert response.headers["cache-control"] == "no-store"
+    accepted = json.loads(response.body)
+    assert accepted["status"] == "queued"
+    assert job == {"job_id": accepted["job_id"], "status": "complete"}
     assert seen[0][1] == image and "word0" in seen[0][0]
     assert "Bitte freundlich erklären" in seen[0][0]
     assert "Lernniveau (1–10, nur als Hinweis für verständliche Erklärungen): 7" in seen[0][0]
@@ -1159,7 +1219,7 @@ def test_word_suggestions_use_scoped_sql_context_and_require_manual_save(api, mo
 
 @pytest.mark.parametrize("kind", ["duplicate", "unreadable", "truncated", "stars", "categories"])
 def test_invalid_photo_evaluation_keeps_self_assessment_available(api, monkeypatch, kind):
-    client, _, family, _ = api
+    client, actor, family, _ = api
     profile, _, _ = _training_fixture(client)
     attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
     path = f"{profile}/attempts/{attempt['id']}"
@@ -1177,11 +1237,10 @@ def test_invalid_photo_evaluation_keeps_self_assessment_available(api, monkeypat
         yield "{" if kind == "truncated" else json.dumps(feedback)
 
     monkeypatch.setattr(homework, "stream_ollama", fake_ollama)
-    response = client.post(
-        f"{path}/photo-evaluation", headers={"X-Vocabulary-Version": "1"},
-        files={"image": ("photo.png", _book_image(), "image/png")},
-    )
-    assert "event: error" in response.text
+    response, job = _run_photo_evaluation(family, actor[0], attempt["id"], _book_image())
+    assert response.status_code == 202
+    assert job["status"] == "error"
+    assert job["error"]
     assert client.get(path).json()["state"] == "draft"
     assert client.post(f"{path}/reveal", json={"version": 1}).status_code == 200
     assert not list((family.parent / "photos").glob("*.enc"))
@@ -1474,14 +1533,12 @@ def test_book_import_keeps_shared_gate_until_cancelled_client_work_finishes(api,
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("disconnect", [True, False])
-def test_photo_evaluation_survives_disconnect_and_rejects_conflicting_review(api, monkeypatch, disconnect):
+def test_photo_evaluation_job_continues_after_upload_response_and_rejects_conflicting_review(api, monkeypatch):
     client, actor, family, _ = api
     profile, _, _ = _training_fixture(client)
     attempt = client.post(f"{profile}/tests", json={"language": "Englisch"}).json()
     gate = homework.InferenceGate()
     monkeypatch.setattr(vocabulary_router, "inference_gate", gate)
-    monkeypatch.setattr(vocabulary_router, "IMPORT_HEARTBEAT_SECONDS", 0.01)
 
     async def run():
         processing = asyncio.Event()
@@ -1493,46 +1550,34 @@ def test_photo_evaluation_survives_disconnect_and_rejects_conflicting_review(api
             yield json.dumps(_feedback())
 
         monkeypatch.setattr(homework, "stream_ollama", slow_ollama)
-        body = (
-            b'--photo\r\nContent-Disposition: form-data; name="image"; filename="photo.png"\r\n'
-            b'Content-Type: image/png\r\n\r\n' + _book_image() + b'\r\n--photo--\r\n'
-        )
-        received = False
-
-        async def receive():
-            nonlocal received
-            if received:
-                return {"type": "http.disconnect"}
-            received = True
-            return {"type": "http.request", "body": body, "more_body": False}
-
-        request = Request({"type": "http", "method": "POST", "headers": [
-            (b"content-type", b"multipart/form-data; boundary=photo"), (b"x-vocabulary-version", b"1")
-        ]}, receive)
+        request = _photo_evaluation_request(_book_image())
         with database.use_database_file(family):
             response = await vocabulary_router.evaluate_photo(10, attempt["id"], request, actor[0])
-        iterator = response.body_iterator
-        assert "wartet" in await anext(iterator)
-        assert "wertet" in await anext(iterator)
+        assert response.status_code == 202
+        job_id = json.loads(response.body)["job_id"]
         await processing.wait()
         assert gate._semaphore.locked()
-        if disconnect:
-            await iterator.aclose()
-        else:
-            with database.use_database_file(family):
-                vocabulary_router.reveal_attempt(10, attempt["id"], vocabulary_router.VersionPayload(version=1), actor[0])
+        with database.use_database_file(family):
+            processing_job = vocabulary_router.get_photo_evaluation_job(
+                10, attempt["id"], job_id, actor[0],
+            )
+        assert json.loads(processing_job.body)["status"] == "processing"
+        with database.use_database_file(family):
+            vocabulary_router.reveal_attempt(10, attempt["id"], vocabulary_router.VersionPayload(version=1), actor[0])
         finish.set()
         await asyncio.gather(*list(vocabulary_router._import_tasks))
         assert not gate._semaphore.locked()
-        if not disconnect:
-            assert "event: error" in await anext(iterator)
-            await iterator.aclose()
+        with database.use_database_file(family):
+            job = vocabulary_router.get_photo_evaluation_job(10, attempt["id"], job_id, actor[0])
+        return json.loads(job.body)
 
-    asyncio.run(run())
+    job = asyncio.run(run())
     state = client.get(f"{profile}/attempts/{attempt['id']}").json()
     assert state["state"] == "review"
-    assert (state["feedback"] is not None) is disconnect
-    assert len(list((family.parent / "photos").glob("*.enc"))) == int(disconnect)
+    assert state["feedback"] is None
+    assert job["status"] == "error"
+    assert "geändert" in job["error"]
+    assert not list((family.parent / "photos").glob("*.enc"))
 
 
 def test_concurrent_training_start_creates_only_one_open_attempt(api):
