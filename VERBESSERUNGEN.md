@@ -70,6 +70,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - [x] Backend-Vokabeltests, gezielte Frontendtests und Produktionsbuild lokal prüfen.
 - [ ] Hintergrundjob und Fotoimport mit Cloudflare und lokaler KI auf dem Raspberry Pi praktisch prüfen.
 
+## Version 1.4.16 – Zeugnisimport mit Bildvorschau
+
+- [x] Vor der Erkennung eine Bildvorschau anzeigen und das Auswerten erst nach Bestätigung starten.
+- [x] Während der Erkennung einen laufenden Status zeigen; erkannte Angaben zunächst zur Prüfung übernehmen und erst nach ausdrücklichem Speichern sichern.
+- [x] Bildvorschau-URLs beim Abbrechen, nach erfolgreicher Erkennung und beim Verlassen der Komponente freigeben.
+- [x] Gezielte Frontendtests und Produktionsbuild lokal prüfen.
+
 ## Version 1.4.9 – Robusteres Pi-Deployment
 
 - [x] Modellbereitstellung erst nach erfolgreichem Kalenderstart beginnen und Docker-Compose-Zeitlimit erhöhen.

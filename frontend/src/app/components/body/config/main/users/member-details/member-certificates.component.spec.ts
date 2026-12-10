@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastService } from '../../../../../../services/toast.service';
 import { SchoolReport, SchoolReportRecognition, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
 import { MemberCertificatesComponent } from './member-certificates.component';
@@ -26,8 +26,17 @@ describe('MemberCertificatesComponent', () => {
     subjects: [{ name: 'Deutsch', grade: '2' }],
   }));
   const toastShow = vi.fn();
+  const createObjectUrl = vi.fn(() => 'blob:zeugnis-preview');
+  const revokeObjectUrl = vi.fn();
 
   beforeEach(async () => {
+    createObjectUrl.mockClear();
+    revokeObjectUrl.mockClear();
+    const NativeURL = globalThis.URL;
+    vi.stubGlobal('URL', class TestURL extends NativeURL {
+      static override createObjectURL = createObjectUrl;
+      static override revokeObjectURL = revokeObjectUrl;
+    });
     listReports.mockReset();
     listReports.mockReturnValue(of([legacyReport]));
     createReport.mockReset();
@@ -50,6 +59,8 @@ describe('MemberCertificatesComponent', () => {
     fixture.componentRef.setInput('userId', 10);
     fixture.detectChanges();
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('saves a manually entered title and subject details', () => {
     const component = fixture.componentInstance;
@@ -103,7 +114,7 @@ describe('MemberCertificatesComponent', () => {
     });
   });
 
-  it('runs local image recognition only after save, then persists the extracted header and subjects', () => {
+  it('previews the selected photo and requires confirmation before recognition and saving', () => {
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -114,11 +125,22 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     component.selectPhoto(event);
+    fixture.detectChanges();
 
     expect(recognize).not.toHaveBeenCalled();
-    component.saveReport();
+    expect(component.photoPreviewOpen).toBe(true);
+    expect(createObjectUrl).toHaveBeenCalledWith(file);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.photo-preview-dialog img')?.getAttribute('src'))
+      .toBe('blob:zeugnis-preview');
+
+    component.confirmPhotoRecognition();
 
     expect(recognize).toHaveBeenCalledWith(10, file);
+    expect(component.editing?.title).toBe('Grundschule Am Park · 1. Halbjahr · 2025/2026');
+    expect(createReport).not.toHaveBeenCalled();
+    expect(toastShow).not.toHaveBeenCalled();
+
+    component.saveReport();
     expect(createReport).toHaveBeenCalledWith(10, {
       title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
       recognized_text: '',
@@ -127,7 +149,26 @@ describe('MemberCertificatesComponent', () => {
     expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
-  it('shows recognition and saving progress and waits to toast until persistence succeeds', () => {
+  it('discards the photo when the preview is cancelled', () => {
+    const component = fixture.componentInstance;
+    component.newReport();
+    const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
+    const input = document.createElement('input');
+    input.type = 'file';
+    Object.defineProperty(input, 'files', { value: [file] });
+    const event = new Event('change');
+    Object.defineProperty(event, 'target', { value: input });
+
+    component.selectPhoto(event);
+    component.dismissPhotoPreview();
+
+    expect(component.selectedPhoto).toBeNull();
+    expect(component.photoPreviewOpen).toBe(false);
+    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:zeugnis-preview');
+    expect(recognize).not.toHaveBeenCalled();
+  });
+
+  it('shows recognition status, leaves the result for review, and saves only on a separate action', () => {
     const component = fixture.componentInstance;
     const recognition = new Subject<SchoolReportRecognition>();
     const persistence = new Subject<SchoolReport>();
@@ -142,11 +183,11 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     component.selectPhoto(event);
-    component.saveReport();
+    component.confirmPhotoRecognition();
     fixture.detectChanges();
 
     expect(component.processingStage).toBe('recognizing');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Foto wird gelesen und Zeugnisdaten werden ausgewertet');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Foto wird übertragen und die Zeugnisdaten werden ausgewertet');
     expect(toastShow).not.toHaveBeenCalled();
 
     recognition.next({
@@ -154,6 +195,17 @@ describe('MemberCertificatesComponent', () => {
       subjects: [{ name: 'Mathematik', grade: '1' }],
     });
     recognition.complete();
+    fixture.detectChanges();
+
+    expect(component.processingStage).toBeNull();
+    expect(component.editing?.title).toBe('Grundschule · 2. Halbjahr · 2025/2026');
+    expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '1', goal: '' }]);
+    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:zeugnis-preview');
+    expect(component.recognitionMessage).toContain('Bitte prüfe die Angaben');
+    expect(createReport).not.toHaveBeenCalled();
+    expect(toastShow).not.toHaveBeenCalled();
+
+    component.saveReport();
     fixture.detectChanges();
 
     expect(component.processingStage).toBe('saving');

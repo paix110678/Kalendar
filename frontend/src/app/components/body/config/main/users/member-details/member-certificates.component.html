@@ -6,7 +6,7 @@
         aria-label="Zeugnis hinzufügen" title="Zeugnis hinzufügen">+</button>
     }
   </div>
-  <p class="hint">Beim Speichern werden Schulname, Halbjahr, Schuljahr, Fächer und Zensuren lokal erkannt. Das Foto und der erkannte Rohtext werden nicht gespeichert.</p>
+  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Prüfe die Vorschau, bevor du die lokale Erkennung startest. Erkannte Angaben kannst du vor dem Speichern bearbeiten. Das Foto und der erkannte Rohtext werden nicht gespeichert.</p>
 
   @if (error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -28,14 +28,18 @@
       </div>
       @if (selectedPhoto; as photo) {
         <div class="photo-actions">
-          <p class="hint">Ausgewählt: {{ photo.name }}. Die Erkennung startet beim Speichern.</p>
+          <p class="hint">Ausgewählt: {{ photo.name }}.</p>
+          <button type="button" class="secondary" (click)="retryPhotoRecognition()" [disabled]="busy">Erkennung erneut starten</button>
           <button type="button" class="remove" (click)="clearPhoto()" [disabled]="busy">Foto entfernen</button>
         </div>
+      }
+      @if (recognitionMessage) {
+        <p class="hint" role="status" aria-live="polite">{{ recognitionMessage }}</p>
       }
       @if (processingStage; as stage) {
         <div class="processing-status" role="status" aria-live="polite">
           <progress aria-hidden="true"></progress>
-          <span>{{ stage === 'recognizing' ? 'Foto wird gelesen und Zeugnisdaten werden ausgewertet …' : 'Zeugnis wird gespeichert …' }}</span>
+          <span>{{ stage === 'recognizing' ? 'Foto wird übertragen und die Zeugnisdaten werden ausgewertet …' : 'Zeugnis wird gespeichert …' }}</span>
         </div>
       }
       <div class="subjects-heading">
@@ -53,7 +57,7 @@
           <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
         </div>
       }
-      <p class="hint">Speichern oder Abbrechen über die Aktionen am unteren Rand. Beim Speichern werden erkannte Werte direkt übernommen.</p>
+      <p class="hint">Prüfe die Angaben. Über die Aktionen am unteren Rand kannst du das Zeugnis speichern oder die Bearbeitung abbrechen.</p>
     </section>
   } @else if (loading) {
     <p class="notice" role="status">Zeugnisse werden geladen …</p>
@@ -81,6 +85,21 @@
           }
         </article>
       }
+    </div>
+  }
+
+  @if (photoPreviewOpen && selectedPhoto && photoPreviewUrl) {
+    <div class="photo-preview-backdrop" (keydown.escape)="dismissPhotoPreview()">
+      <section class="photo-preview-dialog editor" role="dialog" aria-modal="true" aria-labelledby="photo-preview-heading"
+        (click)="$event.stopPropagation()">
+        <h6 id="photo-preview-heading">Zeugnisfoto prüfen</h6>
+        <img [src]="photoPreviewUrl" alt="Vorschau des ausgewählten Zeugnisfotos">
+        <p>Prüfe, ob das Zeugnis gut lesbar ist. Nach deiner Bestätigung wertet die lokale KI das Foto aus.</p>
+        <div class="photo-actions">
+          <button type="button" class="secondary" (click)="dismissPhotoPreview()" autofocus>Abbrechen</button>
+          <button type="button" class="primary" (click)="confirmPhotoRecognition()">Foto auswerten</button>
+        </div>
+      </section>
     </div>
   }
 </section>

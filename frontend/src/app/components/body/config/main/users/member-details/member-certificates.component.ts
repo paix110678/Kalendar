@@ -1,9 +1,9 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { EMPTY, Observable, finalize, switchMap } from 'rxjs';
+import { Observable, finalize } from 'rxjs';
 import { AdminEditorActions } from '../../../action-footer/action-footer.component';
 import { ToastService } from '../../../../../../services/toast.service';
 import { SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportWritePayload, SchoolService } from '../../../../../../services/school.service';
@@ -15,7 +15,7 @@ import { SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolRepor
   templateUrl: './member-certificates.component.html',
   styleUrl: './member-certificates.component.css',
 })
-export class MemberCertificatesComponent implements OnChanges {
+export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) userId!: number;
   @Output() editorActionsChange = new EventEmitter<AdminEditorActions>();
 
@@ -27,19 +27,32 @@ export class MemberCertificatesComponent implements OnChanges {
   loading = false;
   busy = false;
   processingStage: 'recognizing' | 'saving' | null = null;
+  recognitionMessage = '';
   error = '';
   editing: SchoolReportPayload | null = null;
   editingId: number | null = null;
   selectedPhoto: File | null = null;
+  photoPreviewUrl: string | null = null;
+  photoPreviewOpen = false;
   private loadVersion = 0;
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['userId'] && this.userId !== undefined) this.loadReports();
   }
 
+  ngOnDestroy(): void {
+    this.releasePhotoPreview();
+  }
+
+  @HostListener('document:keydown.escape')
+  handlePreviewEscape(): void {
+    if (this.photoPreviewOpen) this.dismissPhotoPreview();
+  }
+
   newReport(): void {
     this.editingId = null;
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     this.editing = {
       title: '',
       recognized_text: '',
@@ -51,7 +64,8 @@ export class MemberCertificatesComponent implements OnChanges {
 
   editReport(report: SchoolReport): void {
     this.editingId = report.id;
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     this.editing = {
       title: report.title,
       recognized_text: report.recognized_text,
@@ -65,7 +79,8 @@ export class MemberCertificatesComponent implements OnChanges {
     if (this.busy) return;
     this.editing = null;
     this.editingId = null;
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     this.error = '';
     this.publishEditorActions();
   }
@@ -83,7 +98,8 @@ export class MemberCertificatesComponent implements OnChanges {
     if (!(input instanceof HTMLInputElement) || !input.files?.length) return;
     const file = input.files[0];
     input.value = '';
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     if (!['image/jpeg', 'image/png'].includes(file.type)) {
       this.error = 'Bitte wähle ein JPEG- oder PNG-Bild aus.';
       return;
@@ -94,19 +110,36 @@ export class MemberCertificatesComponent implements OnChanges {
     }
     this.error = '';
     this.selectedPhoto = file;
+    this.photoPreviewUrl = URL.createObjectURL(file);
+    this.photoPreviewOpen = true;
   }
 
   clearPhoto(): void {
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     this.error = '';
+  }
+
+  dismissPhotoPreview(): void {
+    if (this.busy) return;
+    this.photoPreviewOpen = false;
+    this.clearPhoto();
+  }
+
+  confirmPhotoRecognition(): void {
+    if (!this.selectedPhoto || this.busy) return;
+    this.photoPreviewOpen = false;
+    this.recognizePhoto(this.selectedPhoto);
+  }
+
+  retryPhotoRecognition(): void {
+    if (!this.selectedPhoto || this.busy) return;
+    this.recognizePhoto(this.selectedPhoto);
   }
 
   saveReport(): void {
     if (!this.editing || this.busy) return;
-    if (this.selectedPhoto) {
-      this.recognizeAndSave(this.selectedPhoto);
-      return;
-    }
+    if (this.photoPreviewOpen || this.selectedPhoto) return;
     const report = this.prepareReport();
     if (!report) return;
     this.savePayload(report);
@@ -134,22 +167,14 @@ export class MemberCertificatesComponent implements OnChanges {
     return report;
   }
 
-  private recognizeAndSave(photo: File): void {
+  private recognizePhoto(photo: File): void {
     this.busy = true;
     this.processingStage = 'recognizing';
     this.error = '';
+    this.recognitionMessage = '';
     this.publishEditorActions();
     const version = this.loadVersion;
     this.schoolService.recognize(this.userId, photo).pipe(
-      switchMap((extraction) => {
-        if (version !== this.loadVersion || !this.editing) return EMPTY;
-        if (!this.applyRecognition(extraction)) return EMPTY;
-        const report = this.prepareReport();
-        if (!report) return EMPTY;
-        this.processingStage = 'saving';
-        this.publishEditorActions();
-        return this.reportRequest(report);
-      }),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
         this.busy = false;
@@ -157,10 +182,16 @@ export class MemberCertificatesComponent implements OnChanges {
         this.publishEditorActions();
       }),
     ).subscribe({
-      next: (saved) => this.completeSave(saved, version),
+      next: (extraction) => {
+        if (version !== this.loadVersion || !this.editing) return;
+        if (this.applyRecognition(extraction)) {
+          this.clearSelectedPhoto();
+          this.recognitionMessage = 'Erkennung abgeschlossen. Bitte prüfe die Angaben und speichere das Zeugnis anschließend.';
+        }
+      },
       error: (error: unknown) => {
         if (version === this.loadVersion) {
-          this.error = this.errorMessage(error, 'Das Zeugnis konnte nicht gespeichert werden.');
+          this.error = this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
         }
       },
     });
@@ -181,7 +212,6 @@ export class MemberCertificatesComponent implements OnChanges {
     this.editing.title = title;
     this.editing.recognized_text = '';
     this.editing.subjects = subjects;
-    this.selectedPhoto = null;
     return true;
   }
 
@@ -218,7 +248,8 @@ export class MemberCertificatesComponent implements OnChanges {
     this.reports = [saved, ...this.reports.filter((existing) => existing.id !== saved.id)];
     this.editing = null;
     this.editingId = null;
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     this.error = '';
     this.toastService.show(true, 'Zeugnis gespeichert.');
     this.publishEditorActions();
@@ -258,7 +289,8 @@ export class MemberCertificatesComponent implements OnChanges {
   private loadReports(): void {
     this.editing = null;
     this.editingId = null;
-    this.selectedPhoto = null;
+    this.clearSelectedPhoto();
+    this.recognitionMessage = '';
     this.reports = [];
     this.error = '';
     const version = ++this.loadVersion;
@@ -281,5 +313,17 @@ export class MemberCertificatesComponent implements OnChanges {
     console.error(fallback, error);
     return error instanceof HttpErrorResponse && typeof error.error?.detail === 'string'
       ? error.error.detail : fallback;
+  }
+
+  private clearSelectedPhoto(): void {
+    this.selectedPhoto = null;
+    this.photoPreviewOpen = false;
+    this.releasePhotoPreview();
+  }
+
+  private releasePhotoPreview(): void {
+    if (!this.photoPreviewUrl) return;
+    URL.revokeObjectURL(this.photoPreviewUrl);
+    this.photoPreviewUrl = null;
   }
 }
