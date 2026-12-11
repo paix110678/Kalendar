@@ -40,6 +40,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   recognizedPhotoUrl: string | null = null;
   gradeSuggestions: (string | null)[] = [];
   ungradedSubjects: boolean[] = [];
+  recognizedJson = '';
   photoPreviewOpen = false;
   photoPreparing = false;
   private loadVersion = 0;
@@ -283,6 +284,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing.subjects = subjects;
     this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
     this.ungradedSubjects = extraction.subjects.map((subject) => !subject.grade?.trim());
+    this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
     return true;
   }
 
@@ -399,6 +401,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   private clearRecognitionReview(): void {
     this.gradeSuggestions = [];
     this.ungradedSubjects = [];
+    this.recognizedJson = '';
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

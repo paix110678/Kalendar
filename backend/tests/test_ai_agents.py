@@ -40,7 +40,10 @@ def test_existing_database_is_migrated_without_losing_family_data(tmp_path):
     conn = database.get_db_connection(db)
     assert conn.execute("SELECT name FROM users").fetchone()[0] == "Familie"
     assert conn.execute("SELECT name FROM kalendar_schema_migrations WHERE version = 2").fetchone()[0] == "ai_agents"
-    assert conn.execute("SELECT COUNT(*) FROM ai_agents").fetchone()[0] == 0
+    fixed_agent = conn.execute(
+        "SELECT id, name FROM ai_agents WHERE id = -1"
+    ).fetchone()
+    assert tuple(fixed_agent) == (-1, "Zeugnis-Erkennungslehrer")
     conn.close()
 
 
@@ -75,7 +78,19 @@ def test_agent_settings_are_family_scoped_and_adult_only(tmp_path, monkeypatch):
     assert fixed["name"] == "Zeugnis-Erkennungslehrer"
     assert fixed["fixed"] is True
     assert "Zensuren" in fixed["system_prompt"]
-    assert client.put("/api/ai-agents/-1", json=payload, headers=headers).status_code == 403
+    updated_fixed = client.put(
+        "/api/ai-agents/-1",
+        json={"name": "Zeugnis-Erkennungslehrer", "system_prompt": "Neuer deutscher Zeugnis-Prompt"},
+        headers=headers,
+    )
+    assert updated_fixed.status_code == 200
+    assert updated_fixed.json()["fixed"] is True
+    assert updated_fixed.json()["system_prompt"] == "Neuer deutscher Zeugnis-Prompt"
+    assert client.put(
+        "/api/ai-agents/-1",
+        json={"name": "Anderer Name", "system_prompt": "Prompt"},
+        headers=headers,
+    ).status_code == 403
     assert client.delete("/api/ai-agents/-1", headers=headers).status_code == 403
 
     response = client.post("/api/ai-agents", json=payload, headers=headers)

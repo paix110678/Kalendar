@@ -72,8 +72,8 @@ export class AiAgentsComponent implements OnChanges {
       dirty: this.formSnapshot() !== this.snapshot,
       canDelete: this.selectedId !== null && !this.fixedAgent,
       busy: this.busy,
-      hideSave: this.fixedAgent,
-      hideCancel: this.fixedAgent,
+      hideSave: false,
+      hideCancel: false,
       save: () => this.save(),
       cancel: () => this.resetForm(),
       delete: () => this.delete(),
@@ -81,7 +81,7 @@ export class AiAgentsComponent implements OnChanges {
   }
 
   save(): void {
-    if (this.busy || this.fixedAgent) return;
+    if (this.busy) return;
     const payload = { name: this.name.trim(), system_prompt: this.description.trim() };
     if (!payload.name || !payload.system_prompt || payload.name.length > 100 || payload.system_prompt.length > 10000) {
       this.error = 'Name und Beschreibung dürfen nicht leer sein (höchstens 100 bzw. 10.000 Zeichen).';

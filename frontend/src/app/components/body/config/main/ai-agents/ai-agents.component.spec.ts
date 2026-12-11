@@ -86,7 +86,7 @@ describe('AiAgentsComponent', () => {
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
   });
 
-  it('shows the fixed certificate agent read-only without save or delete actions', () => {
+  it('shows the fixed certificate agent with an editable prompt and no delete action', () => {
     const fixed: AiAgent = {
       id: -1,
       name: 'Zeugnis-Erkennungslehrer',
@@ -106,16 +106,24 @@ describe('AiAgentsComponent', () => {
     expect(component.description).toBe('Fester deutscher Zeugnis-Prompt');
     expect(actions.dirty).toBe(false);
     expect(actions.canDelete).toBe(false);
-    expect(actions.hideSave).toBe(true);
-    expect(actions.hideCancel).toBe(true);
-    expect(fixture.nativeElement.textContent).toContain('nicht verändert werden');
+    expect(actions.hideSave).toBe(false);
+    expect(actions.hideCancel).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Systemprompt kann bearbeitet werden');
     expect(fixture.nativeElement.querySelector('input').readOnly).toBe(true);
-    expect(fixture.nativeElement.querySelector('textarea').readOnly).toBe(true);
+    expect(fixture.nativeElement.querySelector('textarea').readOnly).toBe(false);
 
+    component.description = 'Geänderter deutscher Zeugnis-Prompt';
+    api.updateAiAgent.mockReturnValue(of({
+      ...fixed,
+      system_prompt: 'Geänderter deutscher Zeugnis-Prompt',
+    }));
     component.save();
+    expect(api.updateAiAgent).toHaveBeenCalledWith(-1, {
+      name: 'Zeugnis-Erkennungslehrer',
+      system_prompt: 'Geänderter deutscher Zeugnis-Prompt',
+    });
     component.delete();
     expect(api.createAiAgent).not.toHaveBeenCalled();
-    expect(api.updateAiAgent).not.toHaveBeenCalled();
     expect(api.deleteAiAgent).not.toHaveBeenCalled();
   });
 

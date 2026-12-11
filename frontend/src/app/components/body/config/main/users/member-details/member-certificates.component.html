@@ -76,6 +76,12 @@
         </div>
       }
       <p class="hint">Fächer ohne sicher erkannte Zensur bleiben sichtbar und leer. Zum Speichern muss für jedes Fach eine Zensur eingetragen sein; nicht benotete Fächer kannst du entfernen.</p>
+      @if (recognizedJson) {
+        <section class="recognition-json" aria-labelledby="recognition-json-heading">
+          <h6 id="recognition-json-heading">JSON-Ausgabe der KI</h6>
+          <pre>{{ recognizedJson }}</pre>
+        </section>
+      }
     </section>
   } @else if (loading) {
     <p class="notice" role="status">Zeugnisse werden geladen …</p>

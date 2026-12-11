@@ -6,6 +6,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from uuid import uuid4
 
+from fixed_agents import FIXED_REPORT_AGENT_ID, FIXED_REPORT_AGENT_NAME, FIXED_REPORT_AGENT_PROMPT
+
 # 1. Standardmäßig liegt die Datenbank im backend-Ordner; Container können den Pfad überschreiben.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_FILE = os.environ.get("KALENDAR_DB_PATH", os.path.join(BASE_DIR, "kalender.db"))
@@ -1688,6 +1690,28 @@ def _verify_family_messages(conn):
         raise SchemaMigrationError("Migration 10: Der Bestätigungsindex fehlt oder ist ungültig.")
 
 
+def _create_fixed_report_agent(conn):
+    conn.execute(
+        "INSERT OR IGNORE INTO ai_agents (id, name, system_prompt) VALUES (?, ?, ?)",
+        (FIXED_REPORT_AGENT_ID, FIXED_REPORT_AGENT_NAME, FIXED_REPORT_AGENT_PROMPT),
+    )
+    fixed_agent = conn.execute(
+        "SELECT name FROM ai_agents WHERE id = ?",
+        (FIXED_REPORT_AGENT_ID,),
+    ).fetchone()
+    if fixed_agent is None or fixed_agent["name"] != FIXED_REPORT_AGENT_NAME:
+        raise SchemaMigrationError("Migration 11: Der feste Zeugnis-Agent konnte nicht angelegt werden.")
+
+
+def _verify_fixed_report_agent(conn):
+    fixed_agent = conn.execute(
+        "SELECT name FROM ai_agents WHERE id = ?",
+        (FIXED_REPORT_AGENT_ID,),
+    ).fetchone()
+    if fixed_agent is None or fixed_agent["name"] != FIXED_REPORT_AGENT_NAME:
+        raise SchemaMigrationError("Migration 11: Der feste Zeugnis-Agent fehlt oder ist ungültig.")
+
+
 _SCHEMA_MIGRATIONS = (
     (1, "notes_user_index", _create_notes_user_index),
     (2, "ai_agents", _create_ai_agents),
@@ -1699,6 +1723,7 @@ _SCHEMA_MIGRATIONS = (
     (8, "vocabulary_levels", _create_vocabulary_levels),
     (9, "vocabulary_corrections", _create_vocabulary_corrections),
     (10, "family_messages", _create_family_messages),
+    (11, "fixed_report_agent", _create_fixed_report_agent),
 )
 
 
@@ -1746,6 +1771,8 @@ def _read_schema_migrations(conn):
         _verify_vocabulary_corrections(conn)
     if len(applied) >= 10:
         _verify_family_messages(conn)
+    if len(applied) >= 11:
+        _verify_fixed_report_agent(conn)
     return applied
 
 

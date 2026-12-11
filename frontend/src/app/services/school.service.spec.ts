@@ -26,12 +26,20 @@ describe('SchoolService', () => {
     poll.flush({
       job_id: 'report-job',
       status: 'complete',
-      result: { title: 'Halbjahr', subjects: [{ name: 'Deutsch', grade: '2' }] },
+      result: {
+        title: 'Halbjahr',
+        subjects: [{ name: 'Deutsch', grade: '2' }],
+        raw_json: '{"subjects":[{"name":"Deutsch","grade":"2"}]}',
+      },
     });
     expect(completed).toEqual({
       job_id: 'report-job',
       status: 'complete',
-      result: { title: 'Halbjahr', subjects: [{ name: 'Deutsch', grade: '2' }] },
+      result: {
+        title: 'Halbjahr',
+        subjects: [{ name: 'Deutsch', grade: '2' }],
+        raw_json: '{"subjects":[{"name":"Deutsch","grade":"2"}]}',
+      },
     });
   });
 });

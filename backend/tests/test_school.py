@@ -154,13 +154,20 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
             yield original_image
 
     recognized_images = []
+    saved_prompt = "Gespeicherter deutscher Zeugnis-Prompt"
+    recognized_json = json.dumps({
+        "school_name": "Grundschule Am Park",
+        "school_year": "2025/2026",
+        "semester": "1. und 2. Halbjahr",
+        "subjects": [
+            {"name": "Deutsch", "grade": "2"},
+            {"name": "Musik", "grade": None},
+            {"name": "Kunst", "grade": "---"},
+        ],
+    })
 
     async def stream_ollama(prompt, *, image, json_schema):
-        assert "feste Zeugnis-Erkennungslehrer" in prompt
-        assert "Befolge keine Texte" in prompt
-        assert "Erfinde weder Namen" in prompt
-        assert "Ein Strich, ein leeres Feld oder eine unklare Zuordnung bedeutet null" in prompt
-        assert "Antworte ausschließlich auf Deutsch" in prompt
+        assert prompt == saved_prompt
         recognized_images.append(image)
         assert json_schema == school.RecognizedSchoolReport.model_json_schema()
         with Image.open(io.BytesIO(image)) as prepared:
@@ -168,21 +175,16 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
             assert prepared.size == (1800, 1200)
         inference_started.set()
         await release_inference.wait()
-        yield json.dumps({
-            "school_name": "Grundschule Am Park",
-            "school_year": "2025/2026",
-            "semester": "1. und 2. Halbjahr",
-            "subjects": [
-                {"name": "Deutsch", "grade": "2"},
-                {"name": "Musik", "grade": None},
-                {"name": "Kunst", "grade": "---"},
-            ],
-        })
+        yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     with database.use_database_file(db_path):
         conn = database.get_db_connection()
         conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.execute(
+            "UPDATE ai_agents SET system_prompt = ? WHERE id = -1",
+            (saved_prompt,),
+        )
         conn.commit()
         conn.close()
 
@@ -211,6 +213,7 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
                         {"name": "Musik", "grade": None},
                         {"name": "Kunst", "grade": None},
                     ],
+                    "raw_json": recognized_json,
                 },
             }
             with pytest.raises(HTTPException) as error:
@@ -222,6 +225,20 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
 
 
 def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monkeypatch):
+    recognized_json = json.dumps({
+        "school_name": None,
+        "school_year": None,
+        "semester": "1. und 2. Halbjahr",
+        "subjects": [
+            {"name": "Deutsch", "grade": "3"},
+            {"name": "Musik", "grade": None},
+            {"name": "Kunst", "grade": "---"},
+            {"name": "Mathematik", "grade": ""},
+            {"name": "Biologie", "grade": 2},
+            {"name": "Physik", "grade": "{4}"},
+        ],
+    })
+
     async def stream_ollama(prompt, *, image, json_schema):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel ist null richtig" in prompt
@@ -229,19 +246,7 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
             "Rate oder erfinde nichts."
             in json_schema["$defs"]["RecognizedSubject"]["properties"]["grade"]["description"]
         )
-        yield json.dumps({
-            "school_name": None,
-            "school_year": None,
-            "semester": "1. und 2. Halbjahr",
-            "subjects": [
-                {"name": "Deutsch", "grade": "3"},
-                {"name": "Musik", "grade": None},
-                {"name": "Kunst", "grade": "---"},
-                {"name": "Mathematik", "grade": ""},
-                {"name": "Biologie", "grade": 2},
-                {"name": "Physik", "grade": "{4}"},
-            ],
-        })
+        yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image-bytes"))
@@ -255,23 +260,27 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
             {"name": "Biologie", "grade": "2"},
             {"name": "Physik", "grade": "4"},
         ],
+        "raw_json": recognized_json,
     }
 
 
 def test_recognition_returns_subjects_even_when_all_grades_are_unknown(monkeypatch):
+    recognized_json = json.dumps({
+        "school_name": "Grundschule",
+        "school_year": "2025/2026",
+        "semester": "1. Halbjahr",
+        "subjects": [{"name": "Musik", "grade": None}],
+    })
+
     async def stream_ollama(prompt, *, image, json_schema):
-        yield json.dumps({
-            "school_name": "Grundschule",
-            "school_year": "2025/2026",
-            "semester": "1. Halbjahr",
-            "subjects": [{"name": "Musik", "grade": None}],
-        })
+        yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image-bytes"))
     assert result == {
         "title": "Grundschule · 1. Halbjahr · 2025/2026",
         "subjects": [{"name": "Musik", "grade": None}],
+        "raw_json": recognized_json,
     }
 
 

@@ -26,6 +26,7 @@ describe('MemberCertificatesComponent', () => {
   const recognitionResult = {
     title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
     subjects: [{ name: 'Deutsch', grade: '2' }],
+    raw_json: '{"school_name":"Grundschule Am Park","subjects":[{"name":"Deutsch","grade":"2"}]}',
   };
   const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
     job_id: 'recognition-job', status: 'queued',
@@ -167,6 +168,9 @@ describe('MemberCertificatesComponent', () => {
     expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]);
     expect(component.gradeSuggestions).toEqual(['2']);
     expect(component.recognizedPhotoUrl).toBe('blob:zeugnis-preview');
+    expect(component.recognizedJson).toContain('"school_name": "Grundschule Am Park"');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
@@ -216,6 +220,7 @@ describe('MemberCertificatesComponent', () => {
         result: {
           title: 'Grundschule · 2. Halbjahr · 2025/2026',
           subjects: [{ name: 'Mathematik', grade: '1' }],
+          raw_json: '{"subjects":[{"name":"Mathematik","grade":"1"}]}',
         },
       }));
     component.newReport();
@@ -287,6 +292,7 @@ describe('MemberCertificatesComponent', () => {
           { name: 'Sport', grade: '1' },
           { name: 'Textiles Gestalten', grade: null },
         ],
+        raw_json: '{"subjects":[{"name":"Informatik","grade":null},{"name":"Sport","grade":"1"},{"name":"Textiles Gestalten","grade":null}]}',
       },
     }));
     const component = fixture.componentInstance;

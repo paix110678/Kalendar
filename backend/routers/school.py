@@ -18,7 +18,8 @@ import database
 import homework
 from ocr import read_image
 from private_data import private_data_cipher
-from routers.ai_agents import FIXED_REPORT_AGENT_PROMPT
+from fixed_agents import FIXED_REPORT_AGENT_PROMPT
+from routers.ai_agents import load_fixed_report_agent_prompt
 from routers.homework import inference_gate
 from security import AccountContext, check_child_profile_access, require_authenticated
 
@@ -207,8 +208,7 @@ def prepare_report_image(content: bytes) -> bytes:
         ) from None
 
 
-async def extract_report_details(image: bytes) -> dict:
-    prompt = FIXED_REPORT_AGENT_PROMPT
+async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_PROMPT) -> dict:
     chunks: list[str] = []
     length = 0
     async for token in homework.stream_ollama(
@@ -221,8 +221,9 @@ async def extract_report_details(image: bytes) -> dict:
             raise HTTPException(status_code=502, detail="Die erkannte Zeugnisliste ist zu umfangreich.")
         chunks.append(token)
 
+    raw_json = "".join(chunks)
     try:
-        extracted = RecognizedSchoolReport.model_validate_json("".join(chunks))
+        extracted = RecognizedSchoolReport.model_validate_json(raw_json)
     except (ValidationError, ValueError):
         logger.warning("Die lokale KI lieferte keine gültigen Zeugnisdaten.")
         raise HTTPException(
@@ -258,6 +259,7 @@ async def extract_report_details(image: bytes) -> dict:
     return {
         "title": title,
         "subjects": recognized_subjects,
+        "raw_json": raw_json,
     }
 
 
@@ -382,7 +384,12 @@ async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
         acquired = True
         _update_report_recognition_job(job_id, status="processing")
         prepared_image = await asyncio.to_thread(prepare_report_image, image)
-        result = await extract_report_details(prepared_image)
+        conn = database.get_db_connection()
+        try:
+            prompt = load_fixed_report_agent_prompt(conn)
+        finally:
+            conn.close()
+        result = await extract_report_details(prepared_image, prompt)
         _update_report_recognition_job(job_id, status="complete", result=result)
     except asyncio.CancelledError:
         _update_report_recognition_job(

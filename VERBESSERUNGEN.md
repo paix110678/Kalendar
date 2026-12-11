@@ -126,6 +126,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Sein Name und Systemprompt sind unveränderlich; Bearbeiten, Löschen und
   Speichern sind für diesen Eintrag gesperrt.
 
+## Version 1.4.25 – Bearbeitbarer Zeugnis-Systemprompt und Roh-JSON
+
+- Der feste Zeugnis-Agent bleibt unter Einstellungen → KI sichtbar, sein Name
+  ist fest, sein Systemprompt jedoch bearbeitbar.
+- Das JSON-Ausgabeschema bleibt unveränderlich; die Zeugnis-Erkennung nutzt
+  den aktuell gespeicherten Systemprompt.
+- Die unveränderte JSON-Ausgabe der lokalen KI wird nach der Erkennung unter
+  dem Zeugnisformular angezeigt, damit Zensurzuordnungen nachvollziehbar sind.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte
