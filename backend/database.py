@@ -1699,7 +1699,7 @@ def _create_fixed_report_agent(conn):
         "SELECT name FROM ai_agents WHERE id = ?",
         (FIXED_REPORT_AGENT_ID,),
     ).fetchone()
-    if fixed_agent is None or fixed_agent["name"] != FIXED_REPORT_AGENT_NAME:
+    if fixed_agent is None or fixed_agent[0] != FIXED_REPORT_AGENT_NAME:
         raise SchemaMigrationError("Migration 11: Der feste Zeugnis-Agent konnte nicht angelegt werden.")
 
 
@@ -1708,7 +1708,7 @@ def _verify_fixed_report_agent(conn):
         "SELECT name FROM ai_agents WHERE id = ?",
         (FIXED_REPORT_AGENT_ID,),
     ).fetchone()
-    if fixed_agent is None or fixed_agent["name"] != FIXED_REPORT_AGENT_NAME:
+    if fixed_agent is None or fixed_agent[0] != FIXED_REPORT_AGENT_NAME:
         raise SchemaMigrationError("Migration 11: Der feste Zeugnis-Agent fehlt oder ist ungültig.")
 
 
