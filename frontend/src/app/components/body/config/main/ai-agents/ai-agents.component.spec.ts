@@ -53,7 +53,7 @@ describe('AiAgentsComponent', () => {
     fixture.detectChanges();
     // NgModel writes programmatic model changes to the control asynchronously.
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('noch nicht in KI-Funktionen verwendet');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Der Zeugnis-Agent ist fest vorgegeben');
     expect(fixture.nativeElement.querySelector('textarea').value).toBe(agent.system_prompt);
     const hint = fixture.nativeElement.querySelector('#agent-description-hint') as HTMLElement;
     expect(hint.textContent).toContain('unverschlüsselt im Familienbackup');
@@ -84,6 +84,39 @@ describe('AiAgentsComponent', () => {
     fixture.componentRef.setInput('selectedId', 3);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
+  });
+
+  it('shows the fixed certificate agent read-only without save or delete actions', () => {
+    const fixed: AiAgent = {
+      id: -1,
+      name: 'Zeugnis-Erkennungslehrer',
+      system_prompt: 'Fester deutscher Zeugnis-Prompt',
+      fixed: true,
+    };
+    fixture.componentRef.setInput('agents', [fixed]);
+    fixture.componentRef.setInput('selectedId', -1);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    let actions!: AdminEditorActions;
+    component.editorActionsChange.subscribe((value) => actions = value);
+    component.publishActions();
+
+    expect(component.fixedAgent).toBe(true);
+    expect(component.name).toBe('Zeugnis-Erkennungslehrer');
+    expect(component.description).toBe('Fester deutscher Zeugnis-Prompt');
+    expect(actions.dirty).toBe(false);
+    expect(actions.canDelete).toBe(false);
+    expect(actions.hideSave).toBe(true);
+    expect(actions.hideCancel).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('nicht verändert werden');
+    expect(fixture.nativeElement.querySelector('input').readOnly).toBe(true);
+    expect(fixture.nativeElement.querySelector('textarea').readOnly).toBe(true);
+
+    component.save();
+    component.delete();
+    expect(api.createAiAgent).not.toHaveBeenCalled();
+    expect(api.updateAiAgent).not.toHaveBeenCalled();
+    expect(api.deleteAiAgent).not.toHaveBeenCalled();
   });
 
   it('edits, cancels and preserves the draft on error while busy disables actions', () => {

@@ -119,6 +119,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Das JSON-Schema bleibt unveränderlich; Zensuren werden auf sichtbare deutsche
   Notenformen begrenzt und unbekannte Werte werden zu `null` bereinigt.
 
+## Version 1.4.24 – Fester Zeugnis-Agent in den Einstellungen
+
+- Der Zeugnis-Erkennungslehrer wird in Einstellungen → KI als fester,
+  lesbarer Agent angezeigt.
+- Sein Name und Systemprompt sind unveränderlich; Bearbeiten, Löschen und
+  Speichern sind für diesen Eintrag gesperrt.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte

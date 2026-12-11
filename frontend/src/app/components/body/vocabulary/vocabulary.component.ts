@@ -145,7 +145,11 @@ export class VocabularyComponent implements OnInit {
     this.loadingAgents = true;
     this.agentsLoaded = false;
     this.api.getAiAgents().pipe(takeUntil(this.profileChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (agents) => { this.agents = agents; this.agentsLoaded = true; this.loadingAgents = false; },
+      next: (agents) => {
+        this.agents = agents.filter((agent) => agent.fixed !== true);
+        this.agentsLoaded = true;
+        this.loadingAgents = false;
+      },
       error: (error) => { this.loadingAgents = false; this.error = this.message(error, 'Lehrer konnten nicht geladen werden.'); },
     });
   }

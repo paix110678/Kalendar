@@ -70,12 +70,22 @@ def test_agent_settings_are_family_scoped_and_adult_only(tmp_path, monkeypatch):
     headers = {"X-CSRF-Token": "test"}
     payload = {"name": "  Lehrer  ", "system_prompt": "  Erkläre geduldig.  "}
 
+    listed = client.get("/api/ai-agents").json()
+    fixed = next(item for item in listed if item["id"] == -1)
+    assert fixed["name"] == "Zeugnis-Erkennungslehrer"
+    assert fixed["fixed"] is True
+    assert "Zensuren" in fixed["system_prompt"]
+    assert client.put("/api/ai-agents/-1", json=payload, headers=headers).status_code == 403
+    assert client.delete("/api/ai-agents/-1", headers=headers).status_code == 403
+
     response = client.post("/api/ai-agents", json=payload, headers=headers)
     assert response.status_code == 201
     agent = response.json()
     assert agent == {"id": agent["id"], "name": "Lehrer", "system_prompt": "Erkläre geduldig."}
     actor[0] = account("adult", first)
-    assert client.get("/api/ai-agents").json() == [agent]
+    listed = client.get("/api/ai-agents").json()
+    assert listed[0]["fixed"] is True
+    assert agent in listed
     updated = {"name": "Sportberater", "system_prompt": "Hilf beim Training."}
     assert client.put(f"/api/ai-agents/{agent['id']}", json=updated, headers=headers).json() == {
         "id": agent["id"], **updated
@@ -89,11 +99,15 @@ def test_agent_settings_are_family_scoped_and_adult_only(tmp_path, monkeypatch):
         assert client.delete(f"/api/ai-agents/{agent['id']}", headers=headers).status_code == 403
 
     actor[0] = account("adult", second)
-    assert client.get("/api/ai-agents").json() == []
+    second_list = client.get("/api/ai-agents").json()
+    assert len(second_list) == 1
+    assert second_list[0]["fixed"] is True
     assert client.delete(f"/api/ai-agents/{agent['id']}", headers=headers).status_code == 404
     actor[0] = account("adult", first)
     assert client.delete(f"/api/ai-agents/{agent['id']}", headers=headers).status_code == 204
-    assert client.get("/api/ai-agents").json() == []
+    remaining = client.get("/api/ai-agents").json()
+    assert len(remaining) == 1
+    assert remaining[0]["fixed"] is True
     assert client.delete(f"/api/ai-agents/{agent['id']}", headers=headers).status_code == 404
 
 

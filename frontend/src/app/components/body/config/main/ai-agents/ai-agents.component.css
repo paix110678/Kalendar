@@ -25,3 +25,10 @@ input, textarea, select {
 textarea { resize: vertical; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #1971c2; outline-offset: 2px; }
 .form-error { color: #a61b1b; }
+.fixed-agent-hint {
+  padding: 10px 12px;
+  border: 1px solid #ced4da;
+  border-radius: 5px;
+  background: #f7f8fa;
+  color: #495057;
+}

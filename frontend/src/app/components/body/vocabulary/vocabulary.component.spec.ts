@@ -126,6 +126,19 @@ describe('VocabularyComponent', () => {
     confirm.mockRestore();
   });
 
+  it('filters the fixed certificate agent from the vocabulary teacher list', () => {
+    agents.mockReturnValue(of([
+      { id: -1, name: 'Zeugnis-Erkennungslehrer', system_prompt: '', fixed: true },
+      { id: 3, name: 'Lehrer', system_prompt: '' },
+    ]));
+
+    fixture.componentInstance.loadAgents();
+
+    expect(fixture.componentInstance.agents).toEqual([
+      { id: 3, name: 'Lehrer', system_prompt: '' },
+    ]);
+  });
+
   it('uses confirmed learning context for editable text suggestions and never saves them automatically', () => {
     const component = fixture.componentInstance;
     component.suggestionCount = 1;

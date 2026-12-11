@@ -7,6 +7,7 @@ export interface AiAgent {
   id: number;
   name: string;
   system_prompt: string;
+  fixed?: boolean;
 }
 
 export type AiAgentPayload = Pick<AiAgent, 'name' | 'system_prompt'>;

@@ -1,11 +1,14 @@
 <section class="admin-section">
-  <h3>{{ selectedId === null ? '✨ Agent anlegen' : '✨ Agent bearbeiten' }}</h3>
-  <p>Diese Agenten gehören zu deiner Familie und werden noch nicht in KI-Funktionen verwendet.</p>
+  <h3>{{ fixedAgent ? '🔒 Fester Zeugnis-Agent' : selectedId === null ? '✨ Agent anlegen' : '✨ Agent bearbeiten' }}</h3>
+  <p>Diese Agenten gehören zu deiner Familie. Der Zeugnis-Agent ist fest vorgegeben; andere Agenten kannst du anpassen.</p>
+  @if (fixedAgent) {
+    <p class="fixed-agent-hint" role="note">Dieser Agent ist fest vorgegeben. Name und Systemprompt können nicht verändert werden.</p>
+  }
   <div class="agent-form">
     <label>
       <span>Name</span>
       <input type="text" [(ngModel)]="name" (ngModelChange)="publishActions()"
-        maxlength="100" required [disabled]="busy">
+        maxlength="100" required [disabled]="busy" [readonly]="fixedAgent">
     </label>
     @if (selectedId === null) {
       <label>
@@ -25,11 +28,16 @@
       <span>Beschreibung</span>
       <textarea [(ngModel)]="description" (ngModelChange)="publishActions()"
         maxlength="10000" rows="10" required [disabled]="busy"
+        [readonly]="fixedAgent"
         aria-describedby="agent-description-hint"></textarea>
     </label>
     <small id="agent-description-hint">
-      Die Beschreibung wird als Systemprompt gespeichert. Name und Beschreibung werden
-      unverschlüsselt im Familienbackup gespeichert. Bitte keine persönlichen oder sensiblen Daten eingeben.
+      @if (fixedAgent) {
+        Dieser Systemprompt steuert ausschließlich die Zeugnis-Erkennung und kann nicht verändert werden.
+      } @else {
+        Die Beschreibung wird als Systemprompt gespeichert. Name und Beschreibung werden
+        unverschlüsselt im Familienbackup gespeichert. Bitte keine persönlichen oder sensiblen Daten eingeben.
+      }
     </small>
     @if (error) {
       <p class="form-error" role="alert">{{ error }}</p>
