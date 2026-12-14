@@ -152,6 +152,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.29 – Dokumentenanalyse mit PaddleOCR
+
+- Zeugnisbilder werden auf 1600 px längste Seite normiert, mit LAB/CLAHE
+  verbessert und verlustfrei als PNG an PaddleOCR übergeben.
+- PaddleOCR erkennt Einzelziffern und Striche mit niedrigeren Detektionsschwellen;
+  Textblöcke werden layout-agnostisch nach Spalten und Zeilen sortiert.
+- Das lokale LLM erhält zeilenreine `Fach | Wert`-Zeilen; Striche und Punkte
+  werden nach dem JSON-Parsing sicher zu `null` bereinigt.
+
 ## Version 1.4.28 – Optimierte Bildgröße für Tesseract
 
 - Zeugnisbilder werden vor der OCR auf eine längste Seite von 1400–1800 px

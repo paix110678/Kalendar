@@ -184,8 +184,8 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     async def recognize_columns(engine, image):
         assert engine is recognized_engine
         with Image.open(io.BytesIO(image)) as prepared:
-            assert prepared.format == "JPEG"
-            assert prepared.size == (1800, 1200)
+            assert prepared.format == "PNG"
+            assert prepared.size == (1600, 1067)
         recognized_images.append(image)
         return "Grundschule Am Park\nDeutsch 2"
 
@@ -253,15 +253,35 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     assert len(recognized_images) == 1
 
 
-def test_report_image_is_upscaled_to_the_minimum_ocr_resolution():
+def test_report_image_is_scaled_to_the_target_ocr_resolution():
     source = io.BytesIO()
     Image.new("RGB", (700, 500), "white").save(source, format="PNG")
 
     prepared = school.prepare_report_image(source.getvalue())
 
     with Image.open(io.BytesIO(prepared)) as image:
-        assert image.format == "JPEG"
-        assert image.size == (1400, 1000)
+        assert image.format == "PNG"
+        assert image.size == (1600, 1143)
+
+
+def test_report_image_applies_clahe_with_document_parameters(monkeypatch):
+    captured = {}
+
+    class Clahe:
+        def apply(self, lightness):
+            return lightness
+
+    def create_clahe(**kwargs):
+        captured.update(kwargs)
+        return Clahe()
+
+    monkeypatch.setattr(school.cv2, "createCLAHE", create_clahe)
+    source = io.BytesIO()
+    Image.new("RGB", (700, 500), "white").save(source, format="PNG")
+
+    school.prepare_report_image(source.getvalue())
+
+    assert captured == {"clipLimit": 3.0, "tileGridSize": (8, 8)}
 
 
 def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeypatch):
@@ -359,6 +379,9 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
     async def stream_ollama(prompt, *, json_schema):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel ist null richtig" in prompt
+        assert "Fach | Wert" in prompt
+        assert "echtes JSON null" in prompt
+        assert "Oberstufenpunkte 00 bis 15" in prompt
         assert (
             "Rate oder erfinde nichts."
             in json_schema["$defs"]["RecognizedSubject"]["properties"]["grade"]["description"]
@@ -406,6 +429,13 @@ def test_fixed_grade_validation_rejects_unseen_text():
     assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "sehr gut"}).grade == "sehr gut"
     assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "erfundene Zensur"}).grade is None
     assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "{7}"}).grade is None
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "----"}).grade is None
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "...."}).grade is None
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "0"}).grade is None
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "00"}).grade == "00"
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "15"}).grade == "15"
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "16"}).grade is None
+    assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": 16}).grade is None
 
 
 def test_recognition_rejects_reports_without_subjects(monkeypatch):

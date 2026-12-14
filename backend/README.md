@@ -271,8 +271,8 @@ account linked to the report's child profile; guests cannot access it.
 
 Certificate photos are previewed in the browser, then resized to at most
 1800 pixels on the longest edge and JPEG-compressed at 90% quality before upload.
-The backend normalizes the longest edge to 1400–1800 pixels and JPEG-compresses
-it at 90% quality before PaddleOCR runs. Recognition
+The backend normalizes the longest edge to 1600 pixels, applies LAB/CLAHE
+contrast enhancement and stores a lossless PNG before PaddleOCR runs. Recognition
 is submitted as a short `202 Accepted` request; the client polls a protected
 job-status endpoint while the local model runs. The backend first converts the
 photo to text with PaddleOCR and exposes that OCR text for review. Only after

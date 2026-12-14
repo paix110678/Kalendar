@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import os
+import re
 from collections.abc import AsyncIterator
 from urllib.parse import urlsplit
 
@@ -74,10 +75,13 @@ def create_ocr_engine():
         raise ValueError("PADDLEOCR_CPU_THREADS muss zwischen 1 und 4 liegen.")
     return PaddleOCR(
         lang="german",
-        use_angle_cls=False,
+        use_angle_cls=True,
         show_log=False,
         use_gpu=False,
         cpu_threads=threads,
+        det_db_thresh=0.15,
+        det_db_box_thresh=0.3,
+        det_db_unclip_ratio=1.8,
     )
 
 
@@ -125,7 +129,7 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
         image = ImageOps.exif_transpose(source).convert("RGB")
         result = engine.ocr(np.asarray(image), cls=False)
 
-    blocks: list[tuple[bool, float, float, str]] = []
+    blocks: list[tuple[bool, float, float, float, str]] = []
     midpoint = image.width / 2
     for page in result or []:
         for item in page or []:
@@ -138,11 +142,21 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
                 continue
             points = item[0]
             text = item[1][0]
+            confidence = item[1][1] if len(item[1]) > 1 else None
             if (
                 not isinstance(text, str)
                 or not text.strip()
                 or not isinstance(points, (tuple, list))
                 or len(points) < 2
+            ):
+                continue
+            text = text.strip()
+            if re.fullmatch(r"\.+", text):
+                continue
+            is_special = bool(re.fullmatch(r"(?:[1-6]|-+)", text))
+            if not is_special and (
+                not isinstance(confidence, (int, float))
+                or confidence < 0.35
             ):
                 continue
             x_coordinates = [
@@ -157,22 +171,59 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
                 continue
             center_x = sum(x_coordinates) / len(x_coordinates)
             center_y = sum(y_coordinates) / len(y_coordinates)
-            blocks.append((center_x < midpoint, center_y, center_x, text.strip()))
+            height = max(y_coordinates) - min(y_coordinates)
+            blocks.append((center_x < midpoint, center_y, center_x, height, text))
 
-    left = sorted(
-        (block for block in blocks if block[0]),
-        key=lambda block: (block[1], block[2]),
+    right_blocks = [block for block in blocks if not block[0]]
+    has_two_columns = any(
+        len(block[4]) > 3 and not _is_grade_value(block[4])
+        for block in right_blocks
     )
-    right = sorted(
-        (block for block in blocks if not block[0]),
-        key=lambda block: (block[1], block[2]),
-    )
-    recognized = "\n".join(block[3] for block in left + right)
+    if has_two_columns:
+        columns = (
+            [block for block in blocks if block[0]],
+            right_blocks,
+        )
+    else:
+        columns = (blocks,)
+
+    lines: list[str] = []
+    for column in columns:
+        lines.extend(_group_ocr_column(column))
+    recognized = "\n".join(lines)
     if not recognized:
         raise HomeworkServiceError("Auf dem Foto wurde kein Text erkannt.")
     if len(recognized) > MAX_OCR_TEXT:
         recognized = recognized[:MAX_OCR_TEXT]
     return recognized
+
+
+def _is_grade_value(text: str) -> bool:
+    normalized = text.casefold().replace(" ", "")
+    return bool(re.fullmatch(
+        r"(?:[1-6][+-]?|(?:0[0-9]|1[0-5])|sehrgut|gut|befriedigend|ausreichend|mangelhaft|ungenügend|-+)",
+        normalized,
+    ))
+
+
+def _group_ocr_column(blocks: list[tuple[bool, float, float, float, str]]) -> list[str]:
+    lines: list[list[tuple[bool, float, float, float, str]]] = []
+    for block in sorted(blocks, key=lambda item: (item[1], item[2])):
+        if not lines:
+            lines.append([block])
+            continue
+        line = lines[-1]
+        line_center = sum(item[1] for item in line) / len(line)
+        tolerance = max(max(item[3] for item in line), block[3]) / 2
+        if abs(block[1] - line_center) <= tolerance:
+            line.append(block)
+        else:
+            lines.append([block])
+
+    return [
+        " | ".join(block[4] for block in sorted(line, key=lambda item: item[2]))
+        for line in lines
+    ]
 
 
 async def recognize(engine, content: bytes) -> str:

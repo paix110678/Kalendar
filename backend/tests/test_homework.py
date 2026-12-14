@@ -76,6 +76,23 @@ def test_ocr_extracts_only_recognized_lines(monkeypatch):
     assert homework._recognize_sync(Engine(), _png()) == "Mathematik\n2 + 2 = ?"
 
 
+def test_create_ocr_engine_uses_document_detection_parameters(monkeypatch):
+    captured = {}
+
+    class Engine:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setitem(sys.modules, "paddleocr", SimpleNamespace(PaddleOCR=Engine))
+    homework.create_ocr_engine()
+
+    assert captured["lang"] == "german"
+    assert captured["use_angle_cls"] is True
+    assert captured["det_db_thresh"] == 0.15
+    assert captured["det_db_box_thresh"] == 0.3
+    assert captured["det_db_unclip_ratio"] == 1.8
+
+
 def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
     monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
 
@@ -91,6 +108,39 @@ def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
     assert homework._recognize_columns_sync(Engine(), _png()) == (
         "Links oben\nLinks unten\nRechts oben\nRechts unten"
     )
+
+
+def test_ocr_detects_one_column_and_groups_a_grade_on_the_same_line(monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
+
+    class Engine:
+        def ocr(self, image, cls):
+            return [[
+                ([(0, 0), (6, 0), (6, 2), (0, 2)], ("Deutsch", 0.99)),
+                ([(12, 0), (18, 0), (18, 2), (12, 2)], ("3", 0.35)),
+                ([(0, 4), (6, 4), (6, 6), (0, 6)], ("Musik", 0.98)),
+                ([(12, 4), (18, 4), (18, 6), (12, 6)], ("----", 0.35)),
+            ]]
+
+    assert homework._recognize_columns_sync(Engine(), _png()) == (
+        "Deutsch | 3\nMusik | ----"
+    )
+
+
+def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
+
+    class Engine:
+        def ocr(self, image, cls):
+            return [[
+                ([(0, 0), (2, 0), (2, 1), (0, 1)], ("........", 0.99)),
+                ([(0, 2), (2, 2), (2, 3), (0, 3)], ("2", 0.35)),
+                ([(0, 4), (2, 4), (2, 5), (0, 5)], ("----", 0.1)),
+                ([(0, 6), (2, 6), (2, 7), (0, 7)], ("Fach", 0.34)),
+                ([(0, 8), (2, 8), (2, 9), (0, 9)], ("Deutsch", 0.99)),
+            ]]
+
+    assert homework._recognize_columns_sync(Engine(), _png()) == "2\n----\nDeutsch"
 
 
 def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():
