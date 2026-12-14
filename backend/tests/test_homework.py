@@ -2,6 +2,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -128,7 +129,8 @@ def test_ocr_detects_one_column_and_groups_a_grade_on_the_same_line(monkeypatch)
     )
 
 
-def test_ocr_falls_back_to_recognizer_for_missing_grades(monkeypatch):
+def test_ocr_falls_back_to_recognizer_for_missing_grades(caplog):
+    caplog.set_level(logging.INFO)
     class Engine:
         def __init__(self):
             self.fallback_texts = iter(["3", "2", "1", "----"])
@@ -146,6 +148,9 @@ def test_ocr_falls_back_to_recognizer_for_missing_grades(monkeypatch):
     assert homework._recognize_columns_sync(Engine(), _png()) == (
         "Deutsch | 3\nMusik | 1\nMathematik | 2\nSport | ----"
     )
+    assert "OCR-Fallback Fach='Deutsch' Crop=(7,0,10,8)" in caplog.text
+    assert "OCR-Fallback Fach='Mathematik' Crop=(17,0,20,8)" in caplog.text
+    assert "Ergebnis=" in caplog.text
 
 
 def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):

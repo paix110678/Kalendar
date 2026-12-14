@@ -152,14 +152,23 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.31 – Korrigierter Noten-Fallback
+
+- Der Erkennungs-Fallback verwendet feste Notenfelder: 36–50 % für die linke
+  und 84–98 % für die rechte Spalte, jeweils mit ±6 px Y-Puffer.
+- Der Crop wird am Rand bereinigt und mit `det=False, rec=True` nachgelesen.
+- Crop-Koordinaten und Recognizer-Ergebnis werden für die Fehlersuche
+  protokolliert.
+
 ## Version 1.4.30 – Einzelnoten-Fallback in der OCR
 
 - PaddleOCR nutzt höhere Seitenlängen und niedrigere DBNet-Schwellen für
   Einzelziffern und Striche.
 - Background-Division und kleine Erosion verstärken dunkle Schrift in
   grauen Notenkästen.
-- Fehlt eine Note, wird der Bereich neben dem Fach mit `det=False, rec=True`
-  nachgelesen; die Ausgabe trennt linke und rechte Spalte strikt nach X.
+- Fehlt eine Note, wird der letzte Bereich der Spalte (36–50 % bzw. 84–98 %)
+  mit `det=False, rec=True` nachgelesen; die Ausgabe trennt linke und rechte
+  Spalte strikt nach X.
 
 ## Version 1.4.29 – Dokumentenanalyse mit PaddleOCR
 

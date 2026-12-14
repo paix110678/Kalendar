@@ -197,10 +197,9 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
     for subject in subject_blocks:
         if _has_grade_block(subject, detected_blocks, midpoint, width):
             continue
-        grade = _recognize_grade_crop(engine, image_array, subject, midpoint, width, height)
-        if grade:
-            x_left = subject[6]
-            x_right = midpoint if subject[0] else width
+        fallback = _recognize_grade_crop(engine, image_array, subject, width, height)
+        if fallback:
+            grade, x_left, x_right, y_top, y_bottom = fallback
             blocks.append((
                 subject[0],
                 subject[1],
@@ -209,8 +208,8 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
                 grade,
                 x_left,
                 x_right,
-                subject[7],
-                subject[8],
+                y_top,
+                y_bottom,
             ))
 
     if has_two_columns:
@@ -278,23 +277,52 @@ def _recognize_grade_crop(
     engine,
     image,
     subject: tuple[bool, float, float, float, str, float, float, float, float],
-    midpoint: float,
     width: int,
     height: int,
-) -> str | None:
-    x_left = max(0, round(subject[6]))
-    x_right = max(x_left + 1, round(midpoint if subject[0] else width))
-    y_top = max(0, round(subject[7] - 5))
-    y_bottom = min(height, round(subject[8] + 5))
+) -> tuple[str, int, int, int, int] | None:
+    if subject[0]:
+        x_left = round(width * 0.36)
+        x_right = round(width * 0.50)
+    else:
+        x_left = round(width * 0.84)
+        x_right = round(width * 0.98)
+    y_top = max(0, round(subject[7] - 6))
+    y_bottom = min(height, round(subject[8] + 6))
     crop = image[y_top:y_bottom, x_left:x_right]
-    result = engine.ocr(crop, det=False, rec=True)
+    if crop.shape[0] > 4 and crop.shape[1] > 4:
+        crop = crop[2:-2, 2:-2]
+    try:
+        result = engine.ocr(crop, det=False, rec=True)
+    except Exception:
+        logger.exception(
+            "OCR-Fallback für Fach %r fehlgeschlagen (Crop %s).",
+            subject[4],
+            (x_left, y_top, x_right, y_bottom),
+        )
+        return None
+    logger.info(
+        "OCR-Fallback Fach=%r Crop=(%d,%d,%d,%d) Ergebnis=%r",
+        subject[4],
+        x_left,
+        y_top,
+        x_right,
+        y_bottom,
+        result,
+    )
     for page in result or []:
-        for item in page or []:
+        candidates = (
+            [page]
+            if isinstance(page, (tuple, list))
+            and len(page) >= 2
+            and isinstance(page[0], str)
+            else page or []
+        )
+        for item in candidates:
             if not isinstance(item, (tuple, list)) or not item:
                 continue
             text = item[0]
             if isinstance(text, str) and _is_grade_value(text):
-                return text.strip()
+                return text.strip(), x_left, x_right, y_top, y_bottom
     return None
 
 
