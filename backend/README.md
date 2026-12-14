@@ -272,7 +272,8 @@ account linked to the report's child profile; guests cannot access it.
 Certificate photos are previewed in the browser, then resized to at most
 1800 pixels on the longest edge and JPEG-compressed at 90% quality before upload.
 The backend normalizes the longest edge to 1600 pixels, applies LAB/CLAHE
-contrast enhancement and stores a lossless PNG before PaddleOCR runs. Recognition
+contrast enhancement, background division and a small erosion, then stores a
+lossless PNG before PaddleOCR runs. Recognition
 is submitted as a short `202 Accepted` request; the client polls a protected
 job-status endpoint while the local model runs. The backend first converts the
 photo to text with PaddleOCR and exposes that OCR text for review. Only after
@@ -288,8 +289,13 @@ profile when that profile is opened. Guests cannot use the sport area. Deleting
 a child profile removes its sport data; deleting an account removes its
 account-owned sport data. Family backups include the encrypted entries.
 
-Certificate OCR runs locally with PaddleOCR and German recognition. The
-backend Docker image installs PaddleOCR and PaddlePaddle. Sport and recipe OCR
+Certificate OCR runs locally with PaddleOCR and German recognition. It uses
+`det_limit_side_len=1920` and low DBNet thresholds for isolated grades and
+dashes. If a detected subject name has no grade beside it, the backend crops
+the grade area and runs recognition-only OCR (`det=False, rec=True`). Text
+blocks are split strictly by the image midpoint and emitted left column first,
+then right column. The backend Docker image installs PaddleOCR and PaddlePaddle.
+Sport and recipe OCR
 use Tesseract with the German language data (`deu`); the backend Docker image
 installs both. For a non-Docker setup install the matching OCR dependencies and
 make `tesseract` available on the backend's PATH. Photos are processed in memory

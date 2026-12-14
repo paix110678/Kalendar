@@ -152,12 +152,25 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.30 – Einzelnoten-Fallback in der OCR
+
+- PaddleOCR nutzt höhere Seitenlängen und niedrigere DBNet-Schwellen für
+  Einzelziffern und Striche.
+- Background-Division und kleine Erosion verstärken dunkle Schrift in
+  grauen Notenkästen.
+- Fehlt eine Note, wird der Bereich neben dem Fach mit `det=False, rec=True`
+  nachgelesen; die Ausgabe trennt linke und rechte Spalte strikt nach X.
+
 ## Version 1.4.29 – Dokumentenanalyse mit PaddleOCR
 
-- Zeugnisbilder werden auf 1600 px längste Seite normiert, mit LAB/CLAHE
-  verbessert und verlustfrei als PNG an PaddleOCR übergeben.
-- PaddleOCR erkennt Einzelziffern und Striche mit niedrigeren Detektionsschwellen;
-  Textblöcke werden layout-agnostisch nach Spalten und Zeilen sortiert.
+- Zeugnisbilder werden auf 1600 px längste Seite normiert, mit LAB/CLAHE,
+  Background-Division und kleiner Erosion verbessert und verlustfrei als PNG
+  an PaddleOCR übergeben.
+- PaddleOCR nutzt `det_limit_side_len=1920` und niedrige DBNet-Schwellen.
+  Fehlt neben einem Fach eine Note, wird der Notenkasten per
+  Erkennung-ohne-Detektor (`det=False, rec=True`) nachgelesen.
+- Textblöcke werden strikt nach Bildmitte in linke und rechte Spalte getrennt;
+  jede Spalte wird nach Y sortiert und zeilenweise mit ` | ` ausgegeben.
 - Das lokale LLM erhält zeilenreine `Fach | Wert`-Zeilen; Striche und Punkte
   werden nach dem JSON-Parsing sicher zu `null` bereinigt.
 

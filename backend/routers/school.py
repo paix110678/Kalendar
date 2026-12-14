@@ -219,7 +219,21 @@ def prepare_report_image(content: bytes) -> bytes:
             cv2.merge((lightness, a_channel, b_channel)),
             cv2.COLOR_LAB2RGB,
         )
-        success, png = cv2.imencode(".png", cv2.cvtColor(enhanced, cv2.COLOR_RGB2BGR))
+        gray = cv2.cvtColor(enhanced, cv2.COLOR_RGB2GRAY)
+        divided = cv2.divide(
+            gray,
+            cv2.GaussianBlur(gray, (55, 55), 0),
+            scale=255,
+        )
+        eroded = cv2.erode(
+            divided,
+            np.ones((2, 2), np.uint8),
+            iterations=1,
+        )
+        success, png = cv2.imencode(
+            ".png",
+            cv2.cvtColor(eroded, cv2.COLOR_GRAY2BGR),
+        )
         if not success:
             raise ValueError("PNG-Ausgabe konnte nicht erzeugt werden.")
         return png.tobytes()

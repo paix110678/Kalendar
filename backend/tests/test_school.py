@@ -284,6 +284,36 @@ def test_report_image_applies_clahe_with_document_parameters(monkeypatch):
     assert captured == {"clipLimit": 3.0, "tileGridSize": (8, 8)}
 
 
+def test_report_image_applies_background_division_and_erode(monkeypatch):
+    captured = {}
+
+    def gaussian_blur(_gray, kernel, sigma):
+        captured["blur"] = (kernel, sigma)
+        return _gray
+
+    def divide(gray, _blur, scale):
+        captured["divide"] = scale
+        return gray
+
+    def erode(gray, kernel, iterations):
+        captured["erode"] = (kernel.shape, iterations)
+        return gray
+
+    monkeypatch.setattr(school.cv2, "GaussianBlur", gaussian_blur)
+    monkeypatch.setattr(school.cv2, "divide", divide)
+    monkeypatch.setattr(school.cv2, "erode", erode)
+    source = io.BytesIO()
+    Image.new("RGB", (700, 500), "white").save(source, format="PNG")
+
+    school.prepare_report_image(source.getvalue())
+
+    assert captured == {
+        "blur": ((55, 55), 0),
+        "divide": 255,
+        "erode": ((2, 2), 1),
+    }
+
+
 def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeypatch):
     db_path = tmp_path / "school-ai-retry.sqlite3"
     database.init_db(db_path)

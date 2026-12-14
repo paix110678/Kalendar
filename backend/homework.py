@@ -79,9 +79,10 @@ def create_ocr_engine():
         show_log=False,
         use_gpu=False,
         cpu_threads=threads,
-        det_db_thresh=0.15,
-        det_db_box_thresh=0.3,
-        det_db_unclip_ratio=1.8,
+        det_limit_side_len=1920,
+        det_db_thresh=0.1,
+        det_db_box_thresh=0.15,
+        det_db_unclip_ratio=2.2,
     )
 
 
@@ -127,10 +128,13 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
 
     with Image.open(io.BytesIO(content)) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
-        result = engine.ocr(np.asarray(image), cls=False)
+        image_array = np.asarray(image)
+    result = engine.ocr(image_array, cls=False)
 
-    blocks: list[tuple[bool, float, float, float, str]] = []
-    midpoint = image.width / 2
+    width = image_array.shape[1]
+    height = image_array.shape[0]
+    midpoint = width / 2
+    blocks: list[tuple[bool, float, float, float, str, float, float, float, float]] = []
     for page in result or []:
         for item in page or []:
             if (
@@ -171,18 +175,48 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
                 continue
             center_x = sum(x_coordinates) / len(x_coordinates)
             center_y = sum(y_coordinates) / len(y_coordinates)
-            height = max(y_coordinates) - min(y_coordinates)
-            blocks.append((center_x < midpoint, center_y, center_x, height, text))
+            text_height = max(y_coordinates) - min(y_coordinates)
+            blocks.append((
+                center_x < midpoint,
+                center_y,
+                center_x,
+                text_height,
+                text,
+                min(x_coordinates),
+                max(x_coordinates),
+                min(y_coordinates),
+                max(y_coordinates),
+            ))
 
-    right_blocks = [block for block in blocks if not block[0]]
-    has_two_columns = any(
-        len(block[4]) > 3 and not _is_grade_value(block[4])
-        for block in right_blocks
+    detected_blocks = list(blocks)
+    subject_blocks = [block for block in detected_blocks if _is_subject_name(block[4])]
+    has_two_columns = bool(
+        any(block[0] for block in subject_blocks)
+        and any(not block[0] for block in subject_blocks)
     )
+    for subject in subject_blocks:
+        if _has_grade_block(subject, detected_blocks, midpoint, width):
+            continue
+        grade = _recognize_grade_crop(engine, image_array, subject, midpoint, width, height)
+        if grade:
+            x_left = subject[6]
+            x_right = midpoint if subject[0] else width
+            blocks.append((
+                subject[0],
+                subject[1],
+                (x_left + x_right) / 2,
+                subject[3],
+                grade,
+                x_left,
+                x_right,
+                subject[7],
+                subject[8],
+            ))
+
     if has_two_columns:
         columns = (
             [block for block in blocks if block[0]],
-            right_blocks,
+            [block for block in blocks if not block[0]],
         )
     else:
         columns = (blocks,)
@@ -206,8 +240,68 @@ def _is_grade_value(text: str) -> bool:
     ))
 
 
-def _group_ocr_column(blocks: list[tuple[bool, float, float, float, str]]) -> list[str]:
-    lines: list[list[tuple[bool, float, float, float, str]]] = []
+def _is_subject_name(text: str) -> bool:
+    normalized = text.casefold().strip()
+    if _is_grade_value(text):
+        return False
+    return (
+        len(normalized) > 3
+        and normalized not in {
+            "pflichtunterricht",
+            "arbeitsverhalten",
+            "bemerkungen",
+        }
+    )
+
+
+def _has_grade_block(
+    subject: tuple[bool, float, float, float, str, float, float, float, float],
+    blocks: list[tuple[bool, float, float, float, str, float, float, float, float]],
+    midpoint: float,
+    width: int,
+) -> bool:
+    column_end = midpoint if subject[0] else width
+    tolerance = max(subject[3], 1) / 2 + 5
+    for block in blocks:
+        if block[0] != subject[0] or block is subject:
+            continue
+        if not _is_grade_value(block[4]):
+            continue
+        if abs(block[1] - subject[1]) > tolerance:
+            continue
+        if subject[6] <= block[2] < column_end:
+            return True
+    return False
+
+
+def _recognize_grade_crop(
+    engine,
+    image,
+    subject: tuple[bool, float, float, float, str, float, float, float, float],
+    midpoint: float,
+    width: int,
+    height: int,
+) -> str | None:
+    x_left = max(0, round(subject[6]))
+    x_right = max(x_left + 1, round(midpoint if subject[0] else width))
+    y_top = max(0, round(subject[7] - 5))
+    y_bottom = min(height, round(subject[8] + 5))
+    crop = image[y_top:y_bottom, x_left:x_right]
+    result = engine.ocr(crop, det=False, rec=True)
+    for page in result or []:
+        for item in page or []:
+            if not isinstance(item, (tuple, list)) or not item:
+                continue
+            text = item[0]
+            if isinstance(text, str) and _is_grade_value(text):
+                return text.strip()
+    return None
+
+
+def _group_ocr_column(
+    blocks: list[tuple[bool, float, float, float, str, float, float, float, float]],
+) -> list[str]:
+    lines: list[list[tuple[bool, float, float, float, str, float, float, float, float]]] = []
     for block in sorted(blocks, key=lambda item: (item[1], item[2])):
         if not lines:
             lines.append([block])

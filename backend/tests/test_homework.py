@@ -88,16 +88,17 @@ def test_create_ocr_engine_uses_document_detection_parameters(monkeypatch):
 
     assert captured["lang"] == "german"
     assert captured["use_angle_cls"] is True
-    assert captured["det_db_thresh"] == 0.15
-    assert captured["det_db_box_thresh"] == 0.3
-    assert captured["det_db_unclip_ratio"] == 1.8
+    assert captured["det_limit_side_len"] == 1920
+    assert captured["det_db_thresh"] == 0.1
+    assert captured["det_db_box_thresh"] == 0.15
+    assert captured["det_db_unclip_ratio"] == 2.2
 
 
 def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
-    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
-
     class Engine:
-        def ocr(self, image, cls):
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                return [[]]
             return [[
                 ([(12, 0), (18, 0), (18, 2), (12, 2)], ("Rechts oben", 0.99)),
                 ([(0, 4), (6, 4), (6, 6), (0, 6)], ("Links unten", 0.98)),
@@ -111,10 +112,10 @@ def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
 
 
 def test_ocr_detects_one_column_and_groups_a_grade_on_the_same_line(monkeypatch):
-    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
-
     class Engine:
-        def ocr(self, image, cls):
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                return [[]]
             return [[
                 ([(0, 0), (6, 0), (6, 2), (0, 2)], ("Deutsch", 0.99)),
                 ([(12, 0), (18, 0), (18, 2), (12, 2)], ("3", 0.35)),
@@ -127,11 +128,31 @@ def test_ocr_detects_one_column_and_groups_a_grade_on_the_same_line(monkeypatch)
     )
 
 
-def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
-    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
-
+def test_ocr_falls_back_to_recognizer_for_missing_grades(monkeypatch):
     class Engine:
-        def ocr(self, image, cls):
+        def __init__(self):
+            self.fallback_texts = iter(["3", "2", "1", "----"])
+
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                return [[(next(self.fallback_texts), 0.99)]]
+            return [[
+                ([(0, 0), (6, 0), (6, 2), (0, 2)], ("Deutsch", 0.99)),
+                ([(12, 0), (18, 0), (18, 2), (12, 2)], ("Mathematik", 0.99)),
+                ([(0, 4), (6, 4), (6, 6), (0, 6)], ("Musik", 0.98)),
+                ([(12, 4), (18, 4), (18, 6), (12, 6)], ("Sport", 0.98)),
+            ]]
+
+    assert homework._recognize_columns_sync(Engine(), _png()) == (
+        "Deutsch | 3\nMusik | 1\nMathematik | 2\nSport | ----"
+    )
+
+
+def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                return [[]]
             return [[
                 ([(0, 0), (2, 0), (2, 1), (0, 1)], ("........", 0.99)),
                 ([(0, 2), (2, 2), (2, 3), (0, 3)], ("2", 0.35)),
