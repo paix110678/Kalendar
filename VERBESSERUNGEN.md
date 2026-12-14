@@ -138,10 +138,19 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 ## Version 1.4.26 – OCR-Text vor der Zeugnis-KI
 
 - Die Zeugnis-Erkennung wandelt das Foto zuerst lokal mit Tesseract in Text um.
-- Der OCR-Text wird während der Verarbeitung sichtbar ausgegeben und danach
-  an die lokale KI übergeben.
+- Der OCR-Text wird nach der Texterkennung sichtbar ausgegeben. Erst nach
+  einer ausdrücklichen Bestätigung startet die lokale KI.
+- Bei einem KI-Fehler bleibt der OCR-Text sichtbar; nach einer Prompt-Änderung
+  lässt sich die KI erneut starten.
 - Die KI erhält nur den OCR-Text und keine Bilddaten; die Roh-JSON-Ausgabe
   bleibt zur Prüfung sichtbar.
+
+## Version 1.4.27 – OCR-Ergebnis vor KI-Start
+
+- Der OCR-Text wird nach der Texterkennung sichtbar ausgegeben; die KI startet
+  erst nach einer ausdrücklichen Bestätigung.
+- Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
+  KI-Start mit dem aktuell gespeicherten Prompt.
 
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 

@@ -39,6 +39,11 @@
       @if (recognitionMessage) {
         <p class="hint" role="status" aria-live="polite">{{ recognitionMessage }}</p>
       }
+      @if (ocrComplete && recognitionJobId) {
+        <button type="button" class="primary" (click)="startAiRecognition()" [disabled]="busy">
+          {{ aiFailed ? 'KI erneut starten' : 'Mit KI auswerten' }}
+        </button>
+      }
       @if (recognizedPhotoUrl) {
         <div class="recognized-photo">
           <p class="hint">Vergleiche die Vorschläge mit dem Zeugnisfoto. Übernimm eine Zensur nur, wenn sie in dieser Fachzeile lesbar steht.</p>
@@ -49,7 +54,9 @@
       @if (processingStage; as stage) {
         <div class="processing-status" role="status" aria-live="polite">
           <progress aria-hidden="true"></progress>
-          <span>{{ stage === 'recognizing' ? 'Die Zeugnisdaten werden lokal ausgewertet …' : 'Zeugnis wird gespeichert …' }}</span>
+          <span>{{ stage === 'recognizing'
+            ? (ocrComplete ? 'Die lokale KI wertet den OCR-Text aus …' : 'Das Zeugnisfoto wird lokal eingelesen …')
+            : 'Zeugnis wird gespeichert …' }}</span>
         </div>
       }
       <div class="subjects-heading">

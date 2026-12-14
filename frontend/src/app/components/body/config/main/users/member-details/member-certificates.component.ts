@@ -42,6 +42,9 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   ungradedSubjects: boolean[] = [];
   recognizedJson = '';
   recognizedText = '';
+  ocrComplete = false;
+  aiFailed = false;
+  recognitionJobId: string | null = null;
   photoPreviewOpen = false;
   photoPreparing = false;
   private loadVersion = 0;
@@ -215,7 +218,10 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     const version = this.loadVersion;
     this.schoolService.recognize(this.userId, photo).pipe(
       timeout({ first: 110_000 }),
-      tap(() => { this.recognitionMessage = 'Foto angekommen. Die Erkennung wurde eingereiht …'; }),
+      tap(({ job_id }) => {
+        this.recognitionJobId = job_id;
+        this.recognitionMessage = 'Foto angekommen. Die OCR wurde eingereiht …';
+      }),
       switchMap(({ job_id }) => this.monitorRecognition(job_id)),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
@@ -227,23 +233,77 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
       next: (job) => {
         if (version !== this.loadVersion || !this.editing) return;
         if (job.status === 'queued') {
-          this.recognitionMessage = 'Foto angekommen. Die Erkennung wartet auf die lokale KI …';
+          this.recognitionMessage = 'Foto angekommen. Die OCR wartet auf die lokale Texterkennung …';
           return;
         }
         if (job.status === 'processing') {
-          this.recognitionMessage = 'Die lokale KI wertet das Zeugnisfoto aus …';
-          if (job.ocr_text) this.recognizedText = job.ocr_text;
+          this.recognitionMessage = 'Das Zeugnisfoto wird lokal eingelesen …';
+          return;
+        }
+        if (job.status === 'ocr_complete') {
+          if (!job.ocr_text) {
+            this.error = 'Der OCR-Text ist leer. Bitte versuche es erneut.';
+            return;
+          }
+          this.recognizedText = job.ocr_text;
+          this.ocrComplete = true;
+          this.recognitionMessage = 'OCR fertig. Prüfe den Text, bevor du die lokale KI startest.';
           return;
         }
         if (job.status === 'error') {
           this.error = job.error || 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
           return;
         }
-        if (!job.result) {
+      },
+      error: (error: unknown) => {
+        if (version === this.loadVersion) {
+          this.error = error instanceof TimeoutError
+            ? 'Der Server hat den Upload oder den Erkennungsstatus nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
+            : this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
+        }
+      },
+    });
+  }
+
+  startAiRecognition(): void {
+    if (!this.recognitionJobId || !this.ocrComplete || this.busy) return;
+    this.busy = true;
+    this.processingStage = 'recognizing';
+    this.aiFailed = false;
+    this.error = '';
+    this.recognitionMessage = 'Die lokale KI wertet den OCR-Text aus …';
+    this.publishEditorActions();
+    const version = this.loadVersion;
+    const jobId = this.recognitionJobId;
+    this.schoolService.analyzeRecognition(this.userId, jobId).pipe(
+      timeout({ first: 110_000 }),
+      switchMap(() => this.monitorRecognition(jobId)),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        this.busy = false;
+        this.processingStage = null;
+        this.publishEditorActions();
+      }),
+    ).subscribe({
+      next: (job) => {
+        if (version !== this.loadVersion || !this.editing) return;
+        if (job.status === 'processing') {
+          this.recognitionMessage = 'Die lokale KI wertet den OCR-Text aus …';
+          return;
+        }
+        if (job.status === 'error') {
+          this.aiFailed = true;
+          this.error = job.error || 'Der OCR-Text konnte nicht durch die lokale KI ausgewertet werden.';
+          this.recognitionMessage = 'Der OCR-Text bleibt sichtbar. Nach einer Prompt-Änderung kannst du die KI erneut starten.';
+          return;
+        }
+        if (job.status !== 'complete' || !job.result) {
           this.error = 'Die Zeugnis-Erkennung hat kein Ergebnis zurückgegeben. Bitte versuche es erneut.';
           return;
         }
         if (this.applyRecognition(job.result)) {
+          this.ocrComplete = false;
+          this.recognitionJobId = null;
           this.recognizedPhotoUrl = this.photoPreviewUrl;
           this.photoPreviewUrl = null;
           this.selectedPhoto = null;
@@ -252,9 +312,10 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
       },
       error: (error: unknown) => {
         if (version === this.loadVersion) {
+          this.aiFailed = true;
           this.error = error instanceof TimeoutError
-            ? 'Der Server hat den Upload oder den Erkennungsstatus nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
-            : this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
+            ? 'Der Server hat den KI-Status nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
+            : this.errorMessage(error, 'Der OCR-Text konnte nicht durch die lokale KI ausgewertet werden.');
         }
       },
     });
@@ -406,6 +467,9 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.ungradedSubjects = [];
     this.recognizedJson = '';
     this.recognizedText = '';
+    this.ocrComplete = false;
+    this.aiFailed = false;
+    this.recognitionJobId = null;
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

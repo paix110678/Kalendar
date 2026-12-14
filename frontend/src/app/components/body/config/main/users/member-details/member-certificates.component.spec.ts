@@ -35,6 +35,9 @@ describe('MemberCertificatesComponent', () => {
   const recognitionJob = vi.fn((_userId: number, _jobId: string) => of<SchoolReportRecognitionJob>({
     job_id: 'recognition-job', status: 'complete', result: recognitionResult,
   }));
+  const analyzeRecognition = vi.fn((_userId: number, _jobId: string) => of<SchoolReportRecognitionJob>({
+    job_id: 'recognition-job', status: 'processing',
+  }));
   const toastShow = vi.fn();
   const createObjectUrl = vi.fn(() => 'blob:zeugnis-preview');
   const revokeObjectUrl = vi.fn();
@@ -67,13 +70,18 @@ describe('MemberCertificatesComponent', () => {
     recognitionJob.mockReturnValue(of<SchoolReportRecognitionJob>({
       job_id: 'recognition-job', status: 'complete', result: recognitionResult,
     }));
+    analyzeRecognition.mockReset();
+    analyzeRecognition.mockReturnValue(of<SchoolReportRecognitionJob>({
+      job_id: 'recognition-job', status: 'processing',
+    }));
     toastShow.mockClear();
     await TestBed.configureTestingModule({
       imports: [MemberCertificatesComponent],
       providers: [{
         provide: SchoolService,
         useValue: {
-          listReports, createReport, updateReport, recognize, recognitionJob, deleteReport: vi.fn(() => of(undefined)),
+          listReports, createReport, updateReport, recognize, recognitionJob, analyzeRecognition,
+          deleteReport: vi.fn(() => of(undefined)),
         },
       }, { provide: ToastService, useValue: { show: toastShow } }],
     }).compileComponents();
@@ -142,6 +150,17 @@ describe('MemberCertificatesComponent', () => {
 
   it('previews the compressed photo and requires confirmation before recognition and saving', async () => {
     const component = fixture.componentInstance;
+    recognitionJob
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'ocr_complete',
+        ocr_text: 'Grundschule Am Park\nDeutsch 2',
+      }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'complete',
+        result: recognitionResult,
+      }));
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
     const input = document.createElement('input');
@@ -165,6 +184,13 @@ describe('MemberCertificatesComponent', () => {
 
     expect(recognize).toHaveBeenCalledWith(10, expect.any(File));
     expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
+    expect(component.ocrComplete).toBe(true);
+    expect(component.recognizedText).toBe('Grundschule Am Park\nDeutsch 2');
+    expect(component.editing?.title).toBe('');
+
+    component.startAiRecognition();
+
+    expect(analyzeRecognition).toHaveBeenCalledWith(10, 'recognition-job');
     expect(component.editing?.title).toBe('Grundschule Am Park · 1. Halbjahr · 2025/2026');
     expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]);
     expect(component.gradeSuggestions).toEqual(['2']);
@@ -217,7 +243,15 @@ describe('MemberCertificatesComponent', () => {
       .mockReturnValueOnce(of({
         job_id: 'recognition-job',
         status: 'processing',
+      }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'ocr_complete',
         ocr_text: 'Mathematik 1',
+      }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'processing',
       }))
       .mockReturnValueOnce(of({
         job_id: 'recognition-job',
@@ -250,13 +284,22 @@ describe('MemberCertificatesComponent', () => {
     recognition.complete();
     fixture.detectChanges();
 
-    expect(component.recognitionMessage).toContain('wartet auf die lokale KI');
+    expect(component.recognitionMessage).toContain('wartet auf die lokale Texterkennung');
     await vi.advanceTimersByTimeAsync(2000);
-    expect(component.recognitionMessage).toContain('wertet das Zeugnisfoto aus');
+    expect(component.recognitionMessage).toContain('Zeugnisfoto wird lokal eingelesen');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(component.recognitionMessage).toContain('OCR fertig');
     expect(component.recognizedText).toBe('Mathematik 1');
+    expect(component.ocrComplete).toBe(true);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('OCR-Text');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Mathematik 1');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Mit KI auswerten');
+    expect(component.editing?.title).toBe('');
+
+    component.startAiRecognition();
+    fixture.detectChanges();
+    expect(component.recognitionMessage).toContain('wertet den OCR-Text aus');
     await vi.advanceTimersByTimeAsync(2000);
     expect(component.processingStage).toBeNull();
     expect(component.editing?.title).toBe('Grundschule · 2. Halbjahr · 2025/2026');
@@ -292,20 +335,71 @@ describe('MemberCertificatesComponent', () => {
   });
 
   it('displays recognized subjects with unknown grades as empty fields', async () => {
-    recognitionJob.mockReturnValue(of({
-      job_id: 'recognition-job',
-      status: 'complete',
-      result: {
-        title: 'Zeugnis 2025/2026',
-        subjects: [
-          { name: 'Informatik', grade: null },
-          { name: 'Sport', grade: '1' },
-          { name: 'Textiles Gestalten', grade: null },
-        ],
-        raw_json: '{"subjects":[{"name":"Informatik","grade":null},{"name":"Sport","grade":"1"},{"name":"Textiles Gestalten","grade":null}]}',
+    recognitionJob
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'ocr_complete',
         ocr_text: 'Informatik\nSport 1\nTextiles Gestalten',
-      },
-    }));
+      }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'complete',
+        result: {
+          title: 'Zeugnis 2025/2026',
+          subjects: [
+            { name: 'Informatik', grade: null },
+            { name: 'Sport', grade: '1' },
+            { name: 'Textiles Gestalten', grade: null },
+          ],
+          raw_json: '{"subjects":[{"name":"Informatik","grade":null},{"name":"Sport","grade":"1"},{"name":"Textiles Gestalten","grade":null}]}',
+          ocr_text: 'Informatik\nSport 1\nTextiles Gestalten',
+        },
+      }));
+    const component = fixture.componentInstance;
+    component.newReport();
+    const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
+    const input = document.createElement('input');
+    input.type = 'file';
+    Object.defineProperty(input, 'files', { value: [file] });
+    const event = new Event('change');
+    Object.defineProperty(event, 'target', { value: input });
+
+    await component.selectPhoto(event);
+    component.confirmPhotoRecognition();
+    fixture.detectChanges();
+    component.startAiRecognition();
+    fixture.detectChanges();
+
+    expect(component.error).toBe('');
+    expect(component.editing?.subjects).toEqual([
+      { name: 'Informatik', grade: '', goal: '' },
+      { name: 'Sport', grade: '', goal: '' },
+      { name: 'Textiles Gestalten', grade: '', goal: '' },
+    ]);
+    expect(component.gradeSuggestions).toEqual([null, '1', null]);
+    expect(component.ungradedSubjects).toEqual([true, false, true]);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Keine Zensur sicher erkannt');
+    expect(createReport).not.toHaveBeenCalled();
+  });
+
+  it('keeps OCR text visible and retries the AI step after an error', async () => {
+    recognitionJob
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'ocr_complete',
+        ocr_text: 'Deutsch 2',
+      }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'error',
+        ocr_text: 'Deutsch 2',
+        error: 'KI nicht erreichbar',
+      }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'complete',
+        result: recognitionResult,
+      }));
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -319,16 +413,22 @@ describe('MemberCertificatesComponent', () => {
     component.confirmPhotoRecognition();
     fixture.detectChanges();
 
-    expect(component.error).toBe('');
-    expect(component.editing?.subjects).toEqual([
-      { name: 'Informatik', grade: '', goal: '' },
-      { name: 'Sport', grade: '', goal: '' },
-      { name: 'Textiles Gestalten', grade: '', goal: '' },
-    ]);
-    expect(component.gradeSuggestions).toEqual([null, '1', null]);
-    expect(component.ungradedSubjects).toEqual([true, false, true]);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Keine Zensur sicher erkannt');
-    expect(createReport).not.toHaveBeenCalled();
+    expect(component.recognizedText).toBe('Deutsch 2');
+    expect(component.ocrComplete).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Mit KI auswerten');
+
+    component.startAiRecognition();
+    fixture.detectChanges();
+
+    expect(component.aiFailed).toBe(true);
+    expect(component.error).toBe('KI nicht erreichbar');
+    expect(component.recognizedText).toBe('Deutsch 2');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('KI erneut starten');
+
+    component.startAiRecognition();
+
+    expect(component.ocrComplete).toBe(false);
+    expect(component.editing?.title).toBe(recognitionResult.title);
   });
 
   it('shows existing certificates by their saved title in a list', () => {

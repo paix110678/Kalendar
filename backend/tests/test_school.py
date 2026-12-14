@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import database
+import homework
 import ocr
 from routers import school
 from security import AccountContext
@@ -202,6 +203,17 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
             assert accepted_body["status"] == "queued"
             queued = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
             assert json.loads(queued.body)["status"] == "queued"
+            await asyncio.wait_for(asyncio.gather(*list(school._report_recognition_tasks)), timeout=1)
+            ocr_complete = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
+            assert json.loads(ocr_complete.body) == {
+                "job_id": job_id,
+                "status": "ocr_complete",
+                "ocr_text": "Grundschule Am Park\nDeutsch 2",
+            }
+            assert not inference_started.is_set()
+
+            accepted_ai = await school.analyze_report(10, job_id, actor(db_path, "child", 10))
+            assert accepted_ai.status_code == 202
             await asyncio.wait_for(inference_started.wait(), timeout=1)
             processing = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
             assert json.loads(processing.body) == {
@@ -232,6 +244,78 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
 
     asyncio.run(run())
     assert len(recognized_images) == 1
+
+
+def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeypatch):
+    db_path = tmp_path / "school-ai-retry.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    image = io.BytesIO()
+    Image.new("RGB", (100, 100), "white").save(image, format="PNG")
+
+    class Request:
+        async def stream(self):
+            yield image.getvalue()
+
+    async def recognize_bytes(_image):
+        return "Grundschule\nDeutsch 2"
+
+    calls = 0
+    recognized_json = json.dumps({
+        "school_name": "Grundschule",
+        "school_year": None,
+        "semester": None,
+        "subjects": [{"name": "Deutsch", "grade": "2"}],
+    })
+
+    async def stream_ollama(prompt, *, json_schema):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise homework.HomeworkServiceError("KI nicht erreichbar")
+        assert "Neuer Zeugnis-Prompt" in prompt
+        yield recognized_json
+
+    monkeypatch.setattr(school, "recognize_bytes", recognize_bytes)
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.commit()
+        conn.close()
+
+    async def run():
+        with database.use_database_file(db_path):
+            accepted = await school.recognize_report(10, Request(), actor(db_path, "child", 10))
+            job_id = json.loads(accepted.body)["job_id"]
+            await asyncio.gather(*list(school._report_recognition_tasks))
+
+            await school.analyze_report(10, job_id, actor(db_path, "child", 10))
+            await asyncio.gather(*list(school._report_recognition_tasks))
+            failed = json.loads(
+                school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10)).body
+            )
+            assert failed["status"] == "error"
+            assert failed["ocr_text"] == "Grundschule\nDeutsch 2"
+
+            conn = database.get_db_connection()
+            conn.execute(
+                "UPDATE ai_agents SET system_prompt = ? WHERE id = -1",
+                ("Neuer Zeugnis-Prompt",),
+            )
+            conn.commit()
+            conn.close()
+
+            await school.analyze_report(10, job_id, actor(db_path, "child", 10))
+            await asyncio.gather(*list(school._report_recognition_tasks))
+            complete = json.loads(
+                school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10)).body
+            )
+            assert complete["status"] == "complete"
+            assert complete["result"]["ocr_text"] == "Grundschule\nDeutsch 2"
+
+    asyncio.run(run())
+    assert calls == 2
 
 
 def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monkeypatch):

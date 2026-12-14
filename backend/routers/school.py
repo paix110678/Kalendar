@@ -38,7 +38,7 @@ class _ReportRecognitionJob:
     family_id: str
     user_id: int
     created_at: float
-    status: Literal["queued", "processing", "complete", "error"] = "queued"
+    status: Literal["queued", "processing", "ocr_complete", "complete", "error"] = "queued"
     result: dict[str, object] | None = None
     ocr_text: str | None = None
     error: str | None = None
@@ -359,7 +359,7 @@ def _prune_report_recognition_jobs() -> None:
     with _report_recognition_jobs_lock:
         expired = [
             job_id for job_id, job in _report_recognition_jobs.items()
-            if job.status in {"complete", "error"}
+            if job.status in {"ocr_complete", "complete", "error"}
             and now - job.created_at > REPORT_RECOGNITION_JOB_TTL_SECONDS
         ]
         for job_id in expired:
@@ -367,7 +367,7 @@ def _prune_report_recognition_jobs() -> None:
         completed = sorted(
             (job.created_at, job_id)
             for job_id, job in _report_recognition_jobs.items()
-            if job.status in {"complete", "error"}
+            if job.status in {"ocr_complete", "complete", "error"}
         )
         for _, job_id in completed[:-MAX_RETAINED_REPORT_RECOGNITION_JOBS]:
             _report_recognition_jobs.pop(job_id, None)
@@ -376,7 +376,7 @@ def _prune_report_recognition_jobs() -> None:
 def _update_report_recognition_job(
     job_id: str,
     *,
-    status: Literal["queued", "processing", "complete", "error"],
+    status: Literal["queued", "processing", "ocr_complete", "complete", "error"],
     result: dict[str, object] | None = None,
     ocr_text: str | None = None,
     error: str | None = None,
@@ -391,19 +391,40 @@ def _update_report_recognition_job(
             job.error = error
 
 
-async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
-    acquired = False
+async def _process_report_ocr_job(job_id: str, image: bytes) -> None:
     try:
-        await inference_gate.acquire()
-        acquired = True
         _update_report_recognition_job(job_id, status="processing")
         prepared_image = await asyncio.to_thread(prepare_report_image, image)
         ocr_text = await recognize_bytes(prepared_image)
         _update_report_recognition_job(
             job_id,
-            status="processing",
+            status="ocr_complete",
             ocr_text=ocr_text,
         )
+    except asyncio.CancelledError:
+        _update_report_recognition_job(
+            job_id, status="error", error="Die Zeugnis-Erkennung wurde unterbrochen. Bitte versuche es erneut.",
+        )
+        raise
+    except HTTPException as error:
+        _update_report_recognition_job(job_id, status="error", error=str(error.detail))
+    except Exception:
+        logger.exception("Zeugnis-OCR fehlgeschlagen.")
+        _update_report_recognition_job(
+            job_id, status="error", error="Das Zeugnisfoto konnte nicht eingelesen werden. Bitte versuche es erneut.",
+        )
+
+
+async def _process_report_ai_job(job_id: str) -> None:
+    acquired = False
+    try:
+        await inference_gate.acquire()
+        acquired = True
+        with _report_recognition_jobs_lock:
+            job = _report_recognition_jobs.get(job_id)
+            ocr_text = job.ocr_text if job is not None else None
+        if ocr_text is None:
+            raise HTTPException(status_code=409, detail="Der OCR-Text ist nicht verfügbar.")
         conn = database.get_db_connection()
         try:
             prompt = load_fixed_report_agent_prompt(conn)
@@ -472,11 +493,46 @@ async def recognize_report(
             _report_recognition_jobs.pop(job_id, None)
         raise
 
-    task = asyncio.create_task(_process_report_recognition_job(job_id, image))
+    task = asyncio.create_task(_process_report_ocr_job(job_id, image))
     _report_recognition_tasks.add(task)
     task.add_done_callback(_report_recognition_tasks.discard)
     return JSONResponse(
         {"job_id": job_id, "status": "queued"},
+        status_code=202,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/profiles/{user_id}/recognize/jobs/{job_id}/analyze", status_code=202)
+async def analyze_report(
+    user_id: int,
+    job_id: str,
+    actor: AccountContext = Depends(require_authenticated),
+):
+    conn = database.get_db_connection()
+    try:
+        check_child_profile_access(conn, actor, user_id)
+    finally:
+        conn.close()
+
+    with _report_recognition_jobs_lock:
+        job = _report_recognition_jobs.get(job_id)
+        if job is None or job.family_id != actor.family_id or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Die Zeugnis-Erkennung wurde nicht gefunden.")
+        if job.ocr_text is None or job.status not in {"ocr_complete", "error"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Der OCR-Text ist noch nicht verfügbar oder wird bereits ausgewertet.",
+            )
+        job.status = "processing"
+        job.result = None
+        job.error = None
+
+    task = asyncio.create_task(_process_report_ai_job(job_id))
+    _report_recognition_tasks.add(task)
+    task.add_done_callback(_report_recognition_tasks.discard)
+    return JSONResponse(
+        {"job_id": job_id, "status": "processing"},
         status_code=202,
         headers={"Cache-Control": "no-store"},
     )
@@ -502,7 +558,7 @@ def get_report_recognition_job(
         ):
             raise HTTPException(status_code=404, detail="Die Zeugnis-Erkennung wurde nicht gefunden.")
         payload: dict[str, object] = {"job_id": job_id, "status": job.status}
-        if job.ocr_text is not None and job.status in {"processing", "error"}:
+        if job.ocr_text is not None and job.status in {"processing", "ocr_complete", "error"}:
             payload["ocr_text"] = job.ocr_text
         if job.status == "complete":
             payload["result"] = job.result

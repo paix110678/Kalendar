@@ -273,10 +273,11 @@ Certificate photos are previewed in the browser, then resized to at most
 1800 pixels on the longest edge and JPEG-compressed before upload. Recognition
 is submitted as a short `202 Accepted` request; the client polls a protected
 job-status endpoint while the local model runs. The backend first converts the
-photo to text with Tesseract, exposes that OCR text in the processing status,
-and then sends the text to the local Ollama model. The extracted fields are
-returned for review and are not saved until the user separately saves the
-report.
+photo to text with Tesseract and exposes that OCR text for review. Only after
+the user explicitly starts the KI step does the backend send the text to the
+local Ollama model. A failed KI step keeps the OCR text available so the user
+can update the prompt and retry. The extracted fields are returned for review
+and are not saved until the user separately saves the report.
 Adult sport entries belong to an account. Administrators and adults in the same family
 can also view and edit entries of child profiles, even without a child account,
 but not those of other adult accounts. A linked child or teen account can
