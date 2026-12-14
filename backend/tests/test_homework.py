@@ -95,6 +95,84 @@ def test_create_ocr_engine_uses_document_detection_parameters(monkeypatch):
     assert captured["det_db_unclip_ratio"] == 2.2
 
 
+def test_detector_preprocessing_uses_document_clahe_and_erode(monkeypatch):
+    captured = {}
+
+    class Clahe:
+        def apply(self, lightness):
+            return lightness
+
+    def create_clahe(**kwargs):
+        captured["clahe"] = kwargs
+        return Clahe()
+
+    def gaussian_blur(_gray, kernel, sigma):
+        captured["blur"] = (kernel, sigma)
+        return _gray
+
+    def divide(gray, _blur, scale):
+        captured["divide"] = scale
+        return gray
+
+    def erode(gray, kernel, iterations):
+        captured["erode"] = (kernel.shape, iterations)
+        return gray
+
+    monkeypatch.setattr(homework.cv2, "createCLAHE", create_clahe)
+    monkeypatch.setattr(homework.cv2, "GaussianBlur", gaussian_blur)
+    monkeypatch.setattr(homework.cv2, "divide", divide)
+    monkeypatch.setattr(homework.cv2, "erode", erode)
+
+    homework._prepare_detector_image(
+        __import__("numpy").asarray(Image.new("RGB", (20, 10), "white")),
+    )
+
+    assert captured["clahe"] == {"clipLimit": 3.0, "tileGridSize": (8, 8)}
+    assert captured["blur"] == ((55, 55), 0)
+    assert captured["divide"] == 255
+    assert captured["erode"] == ((2, 2), 1)
+
+
+def test_recognizer_crop_uses_soft_clahe_without_erode(monkeypatch):
+    captured = {}
+
+    class Clahe:
+        def apply(self, gray):
+            return gray
+
+    def create_clahe(**kwargs):
+        captured["clahe"] = kwargs
+        return Clahe()
+
+    def gaussian_blur(_gray, kernel, sigma):
+        captured["blur"] = (kernel, sigma)
+        return _gray
+
+    def divide(gray, _blur, scale):
+        captured["divide"] = scale
+        return gray
+
+    monkeypatch.setattr(homework.cv2, "createCLAHE", create_clahe)
+    monkeypatch.setattr(homework.cv2, "GaussianBlur", gaussian_blur)
+    monkeypatch.setattr(homework.cv2, "divide", divide)
+    monkeypatch.setattr(
+        homework.cv2,
+        "threshold",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("Recognizer-Crop darf nicht binär thresholden.")
+        ),
+    )
+    crop = __import__("numpy").asarray(Image.new("RGB", (20, 10), "white"))
+
+    homework._prepare_recognizer_crop(crop)
+
+    assert captured == {
+        "blur": ((31, 31), 0),
+        "divide": 255,
+        "clahe": {"clipLimit": 2.0, "tileGridSize": (4, 4)},
+    }
+
+
 def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
     class Engine:
         def ocr(self, image, cls=None, det=None, rec=None):
@@ -108,8 +186,7 @@ def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
             ]]
 
     assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == (
-        "Links oben | ----\nLinks unten | ----\n"
-        "Rechts oben | ----\nRechts unten | ----"
+        "Links oben\nLinks unten\nRechts oben\nRechts unten"
     )
 
 
@@ -149,8 +226,8 @@ def test_ocr_falls_back_to_recognizer_for_missing_grades(caplog):
     assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == (
         "Deutsch | 3\nMusik | 1\nMathematik | 2\nSport | ----"
     )
-    assert "OCR-Fallback Fach='Deutsch' Crop=(17,0,40,16)" in caplog.text
-    assert "OCR-Fallback Fach='Mathematik' Crop=(69,0,99,16)" in caplog.text
+    assert "OCR-Fallback Fach='Deutsch' Crop=(32,0,45,16)" in caplog.text
+    assert "OCR-Fallback Fach='Mathematik' Crop=(84,0,99,16)" in caplog.text
     assert "Ergebnis=" in caplog.text
 
 
@@ -167,7 +244,7 @@ def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
                 ([(0, 8), (2, 8), (2, 9), (0, 9)], ("Deutsch", 0.99)),
             ]]
 
-    assert homework._recognize_columns_sync(Engine(), _png()) == "2\n----\nDeutsch | ----"
+    assert homework._recognize_columns_sync(Engine(), _png()) == "2\n----\nDeutsch"
 
 
 def test_ocr_fallback_outputs_dashes_for_empty_recognizer_result():
@@ -179,7 +256,30 @@ def test_ocr_fallback_outputs_dashes_for_empty_recognizer_result():
                 ([(5, 0), (30, 0), (30, 10), (5, 10)], ("Deutsch........", 0.99)),
             ]]
 
-    assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == "Deutsch | ----"
+    assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == "Deutsch"
+
+
+def test_ocr_fallback_ignores_uppercase_and_section_boundaries():
+    class Engine:
+        def __init__(self):
+            self.calls = 0
+
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                self.calls += 1
+                return [[("3", 0.99)]]
+            return [[
+                ([(5, 0), (30, 0), (30, 10), (5, 10)], ("PFLICHTUNTERRICHT", 0.99)),
+                ([(5, 20), (30, 20), (30, 30), (5, 30)], ("Englisch", 0.99)),
+                ([(5, 40), (30, 40), (30, 50), (5, 50)], ("ENGLISCH", 0.99)),
+                ([(5, 60), (30, 60), (30, 70), (5, 70)], ("BEMERKUNGEN", 0.99)),
+            ]]
+
+    engine = Engine()
+    assert homework._recognize_columns_sync(engine, _png(100, 100)) == (
+        "PFLICHTUNTERRICHT\nEnglisch | 3\nENGLISCH\nBEMERKUNGEN"
+    )
+    assert engine.calls == 1
 
 
 def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():

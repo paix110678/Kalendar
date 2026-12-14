@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import cv2
 import ipaddress
 import io
 import json
@@ -21,6 +22,8 @@ MAX_OCR_TEXT = 20_000
 MAX_WAITING_REQUESTS = 1
 ALLOWED_IMAGE_TYPES = {"image/jpeg": "JPEG", "image/png": "PNG"}
 OCRBlock = tuple[bool, float, float, float, str, float, float, float, float, str]
+OCR_SECTION_HEADINGS = {"pflichtunterricht", "wahlpflichtunterricht", "fächer"}
+OCR_SECTION_ENDINGS = {"bemerkungen", "arbeitsverhalten", "fehltage"}
 MODE_INSTRUCTIONS = {
     "explain": "Erkläre die Aufgabe und die nötigen Begriffe verständlich, ohne unnötige Fachsprache.",
     "solve": "Löse die Aufgabe Schritt für Schritt und begründe die Schritte. Nenne das Ergebnis am Ende.",
@@ -130,7 +133,7 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
     with Image.open(io.BytesIO(content)) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
         image_array = np.asarray(image)
-    result = engine.ocr(image_array, cls=False)
+    result = engine.ocr(_prepare_detector_image(image_array), cls=False)
 
     width = image_array.shape[1]
     height = image_array.shape[0]
@@ -209,7 +212,10 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
     ]
     detected_blocks = list(blocks)
     subject_blocks = [block for block in detected_blocks if _is_subject_name(block[4])]
+    section_start, section_end = _section_bounds(detected_blocks, height)
     for subject in subject_blocks:
+        if subject[7] < section_start or subject[8] > section_end:
+            continue
         if _has_grade_block(subject, detected_blocks, split_x, width):
             continue
         fallback = _recognize_grade_crop(
@@ -268,11 +274,31 @@ def _is_subject_name(text: str) -> bool:
         return False
     return (
         len(normalized) > 4
+        and not text.isupper()
         and normalized not in {
             "pflichtunterricht",
             "arbeitsverhalten",
             "bemerkungen",
         }
+    )
+
+
+def _normalize_ocr_text(text: str) -> str:
+    return re.sub(r"[.\s]+", "", text.casefold())
+
+
+def _section_bounds(blocks: list[OCRBlock], height: int) -> tuple[float, float]:
+    heading_bottom = [
+        block[8] for block in blocks
+        if _normalize_ocr_text(block[9]) in OCR_SECTION_HEADINGS
+    ]
+    ending_top = [
+        block[7] for block in blocks
+        if _normalize_ocr_text(block[9]) in OCR_SECTION_ENDINGS
+    ]
+    return (
+        max(heading_bottom, default=0),
+        min(ending_top, default=height),
     )
 
 
@@ -291,7 +317,7 @@ def _calculate_split_x(subject_blocks: list[OCRBlock], width: int) -> float:
     largest_gap, gap_index = max(gaps)
     if largest_gap < width * 0.12:
         return width * 0.99
-    return max(0, starts[gap_index + 1] - 15)
+    return max(0, starts[gap_index + 1] - 10)
 
 
 def _subject_text_right(subject: OCRBlock) -> float:
@@ -330,8 +356,13 @@ def _recognize_grade_crop(
     width: int,
     height: int,
 ) -> tuple[str, int, int, int, int] | None:
-    x_end = split_x if subject[0] else width * 0.99
-    x_left = round(_subject_text_right(subject))
+    if subject[0]:
+        x_end = split_x
+        column_width = x_end
+    else:
+        x_end = width * 0.99
+        column_width = x_end - split_x
+    x_left = round(x_end - column_width * 0.28)
     x_right = round(x_end)
     if x_right <= x_left:
         return None
@@ -341,7 +372,7 @@ def _recognize_grade_crop(
     if crop.shape[0] > 4 and crop.shape[1] > 4:
         crop = crop[2:-2, 2:-2]
     try:
-        result = engine.ocr(crop, det=False, rec=True)
+        result = engine.ocr(_prepare_recognizer_crop(crop), det=False, rec=True)
     except Exception:
         logger.exception(
             "OCR-Fallback für Fach %r fehlgeschlagen (Crop %s).",
@@ -379,8 +410,40 @@ def _recognize_grade_crop(
         if recognized_text is not None:
             break
     if recognized_text is None:
-        recognized_text = "----"
+        return None
     return recognized_text, x_left, x_right, y_top, y_bottom
+
+
+def _prepare_recognizer_crop(crop) -> object:
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    bg = cv2.GaussianBlur(gray, (31, 31), 0)
+    divided = cv2.divide(gray, bg, scale=255)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4))
+    enhanced = clahe.apply(divided)
+    return cv2.cvtColor(enhanced, cv2.COLOR_GRAY2RGB)
+
+
+def _prepare_detector_image(image) -> object:
+    lab = cv2.cvtColor(image, cv2.COLOR_RGB2LAB)
+    lightness, a_channel, b_channel = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+    lightness = clahe.apply(lightness)
+    enhanced = cv2.cvtColor(
+        cv2.merge((lightness, a_channel, b_channel)),
+        cv2.COLOR_LAB2RGB,
+    )
+    gray = cv2.cvtColor(enhanced, cv2.COLOR_RGB2GRAY)
+    divided = cv2.divide(
+        gray,
+        cv2.GaussianBlur(gray, (55, 55), 0),
+        scale=255,
+    )
+    eroded = cv2.erode(
+        divided,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2)),
+        iterations=1,
+    )
+    return cv2.cvtColor(eroded, cv2.COLOR_GRAY2RGB)
 
 
 def _group_ocr_column(

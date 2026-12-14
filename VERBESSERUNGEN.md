@@ -152,6 +152,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.33 – Hintergrunddivision im Recognizer-Crop
+
+- Der Recognizer-Crop verwendet Background-Division mit 31×31-Blur statt
+  Otsu-Thresholding.
+- Anschließend verstärkt sanftes CLAHE 2.0 mit 4×4-Kacheln den Kontrast,
+  ohne die Ziffern im dunkelgrauen Notenkasten auszuwaschen.
+
 ## Version 1.4.32 – Dynamische OCR-Spalten
 
 - Die Spaltengrenze wird aus den X-Startpunkten der Fachnamen berechnet.
@@ -162,8 +169,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 ## Version 1.4.31 – Korrigierter Noten-Fallback
 
 - Der Erkennungs-Fallback berechnet die Spaltengrenze dynamisch aus den
-  Fach-X-Startpunkten und schätzt die reine Fachbreite ohne Führungspunkte,
-  jeweils mit ±6 px Y-Puffer.
+  Fach-X-Startpunkten und schneidet nur den rechten 28-%-Streifen jeder
+  Spalte aus, jeweils mit ±6 px Y-Puffer.
+- Der Recognizer-Crop nutzt Background-Division mit 31×31-Blur und sanftes
+  CLAHE 2.0 mit 4×4-Kacheln, ohne binäres Thresholding. Leere Ergebnisse
+  werden nicht blind als `----` ausgegeben.
+- Der Crop wird nur für gemischte Fachzeilen innerhalb der
+  Überschrift-/Bemerkungsgrenzen angewendet.
 - Der Crop wird am Rand bereinigt und mit `det=False, rec=True` nachgelesen.
 - Crop-Koordinaten und Recognizer-Ergebnis werden für die Fehlersuche
   protokolliert.

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
 import cv2
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
@@ -199,8 +200,6 @@ def prepare_report_image(content: bytes) -> bytes:
     try:
         with Image.open(io.BytesIO(content)) as source:
             rgb = ImageOps.exif_transpose(source).convert("RGB")
-        import numpy as np
-
         image = np.asarray(rgb)
         longest_side = max(image.shape[:2])
         scale = REPORT_IMAGE_TARGET_DIMENSION / longest_side
@@ -211,28 +210,9 @@ def prepare_report_image(content: bytes) -> bytes:
             )
             image = cv2.resize(image, target_size, interpolation=cv2.INTER_LANCZOS4)
 
-        lab = cv2.cvtColor(image, cv2.COLOR_RGB2LAB)
-        lightness, a_channel, b_channel = cv2.split(lab)
-        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-        lightness = clahe.apply(lightness)
-        enhanced = cv2.cvtColor(
-            cv2.merge((lightness, a_channel, b_channel)),
-            cv2.COLOR_LAB2RGB,
-        )
-        gray = cv2.cvtColor(enhanced, cv2.COLOR_RGB2GRAY)
-        divided = cv2.divide(
-            gray,
-            cv2.GaussianBlur(gray, (55, 55), 0),
-            scale=255,
-        )
-        eroded = cv2.erode(
-            divided,
-            np.ones((2, 2), np.uint8),
-            iterations=1,
-        )
         success, png = cv2.imencode(
             ".png",
-            cv2.cvtColor(eroded, cv2.COLOR_GRAY2BGR),
+            cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
         )
         if not success:
             raise ValueError("PNG-Ausgabe konnte nicht erzeugt werden.")
