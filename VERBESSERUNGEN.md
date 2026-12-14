@@ -152,6 +152,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.34 – Rahmenzeichen im Recognizer-Crop
+
+- Rahmenartefakte und Gedankenstriche werden vor der Notenprüfung bereinigt.
+- Nicht erkannte, aber nicht-leere Rohtexte werden als Debug-Ausgabe
+  zurückgegeben und auf Warning-Level protokolliert.
+
 ## Version 1.4.33 – Hintergrunddivision im Recognizer-Crop
 
 - Der Recognizer-Crop verwendet Background-Division mit 31×31-Blur statt
@@ -169,8 +175,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 ## Version 1.4.31 – Korrigierter Noten-Fallback
 
 - Der Erkennungs-Fallback berechnet die Spaltengrenze dynamisch aus den
-  Fach-X-Startpunkten und schneidet nur den rechten 28-%-Streifen jeder
+  Fach-X-Startpunkten und schneidet nur den rechten 30-%-Streifen jeder
   Spalte aus, jeweils mit ±6 px Y-Puffer.
+- Die Rückgabe von `det=False, rec=True` wird sowohl als flaches
+  `[(text, conf)]` als auch als verschachtelte Liste ausgewertet.
+- Rahmenzeichen und Gedankenstriche werden vor der Notenprüfung bereinigt;
+  nicht erkannte, aber nicht-leere Rohtexte werden sichtbar protokolliert.
 - Der Recognizer-Crop nutzt Background-Division mit 31×31-Blur und sanftes
   CLAHE 2.0 mit 4×4-Kacheln, ohne binäres Thresholding. Leere Ergebnisse
   werden nicht blind als `----` ausgegeben.

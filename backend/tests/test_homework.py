@@ -227,7 +227,7 @@ def test_ocr_falls_back_to_recognizer_for_missing_grades(caplog):
         "Deutsch | 3\nMusik | 1\nMathematik | 2\nSport | ----"
     )
     assert "OCR-Fallback Fach='Deutsch' Crop=(32,0,45,16)" in caplog.text
-    assert "OCR-Fallback Fach='Mathematik' Crop=(84,0,99,16)" in caplog.text
+    assert "OCR-Fallback Fach='Mathematik' Crop=(83,0,99,16)" in caplog.text
     assert "Ergebnis=" in caplog.text
 
 
@@ -247,7 +247,7 @@ def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
     assert homework._recognize_columns_sync(Engine(), _png()) == "2\n----\nDeutsch"
 
 
-def test_ocr_fallback_outputs_dashes_for_empty_recognizer_result():
+def test_ocr_fallback_ignores_empty_recognizer_result():
     class Engine:
         def ocr(self, image, cls=None, det=None, rec=None):
             if det is False and rec is True:
@@ -259,7 +259,77 @@ def test_ocr_fallback_outputs_dashes_for_empty_recognizer_result():
     assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == "Deutsch"
 
 
-def test_ocr_fallback_ignores_uppercase_and_section_boundaries():
+def test_recognizer_text_handles_flat_and_boxed_results():
+    assert homework._extract_recognizer_text(("3", 0.99)) == "3"
+    assert homework._extract_recognizer_text([[(0, 0), (1, 1)], ("2", 0.98)]) == "2"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("|3|", "3"),
+        ("[1]", "1"),
+        ("3]", "3"),
+        ("1)", "1"),
+        ("—", "-"),
+        ("–_", "-"),
+    ],
+)
+def test_recognizer_crop_cleans_frame_artifacts_and_returns_raw_text(raw, expected):
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            return [[(raw, 0.99)]]
+
+    subject = (True, 5, 15, 10, "Deutsch", 10, 60, 0, 10, "Deutsch")
+    image = __import__("numpy").zeros((100, 200, 3), dtype="uint8")
+
+    result = homework._recognize_grade_crop(
+        Engine(),
+        image,
+        subject,
+        100,
+        200,
+        100,
+    )
+
+    assert result[0] == expected
+
+
+def test_recognizer_crop_returns_unrecognized_nonempty_text():
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            return [[("[Rahmen]", 0.99)]]
+
+    subject = (True, 5, 15, 10, "Deutsch", 10, 60, 0, 10, "Deutsch")
+    image = __import__("numpy").zeros((100, 200, 3), dtype="uint8")
+
+    result = homework._recognize_grade_crop(
+        Engine(),
+        image,
+        subject,
+        100,
+        200,
+        100,
+    )
+
+    assert result[0] == "Rahmen"
+
+
+def test_ocr_fallback_does_not_swallow_recognizer_errors():
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                raise RuntimeError("Recognizer fehlgeschlagen")
+            return [[
+                ([(5, 0), (30, 0), (30, 10), (5, 10)], ("Deutsch........", 0.99)),
+            ]]
+
+    with pytest.raises(RuntimeError, match="Recognizer fehlgeschlagen"):
+        homework._recognize_columns_sync(Engine(), _png(100, 100))
+
+
+def test_ocr_fallback_ignores_uppercase_and_section_boundaries(caplog):
+    caplog.set_level(logging.INFO)
     class Engine:
         def __init__(self):
             self.calls = 0
@@ -280,6 +350,31 @@ def test_ocr_fallback_ignores_uppercase_and_section_boundaries():
         "PFLICHTUNTERRICHT\nEnglisch | 3\nENGLISCH\nBEMERKUNGEN"
     )
     assert engine.calls == 1
+    assert "OCR-Fallback Fach='Englisch'" in caplog.text
+
+
+def test_recognizer_crop_has_horizontal_context():
+    captured = {}
+
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            captured["width"] = image.shape[1]
+            return [[("3", 0.99)]]
+
+    subject = (True, 5, 15, 10, "Deutsch", 10, 60, 0, 10, "Deutsch")
+    image = __import__("numpy").zeros((100, 200, 3), dtype="uint8")
+
+    result = homework._recognize_grade_crop(
+        Engine(),
+        image,
+        subject,
+        100,
+        200,
+        100,
+    )
+
+    assert captured["width"] == 30
+    assert result[0] == "3"
 
 
 def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():

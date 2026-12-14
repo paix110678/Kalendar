@@ -362,25 +362,15 @@ def _recognize_grade_crop(
     else:
         x_end = width * 0.99
         column_width = x_end - split_x
-    x_left = round(x_end - column_width * 0.28)
+    x_left = round(x_end - column_width * 0.30)
     x_right = round(x_end)
     if x_right <= x_left:
         return None
     y_top = max(0, round(subject[7] - 6))
     y_bottom = min(height, round(subject[8] + 6))
     crop = image[y_top:y_bottom, x_left:x_right]
-    if crop.shape[0] > 4 and crop.shape[1] > 4:
-        crop = crop[2:-2, 2:-2]
-    try:
-        result = engine.ocr(_prepare_recognizer_crop(crop), det=False, rec=True)
-    except Exception:
-        logger.exception(
-            "OCR-Fallback für Fach %r fehlgeschlagen (Crop %s).",
-            subject[4],
-            (x_left, y_top, x_right, y_bottom),
-        )
-        return None
-    logger.info(
+    result = engine.ocr(_prepare_recognizer_crop(crop), det=False, rec=True)
+    logger.warning(
         "OCR-Fallback Fach=%r Crop=(%d,%d,%d,%d) Ergebnis=%r",
         subject[4],
         x_left,
@@ -393,25 +383,39 @@ def _recognize_grade_crop(
     for page in result or []:
         candidates = (
             [page]
-            if isinstance(page, (tuple, list))
-            and len(page) >= 2
+            if isinstance(page, (tuple, list)) and page
             and isinstance(page[0], str)
             else page or []
         )
         for item in candidates:
-            if not isinstance(item, (tuple, list)) or not item:
+            text = _extract_recognizer_text(item)
+            if text is None:
                 continue
-            text = item[0]
-            if isinstance(text, str):
-                cleaned = text.strip()
-                if _is_grade_value(cleaned):
-                    recognized_text = cleaned
-                    break
+            cleaned = re.sub(r"[.\s|\[\]()/\\]+", "", text)
+            cleaned = re.sub(r"[—–_]+", "-", cleaned)
+            if cleaned:
+                recognized_text = cleaned
+                break
         if recognized_text is not None:
             break
     if recognized_text is None:
         return None
     return recognized_text, x_left, x_right, y_top, y_bottom
+
+
+def _extract_recognizer_text(item) -> str | None:
+    if not isinstance(item, (tuple, list)) or not item:
+        return None
+    if isinstance(item[0], str):
+        return item[0]
+    if (
+        len(item) > 1
+        and isinstance(item[1], (tuple, list))
+        and item[1]
+        and isinstance(item[1][0], str)
+    ):
+        return item[1][0]
+    return None
 
 
 def _prepare_recognizer_crop(crop) -> object:

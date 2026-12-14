@@ -292,11 +292,13 @@ account-owned sport data. Family backups include the encrypted entries.
 Certificate OCR runs locally with PaddleOCR and German recognition. It uses
 `det_limit_side_len=1920` and low DBNet thresholds for isolated grades and
 dashes. If a detected subject name has no grade beside it, the backend crops
-the right 28% of the detected column and runs recognition-only OCR
+the right 30% of the detected column and runs recognition-only OCR
 (`det=False, rec=True`). The crop uses background division with a 31×31 blur,
 then soft CLAHE 2.0 with 4×4 tiles and no binary threshold. It has a ±6 px
-Y-buffer and does not use the eroded detector image. Empty recognizer results
-are not converted to a grade. Text blocks are split by the detected
+Y-buffer and does not use the eroded detector image. Recognizer results are read from both flat and boxed PaddleOCR formats.
+Frame artifacts and dash variants are cleaned before validation; nonempty
+unknown text is logged as raw debug output. Empty results are not converted
+to a grade. Text blocks are split by the detected
 subject-start gap and emitted left column first, then right column. The backend
 Docker image installs PaddleOCR and PaddlePaddle.
 Sport and recipe OCR
