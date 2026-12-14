@@ -315,6 +315,13 @@ def _has_grade_block(
     split_x: float,
     width: int,
 ) -> bool:
+    return _find_grade_block(subject, blocks) is not None
+
+
+def _find_grade_block(
+    subject: OCRBlock,
+    blocks: list[OCRBlock],
+) -> OCRBlock | None:
     y_tolerance = subject[3] * 0.6
     for block in blocks:
         if block[0] != subject[0] or block is subject:
@@ -325,8 +332,8 @@ def _has_grade_block(
             continue
         if abs(block[1] - subject[1]) > y_tolerance:
             continue
-        return True
-    return False
+        return block
+    return None
 
 
 def _recognize_grade_crop(
@@ -341,14 +348,18 @@ def _recognize_grade_crop(
         x_end = split_x
         column_width = x_end
     else:
-        x_end = width * 0.99
+        x_end = width * 0.98
         column_width = x_end - split_x
-    x_left = round(x_end - column_width * 0.30)
-    x_right = round(x_end)
+    if subject[0]:
+        x_left = round(x_end - column_width * 0.16)
+        x_right = round(x_end - 4)
+    else:
+        x_left = round(x_end - column_width * 0.16)
+        x_right = round(x_end)
     if x_right <= x_left:
         return None
-    y_top = max(0, round(subject[7] - 6))
-    y_bottom = min(height, round(subject[8] + 6))
+    y_top = max(0, round(subject[7] - 3))
+    y_bottom = min(height, round(subject[8] + 3))
     crop = image[y_top:y_bottom, x_left:x_right]
     result = engine.ocr(_prepare_recognizer_crop(crop), det=False, rec=True)
     logger.warning(
@@ -374,7 +385,7 @@ def _recognize_grade_crop(
                 continue
             cleaned = re.sub(r"[.\s|\[\]()/\\]+", "", text)
             cleaned = re.sub(r"[—–_]+", "-", cleaned)
-            if cleaned:
+            if _is_grade_value(cleaned):
                 recognized_text = cleaned
                 break
         if recognized_text is not None:
@@ -447,10 +458,20 @@ def _group_ocr_column(
         else:
             lines.append([block])
 
-    return [
-        " | ".join(block[4] for block in sorted(line, key=lambda item: item[2]))
-        for line in lines
-    ]
+    formatted_lines: list[str] = []
+    for line in lines:
+        subjects = [block for block in line if _is_subject_name(block[4])]
+        if subjects:
+            for subject in sorted(subjects, key=lambda item: item[2]):
+                grade = _find_grade_block(subject, line)
+                formatted_lines.append(
+                    f"{subject[4]}: {grade[4]}" if grade else subject[4]
+                )
+        else:
+            formatted_lines.append(
+                " | ".join(block[4] for block in sorted(line, key=lambda item: item[2]))
+            )
+    return formatted_lines
 
 
 async def recognize(engine, content: bytes) -> str:

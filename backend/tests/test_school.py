@@ -359,7 +359,7 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
     async def stream_ollama(prompt, *, json_schema):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel ist null richtig" in prompt
-        assert "Fach | Wert" in prompt
+        assert "Fach: Wert" in prompt
         assert "echtes JSON null" in prompt
         assert "Oberstufenpunkte 00 bis 15" in prompt
         assert (

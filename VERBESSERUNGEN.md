@@ -152,6 +152,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.36 – Strikte OCR-Notenwerte
+
+- `_recognize_grade_crop` übernimmt nur gültige Noten oder Striche und
+  verwirft Kauderwelsch.
+- Der Noten-Crop ist auf 16 % der Spaltenbreite begrenzt und nutzt ±3 px
+  Y-Puffer; Fachzeilen werden als `Fach: Note` ausgegeben.
+
 ## Version 1.4.35 – Strikte Notenprüfung im OCR
 
 - Eine vorhandene Note wird nur in derselben Spalte, rechts vom Fach und auf
@@ -181,8 +188,8 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 ## Version 1.4.31 – Korrigierter Noten-Fallback
 
 - Der Erkennungs-Fallback berechnet die Spaltengrenze dynamisch aus den
-  Fach-X-Startpunkten und schneidet nur den rechten 30-%-Streifen jeder
-  Spalte aus, jeweils mit ±6 px Y-Puffer.
+  Fach-X-Startpunkten und schneidet nur den rechten 16-%-Streifen jeder
+  Spalte aus, jeweils mit ±3 px Y-Puffer.
 - Die Rückgabe von `det=False, rec=True` wird sowohl als flaches
   `[(text, conf)]` als auch als verschachtelte Liste ausgewertet.
 - Der Fallback wird unabhängig von Überschriften-Positionen für gemischte

@@ -203,7 +203,7 @@ def test_ocr_detects_one_column_and_groups_a_grade_on_the_same_line(monkeypatch)
             ]]
 
     assert homework._recognize_columns_sync(Engine(), _png()) == (
-        "Deutsch | 3\nMusik | ----"
+        "Deutsch: 3\nMusik: ----"
     )
 
 
@@ -224,10 +224,10 @@ def test_ocr_falls_back_to_recognizer_for_missing_grades(caplog):
             ]]
 
     assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == (
-        "Deutsch | 3\nMusik | 1\nMathematik | 2\nSport | ----"
+        "Deutsch: 3\nMusik: 1\nMathematik: 2\nSport: ----"
     )
-    assert "OCR-Fallback Fach='Deutsch' Crop=(32,0,45,16)" in caplog.text
-    assert "OCR-Fallback Fach='Mathematik' Crop=(83,0,99,16)" in caplog.text
+    assert "OCR-Fallback Fach='Deutsch' Crop=(38,0,41,13)" in caplog.text
+    assert "OCR-Fallback Fach='Mathematik' Crop=(90,0,98,13)" in caplog.text
     assert "Ergebnis=" in caplog.text
     assert "Prüfe Fach 'Deutsch' (has_grade=False, split_x=45.0)" in caplog.text
 
@@ -334,7 +334,7 @@ def test_recognizer_crop_cleans_frame_artifacts_and_returns_raw_text(raw, expect
     assert result[0] == expected
 
 
-def test_recognizer_crop_returns_unrecognized_nonempty_text():
+def test_recognizer_crop_rejects_unrecognized_nonempty_text():
     class Engine:
         def ocr(self, image, cls=None, det=None, rec=None):
             return [[("[Rahmen]", 0.99)]]
@@ -351,7 +351,7 @@ def test_recognizer_crop_returns_unrecognized_nonempty_text():
         100,
     )
 
-    assert result[0] == "Rahmen"
+    assert result is None
 
 
 def test_ocr_fallback_does_not_swallow_recognizer_errors():
@@ -386,7 +386,7 @@ def test_ocr_fallback_is_independent_of_heading_position(caplog):
 
     engine = Engine()
     assert homework._recognize_columns_sync(engine, _png(100, 100)) == (
-        "PFLICHTUNTERRICHT\nEnglisch | 3\nENGLISCH\nBEMERKUNGEN"
+        "PFLICHTUNTERRICHT\nEnglisch: 3\nENGLISCH\nBEMERKUNGEN"
     )
     assert engine.calls == 1
     assert "OCR-Fallback Fach='Englisch'" in caplog.text
@@ -412,8 +412,23 @@ def test_recognizer_crop_has_horizontal_context():
         100,
     )
 
-    assert captured["width"] == 30
+    assert captured["width"] == 12
     assert result[0] == "3"
+
+
+def test_subjects_on_the_same_line_are_not_concatenated():
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                return [[]]
+            return [[
+                ([(5, 0), (15, 0), (15, 10), (5, 10)], ("Deutsch", 0.99)),
+                ([(10, 0), (20, 0), (20, 10), (10, 10)], ("Mathematik", 0.99)),
+            ]]
+
+    assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == (
+        "Deutsch\nMathematik"
+    )
 
 
 def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():
