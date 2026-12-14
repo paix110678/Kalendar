@@ -229,6 +229,7 @@ def test_ocr_falls_back_to_recognizer_for_missing_grades(caplog):
     assert "OCR-Fallback Fach='Deutsch' Crop=(32,0,45,16)" in caplog.text
     assert "OCR-Fallback Fach='Mathematik' Crop=(83,0,99,16)" in caplog.text
     assert "Ergebnis=" in caplog.text
+    assert "Prüfe Fach 'Deutsch' (has_grade=False, split_x=45.0)" in caplog.text
 
 
 def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
@@ -262,6 +263,44 @@ def test_ocr_fallback_ignores_empty_recognizer_result():
 def test_recognizer_text_handles_flat_and_boxed_results():
     assert homework._extract_recognizer_text(("3", 0.99)) == "3"
     assert homework._extract_recognizer_text([[(0, 0), (1, 1)], ("2", 0.98)]) == "2"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Kunst", True),
+        ("Textiles Gestalten", True),
+        ("Darstellendes Spiel", True),
+        ("PFLICHTUNTERRICHT", False),
+        ("Schuljahr 2025/2026", False),
+        ("Versäumte Unterrichtstage: 2", False),
+        ("Im Fach Biologie wird viel gelernt", False),
+        ("AB", False),
+        ("A" * 31, False),
+    ],
+)
+def test_subject_name_filter_uses_general_layout_rules(text, expected):
+    assert homework._is_subject_name(text) is expected
+
+
+def test_has_grade_block_requires_strict_same_column_position():
+    subject = (True, 5, 15, 10, "Deutsch", 5, 30, 0, 10, "Deutsch")
+    blocks = [
+        subject,
+        (False, 5, 55, 10, "3", 55, 60, 0, 10, "3"),
+        (True, 5, 35, 10, "3", 35, 40, 0, 10, "3"),
+    ]
+
+    assert homework._has_grade_block(subject, blocks, 50, 100) is True
+
+    blocks[2] = (True, 5, 35, 10, "PFLICHTUNTERRICHT", 35, 60, 0, 10, "PFLICHTUNTERRICHT")
+    assert homework._has_grade_block(subject, blocks, 50, 100) is False
+
+    blocks[2] = (True, 5, 20, 10, "3", 20, 25, 0, 10, "3")
+    assert homework._has_grade_block(subject, blocks, 50, 100) is False
+
+    blocks[2] = (True, 25, 35, 10, "3", 35, 40, 0, 10, "3")
+    assert homework._has_grade_block(subject, blocks, 50, 100) is False
 
 
 @pytest.mark.parametrize(
@@ -328,7 +367,7 @@ def test_ocr_fallback_does_not_swallow_recognizer_errors():
         homework._recognize_columns_sync(Engine(), _png(100, 100))
 
 
-def test_ocr_fallback_ignores_uppercase_and_section_boundaries(caplog):
+def test_ocr_fallback_is_independent_of_heading_position(caplog):
     caplog.set_level(logging.INFO)
     class Engine:
         def __init__(self):
@@ -339,7 +378,7 @@ def test_ocr_fallback_ignores_uppercase_and_section_boundaries(caplog):
                 self.calls += 1
                 return [[("3", 0.99)]]
             return [[
-                ([(5, 0), (30, 0), (30, 10), (5, 10)], ("PFLICHTUNTERRICHT", 0.99)),
+                ([(55, 0), (80, 0), (80, 10), (55, 10)], ("PFLICHTUNTERRICHT", 0.99)),
                 ([(5, 20), (30, 20), (30, 30), (5, 30)], ("Englisch", 0.99)),
                 ([(5, 40), (30, 40), (30, 50), (5, 50)], ("ENGLISCH", 0.99)),
                 ([(5, 60), (30, 60), (30, 70), (5, 70)], ("BEMERKUNGEN", 0.99)),

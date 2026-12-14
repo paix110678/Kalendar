@@ -152,6 +152,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.35 – Strikte Notenprüfung im OCR
+
+- Eine vorhandene Note wird nur in derselben Spalte, rechts vom Fach und auf
+  gleicher Y-Höhe akzeptiert.
+- Die Fachprüfung protokolliert `has_grade` und `split_x` auf Warning-Level.
+
 ## Version 1.4.34 – Rahmenzeichen im Recognizer-Crop
 
 - Rahmenartefakte und Gedankenstriche werden vor der Notenprüfung bereinigt.
@@ -179,14 +185,16 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
   Spalte aus, jeweils mit ±6 px Y-Puffer.
 - Die Rückgabe von `det=False, rec=True` wird sowohl als flaches
   `[(text, conf)]` als auch als verschachtelte Liste ausgewertet.
+- Der Fallback wird unabhängig von Überschriften-Positionen für gemischte
+  Fachzeilen mit 3–30 Zeichen ausgelöst; Ziffern, Doppelpunkt und
+  mehrwortige Fußzeilen werden ausgeschlossen.
+- Eine vorhandene Note wird nur in derselben Spalte, rechts vom Fach und auf
+  gleicher Y-Höhe akzeptiert; die Fachprüfung protokolliert `has_grade`.
 - Rahmenzeichen und Gedankenstriche werden vor der Notenprüfung bereinigt;
   nicht erkannte, aber nicht-leere Rohtexte werden sichtbar protokolliert.
 - Der Recognizer-Crop nutzt Background-Division mit 31×31-Blur und sanftes
   CLAHE 2.0 mit 4×4-Kacheln, ohne binäres Thresholding. Leere Ergebnisse
   werden nicht blind als `----` ausgegeben.
-- Der Crop wird nur für gemischte Fachzeilen innerhalb der
-  Überschrift-/Bemerkungsgrenzen angewendet.
-- Der Crop wird am Rand bereinigt und mit `det=False, rec=True` nachgelesen.
 - Crop-Koordinaten und Recognizer-Ergebnis werden für die Fehlersuche
   protokolliert.
 

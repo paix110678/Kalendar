@@ -22,8 +22,6 @@ MAX_OCR_TEXT = 20_000
 MAX_WAITING_REQUESTS = 1
 ALLOWED_IMAGE_TYPES = {"image/jpeg": "JPEG", "image/png": "PNG"}
 OCRBlock = tuple[bool, float, float, float, str, float, float, float, float, str]
-OCR_SECTION_HEADINGS = {"pflichtunterricht", "wahlpflichtunterricht", "fächer"}
-OCR_SECTION_ENDINGS = {"bemerkungen", "arbeitsverhalten", "fehltage"}
 MODE_INSTRUCTIONS = {
     "explain": "Erkläre die Aufgabe und die nötigen Begriffe verständlich, ohne unnötige Fachsprache.",
     "solve": "Löse die Aufgabe Schritt für Schritt und begründe die Schritte. Nenne das Ergebnis am Ende.",
@@ -212,11 +210,15 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
     ]
     detected_blocks = list(blocks)
     subject_blocks = [block for block in detected_blocks if _is_subject_name(block[4])]
-    section_start, section_end = _section_bounds(detected_blocks, height)
     for subject in subject_blocks:
-        if subject[7] < section_start or subject[8] > section_end:
-            continue
-        if _has_grade_block(subject, detected_blocks, split_x, width):
+        has_grade = _has_grade_block(subject, detected_blocks, split_x, width)
+        logger.warning(
+            "Prüfe Fach %r (has_grade=%s, split_x=%.1f)",
+            subject[4],
+            has_grade,
+            split_x,
+        )
+        if has_grade:
             continue
         fallback = _recognize_grade_crop(
             engine,
@@ -269,36 +271,16 @@ def _is_grade_value(text: str) -> bool:
 
 
 def _is_subject_name(text: str) -> bool:
-    normalized = text.casefold().strip()
+    normalized = text.strip()
     if _is_grade_value(text):
         return False
+    words = re.findall(r"\w+", normalized)
     return (
-        len(normalized) > 4
+        3 <= len(normalized) <= 30
         and not text.isupper()
-        and normalized not in {
-            "pflichtunterricht",
-            "arbeitsverhalten",
-            "bemerkungen",
-        }
-    )
-
-
-def _normalize_ocr_text(text: str) -> str:
-    return re.sub(r"[.\s]+", "", text.casefold())
-
-
-def _section_bounds(blocks: list[OCRBlock], height: int) -> tuple[float, float]:
-    heading_bottom = [
-        block[8] for block in blocks
-        if _normalize_ocr_text(block[9]) in OCR_SECTION_HEADINGS
-    ]
-    ending_top = [
-        block[7] for block in blocks
-        if _normalize_ocr_text(block[9]) in OCR_SECTION_ENDINGS
-    ]
-    return (
-        max(heading_bottom, default=0),
-        min(ending_top, default=height),
+        and ":" not in normalized
+        and not re.search(r"\d", normalized)
+        and len(words) <= 3
     )
 
 
@@ -333,18 +315,17 @@ def _has_grade_block(
     split_x: float,
     width: int,
 ) -> bool:
-    column_end = split_x if subject[0] else width * 0.99
-    tolerance = max(subject[3], 1) / 2 + 5
-    subject_text_right = _subject_text_right(subject)
+    y_tolerance = subject[3] * 0.6
     for block in blocks:
         if block[0] != subject[0] or block is subject:
             continue
         if not _is_grade_value(block[4]):
             continue
-        if abs(block[1] - subject[1]) > tolerance:
+        if block[5] <= subject[6]:
             continue
-        if subject_text_right <= block[2] < column_end:
-            return True
+        if abs(block[1] - subject[1]) > y_tolerance:
+            continue
+        return True
     return False
 
 
