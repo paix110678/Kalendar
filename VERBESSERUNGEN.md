@@ -152,6 +152,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.28 – Optimierte Bildgröße für Tesseract
+
+- Zeugnisbilder werden vor der OCR auf eine längste Seite von 1400–1800 px
+  normiert; kleine Bilder werden hochskaliert und große verkleinert.
+- Die Übergabe an Tesseract erfolgt als JPEG mit 90 % Qualität.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte

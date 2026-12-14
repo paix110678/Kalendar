@@ -246,6 +246,17 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     assert len(recognized_images) == 1
 
 
+def test_report_image_is_upscaled_to_the_minimum_ocr_resolution():
+    source = io.BytesIO()
+    Image.new("RGB", (700, 500), "white").save(source, format="PNG")
+
+    prepared = school.prepare_report_image(source.getvalue())
+
+    with Image.open(io.BytesIO(prepared)) as image:
+        assert image.format == "JPEG"
+        assert image.size == (1400, 1000)
+
+
 def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeypatch):
     db_path = tmp_path / "school-ai-retry.sqlite3"
     database.init_db(db_path)

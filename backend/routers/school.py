@@ -26,6 +26,7 @@ from security import AccountContext, check_child_profile_access, require_authent
 router = APIRouter(prefix="/api/school", tags=["School"])
 logger = logging.getLogger(__name__)
 MAX_RECOGNITION_RESPONSE_LENGTH = 12_000
+MIN_REPORT_IMAGE_DIMENSION = 1_400
 MAX_REPORT_IMAGE_DIMENSION = 1_800
 REPORT_IMAGE_JPEG_QUALITY = 90
 MAX_PENDING_REPORT_RECOGNITION_JOBS = 2
@@ -194,10 +195,21 @@ def prepare_report_image(content: bytes) -> bytes:
     try:
         with Image.open(io.BytesIO(content)) as source:
             image = ImageOps.exif_transpose(source).convert("RGB")
-            image.thumbnail(
-                (MAX_REPORT_IMAGE_DIMENSION, MAX_REPORT_IMAGE_DIMENSION),
-                Image.Resampling.LANCZOS,
-            )
+            longest_side = max(image.size)
+            if longest_side > MAX_REPORT_IMAGE_DIMENSION:
+                image.thumbnail(
+                    (MAX_REPORT_IMAGE_DIMENSION, MAX_REPORT_IMAGE_DIMENSION),
+                    Image.Resampling.LANCZOS,
+                )
+            elif longest_side < MIN_REPORT_IMAGE_DIMENSION:
+                scale = MIN_REPORT_IMAGE_DIMENSION / longest_side
+                image = image.resize(
+                    (
+                        max(1, round(image.width * scale)),
+                        max(1, round(image.height * scale)),
+                    ),
+                    Image.Resampling.LANCZOS,
+                )
             output = io.BytesIO()
             image.save(output, format="JPEG", quality=REPORT_IMAGE_JPEG_QUALITY)
             return output.getvalue()
