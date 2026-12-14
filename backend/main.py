@@ -118,9 +118,9 @@ async def lifespan(_: FastAPI):
     }:
         try:
             homework_ocr = await asyncio.to_thread(homework_service.create_ocr_engine)
-            logger.info("PaddleOCR für die Hausaufgabenhilfe ist bereit.")
+            logger.info("PaddleOCR für lokale OCR ist bereit.")
         except Exception:
-            logger.exception("PaddleOCR konnte nicht initialisiert werden; Hausaufgabenhilfe bleibt nicht verfügbar.")
+            logger.exception("PaddleOCR konnte nicht initialisiert werden; lokale OCR bleibt nicht verfügbar.")
     app.state.homework_ocr = homework_ocr
     weather_task = asyncio.create_task(hourly_weather_cron_task())
     reset_log_cleanup_task = asyncio.create_task(weekly_password_reset_log_cleanup_task())

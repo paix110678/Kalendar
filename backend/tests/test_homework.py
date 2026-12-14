@@ -76,6 +76,23 @@ def test_ocr_extracts_only_recognized_lines(monkeypatch):
     assert homework._recognize_sync(Engine(), _png()) == "Mathematik\n2 + 2 = ?"
 
 
+def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(asarray=lambda image: image))
+
+    class Engine:
+        def ocr(self, image, cls):
+            return [[
+                ([(12, 0), (18, 0), (18, 2), (12, 2)], ("Rechts oben", 0.99)),
+                ([(0, 4), (6, 4), (6, 6), (0, 6)], ("Links unten", 0.98)),
+                ([(0, 0), (6, 0), (6, 2), (0, 2)], ("Links oben", 0.97)),
+                ([(12, 4), (18, 4), (18, 6), (12, 6)], ("Rechts unten", 0.96)),
+            ]]
+
+    assert homework._recognize_columns_sync(Engine(), _png()) == (
+        "Links oben\nLinks unten\nRechts oben\nRechts unten"
+    )
+
+
 def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():
     prompt = homework.build_prompt("Mathematik", "solve", "Bitte langsam erklären", "2 + 2 = ?")
     assert "Schritt für Schritt" in prompt

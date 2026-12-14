@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 import database
 import homework
-from ocr import read_image, recognize_bytes
+from ocr import read_image
 from private_data import private_data_cipher
 from fixed_agents import FIXED_REPORT_AGENT_PROMPT
 from routers.ai_agents import load_fixed_report_agent_prompt
@@ -403,11 +403,11 @@ def _update_report_recognition_job(
             job.error = error
 
 
-async def _process_report_ocr_job(job_id: str, image: bytes) -> None:
+async def _process_report_ocr_job(job_id: str, image: bytes, engine) -> None:
     try:
         _update_report_recognition_job(job_id, status="processing")
         prepared_image = await asyncio.to_thread(prepare_report_image, image)
-        ocr_text = await recognize_bytes(prepared_image)
+        ocr_text = await homework.recognize_columns(engine, prepared_image)
         _update_report_recognition_job(
             job_id,
             status="ocr_complete",
@@ -482,6 +482,13 @@ async def recognize_report(
     finally:
         conn.close()
 
+    engine = getattr(request.app.state, "homework_ocr", None)
+    if engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Die lokale Texterkennung ist nicht verfügbar.",
+        )
+
     _prune_report_recognition_jobs()
     with _report_recognition_jobs_lock:
         pending = sum(
@@ -505,7 +512,7 @@ async def recognize_report(
             _report_recognition_jobs.pop(job_id, None)
         raise
 
-    task = asyncio.create_task(_process_report_ocr_job(job_id, image))
+    task = asyncio.create_task(_process_report_ocr_job(job_id, image, engine))
     _report_recognition_tasks.add(task)
     task.add_done_callback(_report_recognition_tasks.discard)
     return JSONResponse(

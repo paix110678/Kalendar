@@ -118,6 +118,63 @@ def _recognize_sync(engine, content: bytes) -> str:
     return recognized
 
 
+def _recognize_columns_sync(engine, content: bytes) -> str:
+    import numpy as np
+
+    with Image.open(io.BytesIO(content)) as source:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+        result = engine.ocr(np.asarray(image), cls=False)
+
+    blocks: list[tuple[bool, float, float, str]] = []
+    midpoint = image.width / 2
+    for page in result or []:
+        for item in page or []:
+            if (
+                len(item) < 2
+                or not isinstance(item[0], (tuple, list))
+                or not isinstance(item[1], (tuple, list))
+                or not item[1]
+            ):
+                continue
+            points = item[0]
+            text = item[1][0]
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or not isinstance(points, (tuple, list))
+                or len(points) < 2
+            ):
+                continue
+            x_coordinates = [
+                point[0] for point in points
+                if isinstance(point, (tuple, list)) and len(point) >= 2
+            ]
+            y_coordinates = [
+                point[1] for point in points
+                if isinstance(point, (tuple, list)) and len(point) >= 2
+            ]
+            if not x_coordinates or not y_coordinates:
+                continue
+            center_x = sum(x_coordinates) / len(x_coordinates)
+            center_y = sum(y_coordinates) / len(y_coordinates)
+            blocks.append((center_x < midpoint, center_y, center_x, text.strip()))
+
+    left = sorted(
+        (block for block in blocks if block[0]),
+        key=lambda block: (block[1], block[2]),
+    )
+    right = sorted(
+        (block for block in blocks if not block[0]),
+        key=lambda block: (block[1], block[2]),
+    )
+    recognized = "\n".join(block[3] for block in left + right)
+    if not recognized:
+        raise HomeworkServiceError("Auf dem Foto wurde kein Text erkannt.")
+    if len(recognized) > MAX_OCR_TEXT:
+        recognized = recognized[:MAX_OCR_TEXT]
+    return recognized
+
+
 async def recognize(engine, content: bytes) -> str:
     task = asyncio.create_task(asyncio.to_thread(_recognize_sync, engine, content))
     try:
@@ -130,6 +187,21 @@ async def recognize(engine, content: bytes) -> str:
         raise
     except Exception:
         logger.exception("Lokale Texterkennung für die Hausaufgabenhilfe fehlgeschlagen.")
+        raise HomeworkServiceError("Die lokale Texterkennung ist fehlgeschlagen.") from None
+
+
+async def recognize_columns(engine, content: bytes) -> str:
+    task = asyncio.create_task(asyncio.to_thread(_recognize_columns_sync, engine, content))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        try:
+            await asyncio.shield(task)
+        except Exception:
+            logger.exception("Spalten-Texterkennung lief nach einem Clientabbruch mit einem Fehler aus.")
+        raise
+    except Exception:
+        logger.exception("Lokale Spalten-Texterkennung fehlgeschlagen.")
         raise HomeworkServiceError("Die lokale Texterkennung ist fehlgeschlagen.") from None
 
 

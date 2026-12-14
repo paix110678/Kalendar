@@ -272,10 +272,10 @@ account linked to the report's child profile; guests cannot access it.
 Certificate photos are previewed in the browser, then resized to at most
 1800 pixels on the longest edge and JPEG-compressed at 90% quality before upload.
 The backend normalizes the longest edge to 1400–1800 pixels and JPEG-compresses
-it at 90% quality before Tesseract runs. Recognition
+it at 90% quality before PaddleOCR runs. Recognition
 is submitted as a short `202 Accepted` request; the client polls a protected
 job-status endpoint while the local model runs. The backend first converts the
-photo to text with Tesseract and exposes that OCR text for review. Only after
+photo to text with PaddleOCR and exposes that OCR text for review. Only after
 the user explicitly starts the KI step does the backend send the text to the
 local Ollama model. A failed KI step keeps the OCR text available so the user
 can update the prompt and retry. The extracted fields are returned for review
@@ -288,10 +288,12 @@ profile when that profile is opened. Guests cannot use the sport area. Deleting
 a child profile removes its sport data; deleting an account removes its
 account-owned sport data. Family backups include the encrypted entries.
 
-OCR runs locally with Tesseract and the German language data (`deu`). The
-backend Docker image installs both. For a non-Docker setup install Tesseract
-with German language data and make `tesseract` available on the backend's
-PATH. Photos are processed in memory and are not intentionally saved. The
+Certificate OCR runs locally with PaddleOCR and German recognition. The
+backend Docker image installs PaddleOCR and PaddlePaddle. Sport and recipe OCR
+use Tesseract with the German language data (`deu`); the backend Docker image
+installs both. For a non-Docker setup install the matching OCR dependencies and
+make `tesseract` available on the backend's PATH. Photos are processed in memory
+and are not intentionally saved. The
 included frontend proxy disables request and response buffering for school, sport,
 and recipe requests; any additional reverse proxy must also be configured not to write
 these requests or responses to disk. Sport screenshots from different providers are read as

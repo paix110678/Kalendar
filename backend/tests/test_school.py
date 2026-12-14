@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
@@ -149,8 +150,13 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     original_image = image.getvalue()
     inference_started = asyncio.Event()
     release_inference = asyncio.Event()
+    recognized_engine = object()
 
     class Request:
+        app = SimpleNamespace(
+            state=SimpleNamespace(homework_ocr=recognized_engine),
+        )
+
         async def stream(self):
             yield original_image
 
@@ -175,14 +181,15 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
         await release_inference.wait()
         yield recognized_json
 
-    async def recognize_bytes(image):
+    async def recognize_columns(engine, image):
+        assert engine is recognized_engine
         with Image.open(io.BytesIO(image)) as prepared:
             assert prepared.format == "JPEG"
             assert prepared.size == (1800, 1200)
         recognized_images.append(image)
         return "Grundschule Am Park\nDeutsch 2"
 
-    monkeypatch.setattr(school, "recognize_bytes", recognize_bytes)
+    monkeypatch.setattr(school.homework, "recognize_columns", recognize_columns)
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     with database.use_database_file(db_path):
         conn = database.get_db_connection()
@@ -263,12 +270,17 @@ def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeyp
     monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
     image = io.BytesIO()
     Image.new("RGB", (100, 100), "white").save(image, format="PNG")
+    recognized_engine = object()
 
     class Request:
+        app = SimpleNamespace(
+            state=SimpleNamespace(homework_ocr=recognized_engine),
+        )
+
         async def stream(self):
             yield image.getvalue()
 
-    async def recognize_bytes(_image):
+    async def recognize_columns(_engine, _image):
         return "Grundschule\nDeutsch 2"
 
     calls = 0
@@ -287,7 +299,7 @@ def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeyp
         assert "Neuer Zeugnis-Prompt" in prompt
         yield recognized_json
 
-    monkeypatch.setattr(school, "recognize_bytes", recognize_bytes)
+    monkeypatch.setattr(school.homework, "recognize_columns", recognize_columns)
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     with database.use_database_file(db_path):
         conn = database.get_db_connection()
