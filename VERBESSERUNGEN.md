@@ -152,10 +152,18 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.32 – Dynamische OCR-Spalten
+
+- Die Spaltengrenze wird aus den X-Startpunkten der Fachnamen berechnet.
+- Führungspunkte werden vor der Textbreiten-Schätzung entfernt.
+- Der Noten-Crop reicht vom geschätzten Fachende bis zur dynamischen
+  Spaltengrenze; leere oder punktige Ergebnisse werden als `----` ausgegeben.
+
 ## Version 1.4.31 – Korrigierter Noten-Fallback
 
-- Der Erkennungs-Fallback verwendet feste Notenfelder: 36–50 % für die linke
-  und 84–98 % für die rechte Spalte, jeweils mit ±6 px Y-Puffer.
+- Der Erkennungs-Fallback berechnet die Spaltengrenze dynamisch aus den
+  Fach-X-Startpunkten und schätzt die reine Fachbreite ohne Führungspunkte,
+  jeweils mit ±6 px Y-Puffer.
 - Der Crop wird am Rand bereinigt und mit `det=False, rec=True` nachgelesen.
 - Crop-Koordinaten und Recognizer-Ergebnis werden für die Fehlersuche
   protokolliert.

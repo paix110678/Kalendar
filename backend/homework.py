@@ -20,6 +20,7 @@ MAX_IMAGE_PIXELS = 20_000_000
 MAX_OCR_TEXT = 20_000
 MAX_WAITING_REQUESTS = 1
 ALLOWED_IMAGE_TYPES = {"image/jpeg": "JPEG", "image/png": "PNG"}
+OCRBlock = tuple[bool, float, float, float, str, float, float, float, float, str]
 MODE_INSTRUCTIONS = {
     "explain": "Erkläre die Aufgabe und die nötigen Begriffe verständlich, ohne unnötige Fachsprache.",
     "solve": "Löse die Aufgabe Schritt für Schritt und begründe die Schritte. Nenne das Ergebnis am Ende.",
@@ -134,7 +135,7 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
     width = image_array.shape[1]
     height = image_array.shape[0]
     midpoint = width / 2
-    blocks: list[tuple[bool, float, float, float, str, float, float, float, float]] = []
+    blocks: list[OCRBlock] = []
     for page in result or []:
         for item in page or []:
             if (
@@ -145,17 +146,17 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
             ):
                 continue
             points = item[0]
-            text = item[1][0]
+            raw_text = item[1][0]
             confidence = item[1][1] if len(item[1]) > 1 else None
             if (
-                not isinstance(text, str)
-                or not text.strip()
+                not isinstance(raw_text, str)
+                or not raw_text.strip()
                 or not isinstance(points, (tuple, list))
                 or len(points) < 2
             ):
                 continue
-            text = text.strip()
-            if re.fullmatch(r"\.+", text):
+            text = _clean_subject_name(raw_text)
+            if not text or re.fullmatch(r"\.+", text):
                 continue
             is_special = bool(re.fullmatch(r"(?:[1-6]|-+)", text))
             if not is_special and (
@@ -186,18 +187,39 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
                 max(x_coordinates),
                 min(y_coordinates),
                 max(y_coordinates),
+                raw_text,
             ))
 
+    subject_blocks = [block for block in blocks if _is_subject_name(block[4])]
+    split_x = _calculate_split_x(subject_blocks, width)
+    blocks = [
+        (
+            block[2] < split_x,
+            block[1],
+            block[2],
+            block[3],
+            block[4],
+            block[5],
+            block[6],
+            block[7],
+            block[8],
+            block[9],
+        )
+        for block in blocks
+    ]
     detected_blocks = list(blocks)
     subject_blocks = [block for block in detected_blocks if _is_subject_name(block[4])]
-    has_two_columns = bool(
-        any(block[0] for block in subject_blocks)
-        and any(not block[0] for block in subject_blocks)
-    )
     for subject in subject_blocks:
-        if _has_grade_block(subject, detected_blocks, midpoint, width):
+        if _has_grade_block(subject, detected_blocks, split_x, width):
             continue
-        fallback = _recognize_grade_crop(engine, image_array, subject, width, height)
+        fallback = _recognize_grade_crop(
+            engine,
+            image_array,
+            subject,
+            split_x,
+            width,
+            height,
+        )
         if fallback:
             grade, x_left, x_right, y_top, y_bottom = fallback
             blocks.append((
@@ -210,9 +232,10 @@ def _recognize_columns_sync(engine, content: bytes) -> str:
                 x_right,
                 y_top,
                 y_bottom,
+                grade,
             ))
 
-    if has_two_columns:
+    if split_x < width * 0.99:
         columns = (
             [block for block in blocks if block[0]],
             [block for block in blocks if not block[0]],
@@ -244,7 +267,7 @@ def _is_subject_name(text: str) -> bool:
     if _is_grade_value(text):
         return False
     return (
-        len(normalized) > 3
+        len(normalized) > 4
         and normalized not in {
             "pflichtunterricht",
             "arbeitsverhalten",
@@ -253,14 +276,40 @@ def _is_subject_name(text: str) -> bool:
     )
 
 
+def _clean_subject_name(text: str) -> str:
+    return re.sub(r"\.+$", "", text).strip()
+
+
+def _calculate_split_x(subject_blocks: list[OCRBlock], width: int) -> float:
+    starts = sorted(block[5] for block in subject_blocks)
+    if len(starts) < 2:
+        return width * 0.99
+    gaps = [
+        (starts[index + 1] - starts[index], index)
+        for index in range(len(starts) - 1)
+    ]
+    largest_gap, gap_index = max(gaps)
+    if largest_gap < width * 0.12:
+        return width * 0.99
+    return max(0, starts[gap_index + 1] - 15)
+
+
+def _subject_text_right(subject: OCRBlock) -> float:
+    raw_length = max(len(subject[9]), 1)
+    box_width = max(subject[6] - subject[5], 1)
+    average_character_width = box_width / raw_length
+    return subject[5] + len(subject[4]) * average_character_width
+
+
 def _has_grade_block(
-    subject: tuple[bool, float, float, float, str, float, float, float, float],
-    blocks: list[tuple[bool, float, float, float, str, float, float, float, float]],
-    midpoint: float,
+    subject: OCRBlock,
+    blocks: list[OCRBlock],
+    split_x: float,
     width: int,
 ) -> bool:
-    column_end = midpoint if subject[0] else width
+    column_end = split_x if subject[0] else width * 0.99
     tolerance = max(subject[3], 1) / 2 + 5
+    subject_text_right = _subject_text_right(subject)
     for block in blocks:
         if block[0] != subject[0] or block is subject:
             continue
@@ -268,7 +317,7 @@ def _has_grade_block(
             continue
         if abs(block[1] - subject[1]) > tolerance:
             continue
-        if subject[6] <= block[2] < column_end:
+        if subject_text_right <= block[2] < column_end:
             return True
     return False
 
@@ -276,16 +325,16 @@ def _has_grade_block(
 def _recognize_grade_crop(
     engine,
     image,
-    subject: tuple[bool, float, float, float, str, float, float, float, float],
+    subject: OCRBlock,
+    split_x: float,
     width: int,
     height: int,
 ) -> tuple[str, int, int, int, int] | None:
-    if subject[0]:
-        x_left = round(width * 0.36)
-        x_right = round(width * 0.50)
-    else:
-        x_left = round(width * 0.84)
-        x_right = round(width * 0.98)
+    x_end = split_x if subject[0] else width * 0.99
+    x_left = round(_subject_text_right(subject))
+    x_right = round(x_end)
+    if x_right <= x_left:
+        return None
     y_top = max(0, round(subject[7] - 6))
     y_bottom = min(height, round(subject[8] + 6))
     crop = image[y_top:y_bottom, x_left:x_right]
@@ -309,6 +358,7 @@ def _recognize_grade_crop(
         y_bottom,
         result,
     )
+    recognized_text = None
     for page in result or []:
         candidates = (
             [page]
@@ -321,15 +371,22 @@ def _recognize_grade_crop(
             if not isinstance(item, (tuple, list)) or not item:
                 continue
             text = item[0]
-            if isinstance(text, str) and _is_grade_value(text):
-                return text.strip(), x_left, x_right, y_top, y_bottom
-    return None
+            if isinstance(text, str):
+                cleaned = text.strip()
+                if _is_grade_value(cleaned):
+                    recognized_text = cleaned
+                    break
+        if recognized_text is not None:
+            break
+    if recognized_text is None:
+        recognized_text = "----"
+    return recognized_text, x_left, x_right, y_top, y_bottom
 
 
 def _group_ocr_column(
-    blocks: list[tuple[bool, float, float, float, str, float, float, float, float]],
+    blocks: list[OCRBlock],
 ) -> list[str]:
-    lines: list[list[tuple[bool, float, float, float, str, float, float, float, float]]] = []
+    lines: list[list[OCRBlock]] = []
     for block in sorted(blocks, key=lambda item: (item[1], item[2])):
         if not lines:
             lines.append([block])

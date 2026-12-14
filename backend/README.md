@@ -292,10 +292,11 @@ account-owned sport data. Family backups include the encrypted entries.
 Certificate OCR runs locally with PaddleOCR and German recognition. It uses
 `det_limit_side_len=1920` and low DBNet thresholds for isolated grades and
 dashes. If a detected subject name has no grade beside it, the backend crops
-the grade area and runs recognition-only OCR (`det=False, rec=True`). The fallback crop uses the last 22% of each column
-(36–50% or 84–98% of the image width) with a ±6 px Y-buffer. Text blocks are
-split strictly by the image midpoint and emitted left column first, then right
-column. The backend Docker image installs PaddleOCR and PaddlePaddle.
+the grade area and runs recognition-only OCR (`det=False, rec=True`). The fallback crop starts at the estimated right edge of
+the subject name (excluding trailing dots) and ends at the dynamically detected
+column boundary, with a ±6 px Y-buffer. Text blocks are split by the detected
+subject-start gap and emitted left column first, then right column. The backend
+Docker image installs PaddleOCR and PaddlePaddle.
 Sport and recipe OCR
 use Tesseract with the German language data (`deu`); the backend Docker image
 installs both. For a non-Docker setup install the matching OCR dependencies and

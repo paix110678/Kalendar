@@ -30,9 +30,9 @@ def _actor(db_path: Path, role: str = "adult", profile_id: int | None = None) ->
     )
 
 
-def _png() -> bytes:
+def _png(width: int = 20, height: int = 10) -> bytes:
     buffer = io.BytesIO()
-    Image.new("RGB", (20, 10), "white").save(buffer, format="PNG")
+    Image.new("RGB", (width, height), "white").save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -101,14 +101,15 @@ def test_ocr_sorts_blocks_by_columns_and_reading_order(monkeypatch):
             if det is False and rec is True:
                 return [[]]
             return [[
-                ([(12, 0), (18, 0), (18, 2), (12, 2)], ("Rechts oben", 0.99)),
-                ([(0, 4), (6, 4), (6, 6), (0, 6)], ("Links unten", 0.98)),
-                ([(0, 0), (6, 0), (6, 2), (0, 2)], ("Links oben", 0.97)),
-                ([(12, 4), (18, 4), (18, 6), (12, 6)], ("Rechts unten", 0.96)),
+                ([(55, 0), (80, 0), (80, 10), (55, 10)], ("Rechts oben", 0.99)),
+                ([(5, 20), (30, 20), (30, 30), (5, 30)], ("Links unten", 0.98)),
+                ([(5, 0), (30, 0), (30, 10), (5, 10)], ("Links oben", 0.97)),
+                ([(55, 20), (80, 20), (80, 30), (55, 30)], ("Rechts unten", 0.96)),
             ]]
 
-    assert homework._recognize_columns_sync(Engine(), _png()) == (
-        "Links oben\nLinks unten\nRechts oben\nRechts unten"
+    assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == (
+        "Links oben | ----\nLinks unten | ----\n"
+        "Rechts oben | ----\nRechts unten | ----"
     )
 
 
@@ -139,17 +140,17 @@ def test_ocr_falls_back_to_recognizer_for_missing_grades(caplog):
             if det is False and rec is True:
                 return [[(next(self.fallback_texts), 0.99)]]
             return [[
-                ([(0, 0), (6, 0), (6, 2), (0, 2)], ("Deutsch", 0.99)),
-                ([(12, 0), (18, 0), (18, 2), (12, 2)], ("Mathematik", 0.99)),
-                ([(0, 4), (6, 4), (6, 6), (0, 6)], ("Musik", 0.98)),
-                ([(12, 4), (18, 4), (18, 6), (12, 6)], ("Sport", 0.98)),
+                ([(5, 0), (30, 0), (30, 10), (5, 10)], ("Deutsch........", 0.99)),
+                ([(55, 0), (80, 0), (80, 10), (55, 10)], ("Mathematik........", 0.99)),
+                ([(5, 20), (30, 20), (30, 30), (5, 30)], ("Musik", 0.98)),
+                ([(55, 20), (80, 20), (80, 30), (55, 30)], ("Sport", 0.98)),
             ]]
 
-    assert homework._recognize_columns_sync(Engine(), _png()) == (
+    assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == (
         "Deutsch | 3\nMusik | 1\nMathematik | 2\nSport | ----"
     )
-    assert "OCR-Fallback Fach='Deutsch' Crop=(7,0,10,8)" in caplog.text
-    assert "OCR-Fallback Fach='Mathematik' Crop=(17,0,20,8)" in caplog.text
+    assert "OCR-Fallback Fach='Deutsch' Crop=(17,0,40,16)" in caplog.text
+    assert "OCR-Fallback Fach='Mathematik' Crop=(69,0,99,16)" in caplog.text
     assert "Ergebnis=" in caplog.text
 
 
@@ -166,7 +167,19 @@ def test_ocr_filters_dots_but_keeps_digits_and_dashes(monkeypatch):
                 ([(0, 8), (2, 8), (2, 9), (0, 9)], ("Deutsch", 0.99)),
             ]]
 
-    assert homework._recognize_columns_sync(Engine(), _png()) == "2\n----\nDeutsch"
+    assert homework._recognize_columns_sync(Engine(), _png()) == "2\n----\nDeutsch | ----"
+
+
+def test_ocr_fallback_outputs_dashes_for_empty_recognizer_result():
+    class Engine:
+        def ocr(self, image, cls=None, det=None, rec=None):
+            if det is False and rec is True:
+                return [[]]
+            return [[
+                ([(5, 0), (30, 0), (30, 10), (5, 10)], ("Deutsch........", 0.99)),
+            ]]
+
+    assert homework._recognize_columns_sync(Engine(), _png(100, 100)) == "Deutsch | ----"
 
 
 def test_prompt_uses_selected_mode_and_marks_ocr_as_untrusted():
