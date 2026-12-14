@@ -29,8 +29,7 @@ async def read_image(request: Request) -> bytes:
     return bytes(image)
 
 
-async def recognize_image(request: Request) -> dict:
-    image = await read_image(request)
+async def recognize_bytes(image: bytes) -> str:
     try:
         result = await asyncio.to_thread(
             subprocess.run,
@@ -52,4 +51,9 @@ async def recognize_image(request: Request) -> dict:
         raise HTTPException(status_code=422, detail="Auf dem Foto wurde kein Text erkannt.")
     if len(text) > 30000:
         raise HTTPException(status_code=422, detail="Der erkannte Text ist zu lang.")
-    return {"text": text}
+    return text
+
+
+async def recognize_image(request: Request) -> dict:
+    image = await read_image(request)
+    return {"text": await recognize_bytes(image)}

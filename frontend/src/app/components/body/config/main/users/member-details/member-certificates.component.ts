@@ -41,6 +41,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   gradeSuggestions: (string | null)[] = [];
   ungradedSubjects: boolean[] = [];
   recognizedJson = '';
+  recognizedText = '';
   photoPreviewOpen = false;
   photoPreparing = false;
   private loadVersion = 0;
@@ -231,6 +232,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
         }
         if (job.status === 'processing') {
           this.recognitionMessage = 'Die lokale KI wertet das Zeugnisfoto aus …';
+          if (job.ocr_text) this.recognizedText = job.ocr_text;
           return;
         }
         if (job.status === 'error') {
@@ -285,6 +287,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
     this.ungradedSubjects = extraction.subjects.map((subject) => !subject.grade?.trim());
     this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
+    this.recognizedText = extraction.ocr_text;
     return true;
   }
 
@@ -402,6 +405,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.gradeSuggestions = [];
     this.ungradedSubjects = [];
     this.recognizedJson = '';
+    this.recognizedText = '';
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

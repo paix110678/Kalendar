@@ -27,6 +27,7 @@ describe('MemberCertificatesComponent', () => {
     title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
     subjects: [{ name: 'Deutsch', grade: '2' }],
     raw_json: '{"school_name":"Grundschule Am Park","subjects":[{"name":"Deutsch","grade":"2"}]}',
+    ocr_text: 'Grundschule Am Park\nDeutsch 2',
   };
   const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
     job_id: 'recognition-job', status: 'queued',
@@ -213,7 +214,11 @@ describe('MemberCertificatesComponent', () => {
     createReport.mockReturnValue(persistence);
     recognitionJob
       .mockReturnValueOnce(of({ job_id: 'recognition-job', status: 'queued' }))
-      .mockReturnValueOnce(of({ job_id: 'recognition-job', status: 'processing' }))
+      .mockReturnValueOnce(of({
+        job_id: 'recognition-job',
+        status: 'processing',
+        ocr_text: 'Mathematik 1',
+      }))
       .mockReturnValueOnce(of({
         job_id: 'recognition-job',
         status: 'complete',
@@ -221,6 +226,7 @@ describe('MemberCertificatesComponent', () => {
           title: 'Grundschule · 2. Halbjahr · 2025/2026',
           subjects: [{ name: 'Mathematik', grade: '1' }],
           raw_json: '{"subjects":[{"name":"Mathematik","grade":"1"}]}',
+          ocr_text: 'Mathematik 1',
         },
       }));
     component.newReport();
@@ -247,6 +253,10 @@ describe('MemberCertificatesComponent', () => {
     expect(component.recognitionMessage).toContain('wartet auf die lokale KI');
     await vi.advanceTimersByTimeAsync(2000);
     expect(component.recognitionMessage).toContain('wertet das Zeugnisfoto aus');
+    expect(component.recognizedText).toBe('Mathematik 1');
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('OCR-Text');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Mathematik 1');
     await vi.advanceTimersByTimeAsync(2000);
     expect(component.processingStage).toBeNull();
     expect(component.editing?.title).toBe('Grundschule · 2. Halbjahr · 2025/2026');
@@ -293,6 +303,7 @@ describe('MemberCertificatesComponent', () => {
           { name: 'Textiles Gestalten', grade: null },
         ],
         raw_json: '{"subjects":[{"name":"Informatik","grade":null},{"name":"Sport","grade":"1"},{"name":"Textiles Gestalten","grade":null}]}',
+        ocr_text: 'Informatik\nSport 1\nTextiles Gestalten',
       },
     }));
     const component = fixture.componentInstance;

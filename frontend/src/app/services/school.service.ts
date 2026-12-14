@@ -22,12 +22,14 @@ export interface SchoolReportRecognition {
   title: string;
   subjects: Array<{ name: string; grade: string | null }>;
   raw_json: string;
+  ocr_text: string;
 }
 
 export interface SchoolReportRecognitionJob {
   job_id: string;
   status: 'queued' | 'processing' | 'complete' | 'error';
   result?: SchoolReportRecognition;
+  ocr_text?: string;
   error?: string;
 }
 

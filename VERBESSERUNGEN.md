@@ -135,6 +135,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Die unveränderte JSON-Ausgabe der lokalen KI wird nach der Erkennung unter
   dem Zeugnisformular angezeigt, damit Zensurzuordnungen nachvollziehbar sind.
 
+## Version 1.4.26 – OCR-Text vor der Zeugnis-KI
+
+- Die Zeugnis-Erkennung wandelt das Foto zuerst lokal mit Tesseract in Text um.
+- Der OCR-Text wird während der Verarbeitung sichtbar ausgegeben und danach
+  an die lokale KI übergeben.
+- Die KI erhält nur den OCR-Text und keine Bilddaten; die Roh-JSON-Ausgabe
+  bleibt zur Prüfung sichtbar.
+
 ## Version 1.4.18 – Foto-Uploadstatus und Größenlimit
 
 - Die Vokabelbewertung zeigt Upload, Annahme und Warteschlange als getrennte
