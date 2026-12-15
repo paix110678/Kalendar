@@ -152,6 +152,15 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Ein KI-Fehler lässt den OCR-Text sichtbar und ermöglicht einen erneuten
   KI-Start mit dem aktuell gespeicherten Prompt.
 
+## Version 1.4.37 – Moondream für Zeugnisse
+
+- Die Zeugnis-Erkennung läuft direkt über das lokale Moondream-Vision-Modell,
+  ohne OCR-Zwischentext.
+- Das Modell wird mit `keep_alive=0` nach der Antwort entladen; die
+  Standard-KI bleibt für andere Aufgaben erhalten.
+- Das Angular-Frontend bietet einen manuellen Zuschnitt mit 800 px Breite,
+  JPEG und 85 % Qualität.
+
 ## Version 1.4.36 – Strikte OCR-Notenwerte
 
 - `_recognize_grade_crop` übernimmt nur gültige Noten oder Striche und

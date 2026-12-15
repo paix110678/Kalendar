@@ -2,7 +2,6 @@ import asyncio
 import io
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
@@ -11,7 +10,6 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import database
-import homework
 import ocr
 from routers import school
 from security import AccountContext
@@ -141,22 +139,15 @@ def test_removing_profile_also_removes_its_school_data(tmp_path, monkeypatch):
             conn.close()
 
 
-def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path, monkeypatch):
+def test_recognition_uses_moondream_image_and_requires_authorized_profile(tmp_path, monkeypatch):
     db_path = tmp_path / "school-photo.sqlite3"
     database.init_db(db_path)
     monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
     image = io.BytesIO()
     Image.new("RGB", (2400, 1600), "white").save(image, format="PNG")
     original_image = image.getvalue()
-    inference_started = asyncio.Event()
-    release_inference = asyncio.Event()
-    recognized_engine = object()
 
     class Request:
-        app = SimpleNamespace(
-            state=SimpleNamespace(homework_ocr=recognized_engine),
-        )
-
         async def stream(self):
             yield original_image
 
@@ -173,24 +164,15 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
         ],
     })
 
-    async def stream_ollama(prompt, *, json_schema):
+    async def generate_moondream(image, prompt, json_schema):
         assert saved_prompt in prompt
-        assert "<ocr_text>\nGrundschule Am Park\nDeutsch 2\n</ocr_text>" in prompt
+        assert "beigefügte Zeugnisfoto" in prompt
         assert json_schema == school.RecognizedSchoolReport.model_json_schema()
-        inference_started.set()
-        await release_inference.wait()
-        yield recognized_json
-
-    async def recognize_columns(engine, image):
-        assert engine is recognized_engine
-        with Image.open(io.BytesIO(image)) as prepared:
-            assert prepared.format == "PNG"
-            assert prepared.size == (1600, 1067)
+        assert image == original_image
         recognized_images.append(image)
-        return "Grundschule Am Park\nDeutsch 2"
+        return recognized_json
 
-    monkeypatch.setattr(school.homework, "recognize_columns", recognize_columns)
-    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
     with database.use_database_file(db_path):
         conn = database.get_db_connection()
         conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
@@ -210,25 +192,6 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
             assert accepted_body["status"] == "queued"
             queued = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
             assert json.loads(queued.body)["status"] == "queued"
-            await asyncio.wait_for(asyncio.gather(*list(school._report_recognition_tasks)), timeout=1)
-            ocr_complete = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
-            assert json.loads(ocr_complete.body) == {
-                "job_id": job_id,
-                "status": "ocr_complete",
-                "ocr_text": "Grundschule Am Park\nDeutsch 2",
-            }
-            assert not inference_started.is_set()
-
-            accepted_ai = await school.analyze_report(10, job_id, actor(db_path, "child", 10))
-            assert accepted_ai.status_code == 202
-            await asyncio.wait_for(inference_started.wait(), timeout=1)
-            processing = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
-            assert json.loads(processing.body) == {
-                "job_id": job_id,
-                "status": "processing",
-                "ocr_text": "Grundschule Am Park\nDeutsch 2",
-            }
-            release_inference.set()
             await asyncio.gather(*list(school._report_recognition_tasks))
             complete = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
             assert json.loads(complete.body) == {
@@ -242,7 +205,6 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
                         {"name": "Kunst", "grade": None},
                     ],
                     "raw_json": recognized_json,
-                    "ocr_text": "Grundschule Am Park\nDeutsch 2",
                 },
             }
             with pytest.raises(HTTPException) as error:
@@ -253,92 +215,13 @@ def test_recognition_uses_resized_image_and_requires_authorized_profile(tmp_path
     assert len(recognized_images) == 1
 
 
-def test_report_image_is_scaled_to_the_target_ocr_resolution():
+def test_report_image_is_kept_in_memory():
     source = io.BytesIO()
     Image.new("RGB", (700, 500), "white").save(source, format="PNG")
 
     prepared = school.prepare_report_image(source.getvalue())
 
-    with Image.open(io.BytesIO(prepared)) as image:
-        assert image.format == "PNG"
-        assert image.size == (1600, 1143)
-
-
-def test_ai_error_keeps_ocr_text_and_retry_uses_updated_prompt(tmp_path, monkeypatch):
-    db_path = tmp_path / "school-ai-retry.sqlite3"
-    database.init_db(db_path)
-    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    image = io.BytesIO()
-    Image.new("RGB", (100, 100), "white").save(image, format="PNG")
-    recognized_engine = object()
-
-    class Request:
-        app = SimpleNamespace(
-            state=SimpleNamespace(homework_ocr=recognized_engine),
-        )
-
-        async def stream(self):
-            yield image.getvalue()
-
-    async def recognize_columns(_engine, _image):
-        return "Grundschule\nDeutsch 2"
-
-    calls = 0
-    recognized_json = json.dumps({
-        "school_name": "Grundschule",
-        "school_year": None,
-        "semester": None,
-        "subjects": [{"name": "Deutsch", "grade": "2"}],
-    })
-
-    async def stream_ollama(prompt, *, json_schema):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise homework.HomeworkServiceError("KI nicht erreichbar")
-        assert "Neuer Zeugnis-Prompt" in prompt
-        yield recognized_json
-
-    monkeypatch.setattr(school.homework, "recognize_columns", recognize_columns)
-    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    with database.use_database_file(db_path):
-        conn = database.get_db_connection()
-        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
-        conn.commit()
-        conn.close()
-
-    async def run():
-        with database.use_database_file(db_path):
-            accepted = await school.recognize_report(10, Request(), actor(db_path, "child", 10))
-            job_id = json.loads(accepted.body)["job_id"]
-            await asyncio.gather(*list(school._report_recognition_tasks))
-
-            await school.analyze_report(10, job_id, actor(db_path, "child", 10))
-            await asyncio.gather(*list(school._report_recognition_tasks))
-            failed = json.loads(
-                school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10)).body
-            )
-            assert failed["status"] == "error"
-            assert failed["ocr_text"] == "Grundschule\nDeutsch 2"
-
-            conn = database.get_db_connection()
-            conn.execute(
-                "UPDATE ai_agents SET system_prompt = ? WHERE id = -1",
-                ("Neuer Zeugnis-Prompt",),
-            )
-            conn.commit()
-            conn.close()
-
-            await school.analyze_report(10, job_id, actor(db_path, "child", 10))
-            await asyncio.gather(*list(school._report_recognition_tasks))
-            complete = json.loads(
-                school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10)).body
-            )
-            assert complete["status"] == "complete"
-            assert complete["result"]["ocr_text"] == "Grundschule\nDeutsch 2"
-
-    asyncio.run(run())
-    assert calls == 2
+    assert prepared == source.getvalue()
 
 
 def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monkeypatch):
@@ -356,20 +239,19 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
         ],
     })
 
-    async def stream_ollama(prompt, *, json_schema):
+    async def generate_moondream(image, prompt, json_schema):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel ist null richtig" in prompt
-        assert "Fach: Wert" in prompt
         assert "echtes JSON null" in prompt
         assert "Oberstufenpunkte 00 bis 15" in prompt
         assert (
             "Rate oder erfinde nichts."
             in json_schema["$defs"]["RecognizedSubject"]["properties"]["grade"]["description"]
         )
-        yield recognized_json
+        return recognized_json
 
-    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    result = asyncio.run(school.extract_report_details("Grundschule\nDeutsch 3"))
+    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
         "title": "1. und 2. Halbjahr",
         "subjects": [
@@ -392,11 +274,11 @@ def test_recognition_returns_subjects_even_when_all_grades_are_unknown(monkeypat
         "subjects": [{"name": "Musik", "grade": None}],
     })
 
-    async def stream_ollama(prompt, *, json_schema):
-        yield recognized_json
+    async def generate_moondream(image, prompt, json_schema):
+        return recognized_json
 
-    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    result = asyncio.run(school.extract_report_details("Grundschule\nMusik"))
+    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
         "title": "Grundschule · 1. Halbjahr · 2025/2026",
         "subjects": [{"name": "Musik", "grade": None}],
@@ -419,33 +301,33 @@ def test_fixed_grade_validation_rejects_unseen_text():
 
 
 def test_recognition_rejects_reports_without_subjects(monkeypatch):
-    async def stream_ollama(prompt, *, json_schema):
-        yield json.dumps({
+    async def generate_moondream(image, prompt, json_schema):
+        return json.dumps({
             "school_name": "Grundschule",
             "school_year": "2025/2026",
             "semester": "1. Halbjahr",
             "subjects": [],
         })
 
-    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
     with pytest.raises(HTTPException) as error:
-        asyncio.run(school.extract_report_details("Grundschule"))
+        asyncio.run(school.extract_report_details(b"image"))
     assert error.value.status_code == 422
     assert "keine Fächer erkannt" in error.value.detail
 
 
 def test_recognition_requires_at_least_one_title_field(monkeypatch):
-    async def stream_ollama(prompt, *, json_schema):
-        yield json.dumps({
+    async def generate_moondream(image, prompt, json_schema):
+        return json.dumps({
             "school_name": None,
             "school_year": None,
             "semester": None,
             "subjects": [{"name": "Deutsch", "grade": "2"}],
         })
 
-    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
     with pytest.raises(HTTPException) as error:
-        asyncio.run(school.extract_report_details("Deutsch 2"))
+        asyncio.run(school.extract_report_details(b"image"))
     assert error.value.status_code == 422
     assert "Schulname, Halbjahr oder Schuljahr" in error.value.detail
 

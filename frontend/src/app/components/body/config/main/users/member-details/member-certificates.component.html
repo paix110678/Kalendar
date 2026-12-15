@@ -6,7 +6,7 @@
         aria-label="Zeugnis hinzufügen" title="Zeugnis hinzufügen">+</button>
     }
   </div>
-  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Prüfe die Vorschau, bevor du die lokale Erkennung startest. KI-Zensuren sind nur Vorschläge: Leere Felder bleiben leer und du musst jede Zensur am Foto prüfen, bevor du sie übernimmst. Das Foto und der erkannte Rohtext werden nicht gespeichert.</p>
+  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Schneide den relevanten Zeugnisbereich zu, prüfe die Vorschau und starte danach die lokale Erkennung. KI-Zensuren sind nur Vorschläge: Leere Felder bleiben leer und du musst jede Zensur am Foto prüfen, bevor du sie übernimmst. Das Foto wird nicht gespeichert.</p>
 
   @if (error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -20,15 +20,12 @@
       </label>
       <div class="photo-actions">
         <label class="photo-button">Zeugnis fotografieren
-          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="selectPhoto($event)" [disabled]="busy || photoPreparing">
+          <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="selectPhoto($event)" [disabled]="busy">
         </label>
         <label class="photo-button">Bilddatei auswählen
-          <input type="file" accept="image/jpeg,image/png" (change)="selectPhoto($event)" [disabled]="busy || photoPreparing">
+          <input type="file" accept="image/jpeg,image/png" (change)="selectPhoto($event)" [disabled]="busy">
         </label>
       </div>
-      @if (photoPreparing) {
-        <p class="hint" role="status" aria-live="polite">Das Zeugnisfoto wird für den Upload verkleinert …</p>
-      }
       @if (selectedPhoto; as photo) {
         <div class="photo-actions">
           <p class="hint">Ausgewählt: {{ photo.name }}.</p>
@@ -38,11 +35,6 @@
       }
       @if (recognitionMessage) {
         <p class="hint" role="status" aria-live="polite">{{ recognitionMessage }}</p>
-      }
-      @if (ocrComplete && recognitionJobId) {
-        <button type="button" class="primary" (click)="startAiRecognition()" [disabled]="busy">
-          {{ aiFailed ? 'KI erneut starten' : 'Mit KI auswerten' }}
-        </button>
       }
       @if (recognizedPhotoUrl) {
         <div class="recognized-photo">
@@ -55,7 +47,7 @@
         <div class="processing-status" role="status" aria-live="polite">
           <progress aria-hidden="true"></progress>
           <span>{{ stage === 'recognizing'
-            ? (ocrComplete ? 'Die lokale KI wertet den OCR-Text aus …' : 'Das Zeugnisfoto wird lokal eingelesen …')
+            ? 'Das lokale Vision-Modell liest das Zeugnisfoto aus …'
             : 'Zeugnis wird gespeichert …' }}</span>
         </div>
       }
@@ -83,20 +75,12 @@
         </div>
       }
       <p class="hint">Fächer ohne sicher erkannte Zensur bleiben sichtbar und leer. Zum Speichern muss für jedes Fach eine Zensur eingetragen sein; nicht benotete Fächer kannst du entfernen.</p>
-      @if (recognizedText || recognizedJson) {
+      @if (recognizedJson) {
         <div class="recognition-output">
-          @if (recognizedText) {
-            <section class="recognition-text" aria-labelledby="recognition-text-heading">
-              <h6 id="recognition-text-heading">OCR-Text</h6>
-              <pre>{{ recognizedText }}</pre>
-            </section>
-          }
-          @if (recognizedJson) {
-            <section class="recognition-json" aria-labelledby="recognition-json-heading">
-              <h6 id="recognition-json-heading">JSON-Ausgabe der KI</h6>
-              <pre>{{ recognizedJson }}</pre>
-            </section>
-          }
+          <section class="recognition-json" aria-labelledby="recognition-json-heading">
+            <h6 id="recognition-json-heading">JSON-Ausgabe der KI</h6>
+            <pre>{{ recognizedJson }}</pre>
+          </section>
         </div>
       }
     </section>
@@ -126,6 +110,30 @@
           }
         </article>
       }
+    </div>
+  }
+
+  @if (cropperOpen && cropperImageFile) {
+    <div class="photo-preview-backdrop" (keydown.escape)="dismissPhotoCrop()">
+      <section class="photo-preview-dialog editor" role="dialog" aria-modal="true" aria-labelledby="photo-cropper-heading"
+        (click)="$event.stopPropagation()">
+        <h6 id="photo-cropper-heading">Zeugnisbereich zuschneiden</h6>
+        <image-cropper
+          [imageFile]="cropperImageFile"
+          [maintainAspectRatio]="false"
+          [resizeToWidth]="800"
+          [format]="'jpeg'"
+          [imageQuality]="85"
+          [output]="'blob'"
+          (imageCropped)="onImageCropped($event)"
+          (loadImageFailed)="onCropLoadFailed()">
+        </image-cropper>
+        <p>Ziehe den Rahmen nur um die Fächer und Zensuren. Das zugeschnittene Bild wird vor dem Upload auf 800 Pixel Breite skaliert.</p>
+        <div class="photo-actions">
+          <button type="button" class="secondary" (click)="dismissPhotoCrop()" autofocus>Abbrechen</button>
+          <button type="button" class="primary" (click)="confirmPhotoCrop()" [disabled]="!croppedPhoto">Zuschnitt übernehmen</button>
+        </div>
+      </section>
     </div>
   }
 

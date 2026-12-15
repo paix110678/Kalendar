@@ -103,6 +103,11 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   max-height: 58vh;
 }
 
+image-cropper {
+  display: block;
+  max-height: 58vh;
+}
+
 @media (max-width: 560px) {
   .subject-editor { grid-template-columns: 1fr; }
 }

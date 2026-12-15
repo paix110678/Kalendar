@@ -269,18 +269,13 @@ Server operators who can access the key and database can decrypt the data.
 The API limits access to family administrators/adults and the child or teen
 account linked to the report's child profile; guests cannot access it.
 
-Certificate photos are previewed in the browser, then resized to at most
-1800 pixels on the longest edge and JPEG-compressed at 90% quality before upload.
-The backend normalizes the longest edge to 1600 pixels, applies LAB/CLAHE
-contrast enhancement, background division and a small erosion, then stores a
-lossless PNG before PaddleOCR runs. Recognition
-is submitted as a short `202 Accepted` request; the client polls a protected
-job-status endpoint while the local model runs. The backend first converts the
-photo to text with PaddleOCR and exposes that OCR text for review. Only after
-the user explicitly starts the KI step does the backend send the text to the
-local Ollama model. A failed KI step keeps the OCR text available so the user
-can update the prompt and retry. The extracted fields are returned for review
-and are not saved until the user separately saves the report.
+Certificate photos are cropped in the browser, scaled to at most 800 pixels
+wide and JPEG-compressed at 85% quality before upload. Recognition is submitted
+as a short `202 Accepted` request; the client polls a protected job-status
+endpoint while the local Vision-Modell runs. The backend sends the cropped image
+only in memory to the local Moondream model, unloads it after the response
+(`keep_alive=0`) and returns extracted fields for review. The fields are not
+saved until the user separately saves the report.
 Adult sport entries belong to an account. Administrators and adults in the same family
 can also view and edit entries of child profiles, even without a child account,
 but not those of other adult accounts. A linked child or teen account can
@@ -289,27 +284,10 @@ profile when that profile is opened. Guests cannot use the sport area. Deleting
 a child profile removes its sport data; deleting an account removes its
 account-owned sport data. Family backups include the encrypted entries.
 
-Certificate OCR runs locally with PaddleOCR and German recognition. It uses
-`det_limit_side_len=1920` and low DBNet thresholds for isolated grades and
-dashes. If a detected subject line has no grade beside it, the backend crops
-the right 16% of the detected column and runs recognition-only OCR
-(`det=False, rec=True`). The crop uses background division with a 31×31 blur,
-then soft CLAHE 2.0 with 4×4 tiles and no binary threshold. It has a ±3 px
-Y-buffer and does not use the eroded detector image. Recognizer results are read from both flat and boxed PaddleOCR formats.
-Frame artifacts and dash variants are cleaned before validation; nonempty
-unknown text is logged as raw debug output. Empty results are not converted
-to a grade. A detected grade is accepted only from the same column, to the
-right of the subject, at the same Y-height and with a valid grade value.
-Fallback candidates are mixed-case text lines of 3–30 characters
-without digits or colons and with at most three words. Text blocks are split
-by the detected subject-start gap and emitted left column first, then right
-column. Each subject is formatted as `Fach: Note` when a valid grade exists.
-The backend Docker image installs PaddleOCR and PaddlePaddle.
-Sport and recipe OCR
-use Tesseract with the German language data (`deu`); the backend Docker image
-installs both. For a non-Docker setup install the matching OCR dependencies and
-make `tesseract` available on the backend's PATH. Photos are processed in memory
-and are not intentionally saved. The
+Certificate recognition runs locally with Moondream over Ollama. The backend
+uses `stream=false`, `keep_alive=0`, `temperature=0.0`, `top_p=0.1`,
+`num_ctx=512` and `num_predict=300`. Photos are processed in memory and are not
+intentionally saved. The
 included frontend proxy disables request and response buffering for school, sport,
 and recipe requests; any additional reverse proxy must also be configured not to write
 these requests or responses to disk. Sport screenshots from different providers are read as

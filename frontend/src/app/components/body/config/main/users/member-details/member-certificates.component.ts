@@ -3,10 +3,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ImageCropperComponent, ImageCroppedEvent } from 'ngx-image-cropper';
 import { EMPTY, Observable, TimeoutError, expand, finalize, switchMap, tap, timeout, timer } from 'rxjs';
 import { AdminEditorActions } from '../../../action-footer/action-footer.component';
 import { ToastService } from '../../../../../../services/toast.service';
-import { compressHomeworkPhoto } from '../../../../../../services/homework-image';
 import {
   SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportRecognitionJob, SchoolReportWritePayload,
   SchoolService,
@@ -15,7 +15,7 @@ import {
 @Component({
   selector: 'app-member-certificates',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ImageCropperComponent],
   templateUrl: './member-certificates.component.html',
   styleUrl: './member-certificates.component.css',
 })
@@ -36,34 +36,30 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   editing: SchoolReportPayload | null = null;
   editingId: number | null = null;
   selectedPhoto: File | null = null;
+  croppedPhoto: File | null = null;
   photoPreviewUrl: string | null = null;
   recognizedPhotoUrl: string | null = null;
   gradeSuggestions: (string | null)[] = [];
   ungradedSubjects: boolean[] = [];
   recognizedJson = '';
-  recognizedText = '';
-  ocrComplete = false;
-  aiFailed = false;
-  recognitionJobId: string | null = null;
+  cropperOpen = false;
+  cropperImageFile: File | null = null;
   photoPreviewOpen = false;
-  photoPreparing = false;
   private loadVersion = 0;
-  private photoVersion = 0;
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['userId'] && this.userId !== undefined) this.loadReports();
   }
 
   ngOnDestroy(): void {
-    this.photoVersion++;
-    this.photoPreparing = false;
     this.releasePhotoPreview();
     this.clearRecognitionReview();
   }
 
   @HostListener('document:keydown.escape')
   handlePreviewEscape(): void {
-    if (this.photoPreviewOpen) this.dismissPhotoPreview();
+    if (this.cropperOpen) this.dismissPhotoCrop();
+    else if (this.photoPreviewOpen) this.dismissPhotoPreview();
   }
 
   newReport(): void {
@@ -129,7 +125,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.ungradedSubjects[index] = false;
   }
 
-  async selectPhoto(event: Event): Promise<void> {
+  selectPhoto(event: Event): void {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !input.files?.length || this.busy) return;
     const file = input.files[0];
@@ -138,21 +134,38 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.error = '';
-    const version = this.photoVersion;
-    this.photoPreparing = true;
-    try {
-      const photo = await compressHomeworkPhoto(file, 1800, 8 * 1024 * 1024, 0.9);
-      if (version !== this.photoVersion) return;
-      this.selectedPhoto = photo;
-      this.photoPreviewUrl = URL.createObjectURL(photo);
-      this.photoPreviewOpen = true;
-    } catch (error) {
-      if (version === this.photoVersion) {
-        this.error = this.errorMessage(error, 'Das Zeugnisfoto konnte nicht vorbereitet werden.');
-      }
-    } finally {
-      if (version === this.photoVersion) this.photoPreparing = false;
-    }
+    this.cropperImageFile = file;
+    this.cropperOpen = true;
+  }
+
+  onImageCropped(event: ImageCroppedEvent): void {
+    if (!event.blob) return;
+    this.croppedPhoto = new File([event.blob], 'zeugnis.jpg', {
+      type: 'image/jpeg',
+      lastModified: Date.now(),
+    });
+    this.photoPreviewUrl = event.objectUrl ?? URL.createObjectURL(event.blob);
+  }
+
+  confirmPhotoCrop(): void {
+    if (!this.croppedPhoto || this.busy) return;
+    this.selectedPhoto = this.croppedPhoto;
+    this.cropperOpen = false;
+    this.cropperImageFile = null;
+    this.photoPreviewOpen = true;
+  }
+
+  dismissPhotoCrop(): void {
+    if (this.busy) return;
+    this.cropperOpen = false;
+    this.cropperImageFile = null;
+    this.croppedPhoto = null;
+    this.releasePhotoPreview();
+  }
+
+  onCropLoadFailed(): void {
+    this.error = 'Das Zeugnisfoto konnte nicht geladen werden.';
+    this.dismissPhotoCrop();
   }
 
   clearPhoto(): void {
@@ -218,10 +231,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     const version = this.loadVersion;
     this.schoolService.recognize(this.userId, photo).pipe(
       timeout({ first: 110_000 }),
-      tap(({ job_id }) => {
-        this.recognitionJobId = job_id;
-        this.recognitionMessage = 'Foto angekommen. Die OCR wurde eingereiht …';
-      }),
+      tap(() => { this.recognitionMessage = 'Foto angekommen. Die Zeugnisanalyse wurde eingereiht …'; }),
       switchMap(({ job_id }) => this.monitorRecognition(job_id)),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
@@ -233,68 +243,15 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
       next: (job) => {
         if (version !== this.loadVersion || !this.editing) return;
         if (job.status === 'queued') {
-          this.recognitionMessage = 'Foto angekommen. Die OCR wartet auf die lokale Texterkennung …';
+          this.recognitionMessage = 'Foto angekommen. Die Zeugnisanalyse wartet auf das lokale Vision-Modell …';
           return;
         }
         if (job.status === 'processing') {
-          this.recognitionMessage = 'Das Zeugnisfoto wird lokal eingelesen …';
-          return;
-        }
-        if (job.status === 'ocr_complete') {
-          if (!job.ocr_text) {
-            this.error = 'Der OCR-Text ist leer. Bitte versuche es erneut.';
-            return;
-          }
-          this.recognizedText = job.ocr_text;
-          this.ocrComplete = true;
-          this.recognitionMessage = 'OCR fertig. Prüfe den Text, bevor du die lokale KI startest.';
+          this.recognitionMessage = 'Das lokale Vision-Modell liest das Zeugnisfoto aus …';
           return;
         }
         if (job.status === 'error') {
           this.error = job.error || 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
-          return;
-        }
-      },
-      error: (error: unknown) => {
-        if (version === this.loadVersion) {
-          this.error = error instanceof TimeoutError
-            ? 'Der Server hat den Upload oder den Erkennungsstatus nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
-            : this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
-        }
-      },
-    });
-  }
-
-  startAiRecognition(): void {
-    if (!this.recognitionJobId || !this.ocrComplete || this.busy) return;
-    this.busy = true;
-    this.processingStage = 'recognizing';
-    this.aiFailed = false;
-    this.error = '';
-    this.recognitionMessage = 'Die lokale KI wertet den OCR-Text aus …';
-    this.publishEditorActions();
-    const version = this.loadVersion;
-    const jobId = this.recognitionJobId;
-    this.schoolService.analyzeRecognition(this.userId, jobId).pipe(
-      timeout({ first: 110_000 }),
-      switchMap(() => this.monitorRecognition(jobId)),
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => {
-        this.busy = false;
-        this.processingStage = null;
-        this.publishEditorActions();
-      }),
-    ).subscribe({
-      next: (job) => {
-        if (version !== this.loadVersion || !this.editing) return;
-        if (job.status === 'processing') {
-          this.recognitionMessage = 'Die lokale KI wertet den OCR-Text aus …';
-          return;
-        }
-        if (job.status === 'error') {
-          this.aiFailed = true;
-          this.error = job.error || 'Der OCR-Text konnte nicht durch die lokale KI ausgewertet werden.';
-          this.recognitionMessage = 'Der OCR-Text bleibt sichtbar. Nach einer Prompt-Änderung kannst du die KI erneut starten.';
           return;
         }
         if (job.status !== 'complete' || !job.result) {
@@ -302,20 +259,17 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
           return;
         }
         if (this.applyRecognition(job.result)) {
-          this.ocrComplete = false;
-          this.recognitionJobId = null;
+          this.selectedPhoto = null;
           this.recognizedPhotoUrl = this.photoPreviewUrl;
           this.photoPreviewUrl = null;
-          this.selectedPhoto = null;
           this.recognitionMessage = 'Erkennung fertig. Prüfe jede Zensur am Foto; KI-Vorschläge werden nicht automatisch eingetragen.';
         }
       },
       error: (error: unknown) => {
         if (version === this.loadVersion) {
-          this.aiFailed = true;
           this.error = error instanceof TimeoutError
-            ? 'Der Server hat den KI-Status nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
-            : this.errorMessage(error, 'Der OCR-Text konnte nicht durch die lokale KI ausgewertet werden.');
+            ? 'Der Server hat den Upload oder den Erkennungsstatus nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
+            : this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
         }
       },
     });
@@ -348,7 +302,6 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
     this.ungradedSubjects = extraction.subjects.map((subject) => !subject.grade?.trim());
     this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
-    this.recognizedText = extraction.ocr_text;
     return true;
   }
 
@@ -455,9 +408,10 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   private clearSelectedPhoto(): void {
-    this.photoVersion++;
-    this.photoPreparing = false;
     this.selectedPhoto = null;
+    this.croppedPhoto = null;
+    this.cropperImageFile = null;
+    this.cropperOpen = false;
     this.photoPreviewOpen = false;
     this.releasePhotoPreview();
   }
@@ -466,10 +420,6 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.gradeSuggestions = [];
     this.ungradedSubjects = [];
     this.recognizedJson = '';
-    this.recognizedText = '';
-    this.ocrComplete = false;
-    this.aiFailed = false;
-    this.recognitionJobId = null;
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

@@ -22,14 +22,12 @@ export interface SchoolReportRecognition {
   title: string;
   subjects: Array<{ name: string; grade: string | null }>;
   raw_json: string;
-  ocr_text: string;
 }
 
 export interface SchoolReportRecognitionJob {
   job_id: string;
-  status: 'queued' | 'processing' | 'ocr_complete' | 'complete' | 'error';
+  status: 'queued' | 'processing' | 'complete' | 'error';
   result?: SchoolReportRecognition;
-  ocr_text?: string;
   error?: string;
 }
 
@@ -57,13 +55,6 @@ export class SchoolService {
   recognitionJob(userId: number, jobId: string): Observable<SchoolReportRecognitionJob> {
     return this.http.get<SchoolReportRecognitionJob>(
       `${this.apiBase}/profiles/${userId}/recognize/jobs/${encodeURIComponent(jobId)}`,
-    );
-  }
-
-  analyzeRecognition(userId: number, jobId: string): Observable<SchoolReportRecognitionJob> {
-    return this.http.post<SchoolReportRecognitionJob>(
-      `${this.apiBase}/profiles/${userId}/recognize/jobs/${encodeURIComponent(jobId)}/analyze`,
-      null,
     );
   }
 

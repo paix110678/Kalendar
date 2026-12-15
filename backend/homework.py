@@ -608,6 +608,43 @@ async def stream_ollama(
         raise HomeworkServiceError("Das lokale KI-Modell ist derzeit nicht erreichbar.") from None
 
 
+async def generate_moondream(
+    image: bytes,
+    prompt: str,
+    json_schema: dict,
+) -> str:
+    base_url = _ollama_url()
+    timeout = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
+    payload = {
+        "model": "moondream",
+        "prompt": prompt,
+        "stream": False,
+        "keep_alive": 0,
+        "format": json_schema,
+        "images": [base64.b64encode(image).decode("ascii")],
+        "options": {
+            "temperature": 0.0,
+            "top_p": 0.1,
+            "num_ctx": 512,
+            "num_predict": 300,
+        },
+    }
+    try:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            response = await client.post(f"{base_url}/api/generate", json=payload)
+            if response.status_code >= 400:
+                raise HomeworkServiceError("Das lokale Vision-Modell ist derzeit nicht erreichbar.")
+            item = response.json()
+    except HomeworkServiceError:
+        raise
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        logger.warning("Verbindung zum lokalen Moondream-Dienst fehlgeschlagen.")
+        raise HomeworkServiceError("Das lokale Vision-Modell ist derzeit nicht erreichbar.") from None
+    if not isinstance(item, dict) or not isinstance(item.get("response"), str):
+        raise HomeworkServiceError("Das lokale Vision-Modell hat keine gültige Antwort geliefert.")
+    return item["response"]
+
+
 async def generate_answer(engine, content: bytes, subject: str, mode: str, hint: str, exercise: str = "") -> AsyncIterator[tuple[str, str]]:
     yield "status", "Das Foto wird lokal eingelesen."
     text = await recognize(engine, content)

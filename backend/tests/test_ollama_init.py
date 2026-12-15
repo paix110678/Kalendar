@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -14,6 +16,23 @@ def test_existing_model_is_not_downloaded():
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
         ollama_init.prepare_model(client, "gemma3:4b")
     assert paths == ["/api/tags", "/api/show"]
+
+
+def test_standard_and_moondream_models_are_prepared():
+    models = []
+
+    def handle(request):
+        if request.url.path == "/api/show":
+            models.append(request.content)
+        return httpx.Response(200, json={})
+
+    with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
+        ollama_init.prepare_models(client, "gemma3:4b")
+
+    assert [json.loads(model) for model in models] == [
+        {"model": "gemma3:4b"},
+        {"model": "moondream"},
+    ]
 
 
 def test_missing_model_is_downloaded_and_verified():
