@@ -14,8 +14,9 @@ import httpx
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from ollama_config import OLLAMA_MODEL
+
 logger = logging.getLogger(__name__)
-DEFAULT_OLLAMA_MODEL = "gemma3:4b-it-q4_K_M"
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
@@ -38,10 +39,7 @@ class HomeworkServiceError(Exception):
 
 
 def ollama_model_name() -> str:
-    model = os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL).strip()
-    if not model or len(model) > 100:
-        raise HomeworkServiceError("Das lokale KI-Modell ist nicht korrekt konfiguriert.")
-    return model
+    return OLLAMA_MODEL
 
 
 class InferenceGate:

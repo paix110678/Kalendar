@@ -759,7 +759,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     payload = json.loads(requests[1].read())
     assert payload["images"] == [base64.b64encode(b"bild").decode("ascii")]
     assert payload["format"] == schema
-    assert payload["model"] == "gemma3:4b-it-q4_K_M"
+    assert payload["model"] == "granite3.2-vision"
     assert payload["keep_alive"] == "2m"
 
     options = {
@@ -783,7 +783,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     assert certificate_payload["format"] == "json"
     assert certificate_payload["keep_alive"] == "2m"
     assert certificate_payload["options"] == options
-    assert certificate_payload["model"] == "gemma3:4b-it-q4_K_M"
+    assert certificate_payload["model"] == "granite3.2-vision"
     assert ollama_metrics == {
         "total_duration": 2_000_000_000,
         "load_duration": 400_000_000,

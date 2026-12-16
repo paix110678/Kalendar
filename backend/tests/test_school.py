@@ -218,7 +218,7 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
             "repeat_penalty": 1.15,
         }
         with Image.open(io.BytesIO(image)) as prepared_image:
-            assert prepared_image.size == (896, 896)
+            assert prepared_image.size == (600, 400)
             assert prepared_image.mode == "L"
         recognized_images.append(image)
         assert on_metrics is not None
@@ -267,10 +267,10 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
             assert telemetry["tokens_per_second"] == 20.0
             assert telemetry["system_before"] == before_system
             assert telemetry["system_after"] == after_system
-            assert telemetry["image_dimensions"]["width_px"] == 896
-            assert telemetry["image_dimensions"]["height_px"] == 896
+            assert telemetry["image_dimensions"]["width_px"] == 600
+            assert telemetry["image_dimensions"]["height_px"] == 400
             assert telemetry["image_dimensions"]["size_kb"] > 0
-            assert telemetry["model"] == "gemma3:4b-it-q4_K_M"
+            assert telemetry["model"] == "granite3.2-vision"
             assert telemetry["options"] == school.REPORT_OLLAMA_OPTIONS
             with pytest.raises(HTTPException) as error:
                 await school.recognize_report(10, Request(), actor(db_path, "guest", 10))
@@ -282,15 +282,15 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
 
 def test_report_image_is_kept_in_memory():
     source = io.BytesIO()
-    Image.new("RGB", (400, 200), "black").save(source, format="PNG")
+    Image.new("RGB", (1200, 600), "black").save(source, format="PNG")
 
     prepared = school.prepare_report_image(source.getvalue())
 
     with Image.open(io.BytesIO(prepared)) as image:
-        assert image.size == (896, 896)
+        assert image.size == (600, 300)
         assert image.mode == "L"
-        assert image.getpixel((0, 0)) == 255
-        assert image.getpixel((448, 448)) == 0
+        assert image.getpixel((0, 0)) == 0
+        assert image.getpixel((300, 150)) == 0
 
 
 def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch):

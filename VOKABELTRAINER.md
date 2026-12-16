@@ -80,7 +80,7 @@ Bereits im Projekt vorhanden:
 - Angular mit Service Worker, FastAPI und familienbezogenen SQLite-Datenbanken.
 - Anmeldekonten, Rollen und Zugriff auf Kinderprofile; die bestehende
   Hausaufgabenhilfe verschlüsselt gespeicherte Übungsdaten.
-- Ollama im internen Docker-Netz mit `gemma3:4b-it-q4_K_M` als Standardmodell.
+- Ollama im internen Docker-Netz mit `granite3.2-vision` als festem Modell.
   Die Hausaufgabenhilfe nutzt PaddleOCR und sendet **Text** an Ollama;
   Buchscan und Lösungsauswertung verwenden das Bildmodell direkt.
 - Die Agentenverwaltung speichert Name

@@ -54,8 +54,8 @@ describe('MemberCertificatesComponent', () => {
         ram_available_mb: 1992,
         swap_used_mb: 250,
       },
-      image_dimensions: { width_px: 896, height_px: 896, size_kb: 120 },
-      model: 'gemma3:4b-it-q4_K_M',
+      image_dimensions: { width_px: 600, height_px: 400, size_kb: 120 },
+      model: 'granite3.2-vision',
       options: { num_ctx: 512, num_thread: 4, temperature: 0.1 },
     },
   };
@@ -219,7 +219,7 @@ describe('MemberCertificatesComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Durchlauf: 12,5 Sekunden');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('System- & KI-Diagnose');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Modell laden');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('gemma3:4b-it-q4_K_M');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('granite3.2-vision');
     expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(2);
     recognitionResult.telemetry.system_after.cpu_temp_c = 80;
     recognitionResult.telemetry.system_after.swap_used_mb = 200;

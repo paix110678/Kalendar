@@ -183,6 +183,14 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Die KI-Ausgabe enthält nur noch Fach-Zensur-Paare mit sicher erkannter Note;
   die Dauer des Durchlaufs wird neben dem JSON angezeigt.
 
+## Version 1.4.42 – Schnelleres Vision-Modell
+
+- Ollama verwendet fest `granite3.2-vision`; die Erkennung ignoriert ein
+  altes `OLLAMA_MODEL`-Override.
+- Zeugnisbilder werden proportional auf maximal 600 px verkleinert und ohne
+  Quadrat-Padding an das Modell gesendet.
+- Der Modell-Initializer und das Backend nutzen dieselbe Modellkonfiguration.
+
 ## Version 1.4.36 – Strikte OCR-Notenwerte
 
 - `_recognize_grade_crop` übernimmt nur gültige Noten oder Striche und
