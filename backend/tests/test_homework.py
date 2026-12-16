@@ -719,7 +719,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     import httpx
 
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama:11434")
-    monkeypatch.setenv("OLLAMA_MODEL", "gemma3:4b-it-q4_0")
+    monkeypatch.setenv("OLLAMA_MODEL", "gemma3:4b-it-q4_K_M")
     requests = []
 
     def handler(request):
@@ -754,7 +754,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     payload = json.loads(requests[1].read())
     assert payload["images"] == [base64.b64encode(b"bild").decode("ascii")]
     assert payload["format"] == schema
-    assert payload["model"] == "gemma3:4b-it-q4_0"
+    assert payload["model"] == "gemma3:4b-it-q4_K_M"
     assert payload["keep_alive"] == "2m"
 
     options = {
@@ -776,7 +776,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     assert certificate_payload["format"] == "json"
     assert certificate_payload["keep_alive"] == "2m"
     assert certificate_payload["options"] == options
-    assert certificate_payload["model"] == "gemma3:4b-it-q4_0"
+    assert certificate_payload["model"] == "gemma3:4b-it-q4_K_M"
 
     def interrupted_handler(request):
         return httpx.Response(200, content=b'{"response":"Teilantwort","done":false}\n')

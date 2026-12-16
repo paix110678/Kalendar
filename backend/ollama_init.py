@@ -51,7 +51,7 @@ def prepare_models(client: httpx.Client, model: str) -> None:
 
 
 if __name__ == "__main__":
-    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b-it-q4_0").strip()
+    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b-it-q4_K_M").strip()
     timeout = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
     with httpx.Client(base_url="http://ollama:11434", timeout=timeout, trust_env=False) as client:
         prepare_models(client, model)

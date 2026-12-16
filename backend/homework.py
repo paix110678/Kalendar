@@ -554,7 +554,7 @@ async def stream_ollama(
     options: dict[str, int | float] | None = None,
 ) -> AsyncIterator[str]:
     base_url = _ollama_url()
-    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b-it-q4_0").strip()
+    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b-it-q4_K_M").strip()
     if not model or len(model) > 100:
         raise HomeworkServiceError("Das lokale KI-Modell ist nicht korrekt konfiguriert.")
 

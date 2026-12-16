@@ -168,15 +168,16 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Die JSON-Ausgabe ist von der Übernahme erkannter Angaben in die Formularfelder
   entkoppelt.
 
-## Version 1.4.40 – Gemma für Zeugnis-Erkennung
+## Version 1.4.41 – Gültiger Gemma-Modelltag
 
 - Die Zeugnis-Erkennung nutzt wieder das konfigurierte Ollama-Modell
-  (`gemma3:4b-it-q4_0` als Standard).
+  (`gemma3:4b-it-q4_K_M` als Standard); der Tag ist im Ollama-Modellkatalog
+  verfügbar.
 - Moondream wird nicht mehr separat aufgerufen oder beim Start heruntergeladen.
 - Das Modell bleibt nach einem Zeugnis-Scan zwei Minuten geladen; Bild-Crops
   werden auf 600 px verkleinert, in Graustufen umgewandelt und als JPEG mit
   75 % Qualität übertragen.
-- Für Ollama wird `gemma3:4b-it-q4_0` mit 896 × 896 Bild-Padding,
+- Für Ollama wird `gemma3:4b-it-q4_K_M` mit 896 × 896 Bild-Padding,
   `num_thread=4`, `num_ctx=512`, `num_batch=128`, `num_predict=200`,
   `temperature=0.1` und `repeat_penalty=1.15` verwendet.
 - Die KI-Ausgabe enthält nur noch Fach-Zensur-Paare mit sicher erkannter Note;
