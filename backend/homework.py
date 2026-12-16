@@ -550,7 +550,7 @@ def build_prompt(subject: str, mode: str, hint: str, recognized_text: str, exerc
 
 async def stream_ollama(
     prompt: str, *, json_mode: bool = False, image: bytes | None = None,
-    json_schema: dict | None = None,
+    json_schema: dict | None = None, keep_alive: str = "5m",
 ) -> AsyncIterator[str]:
     base_url = _ollama_url()
     model = os.environ.get("OLLAMA_MODEL", "gemma3:4b").strip()
@@ -564,7 +564,7 @@ async def stream_ollama(
                 "model": model,
                 "prompt": prompt,
                 "stream": True,
-                "keep_alive": "5m",
+                "keep_alive": keep_alive,
                 "options": {"num_ctx": 4096, "num_predict": 768, "temperature": 0.2},
             }
             if json_mode:

@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator
 
 import database
 import homework
@@ -139,46 +139,8 @@ class RecognizedSubject(BaseModel):
         return value.casefold() if allowed_grade else None
 
 
-class RecognizedSchoolReport(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    school_name: str | None = Field(default=None, max_length=61)
-    school_year: str | None = Field(default=None, max_length=20)
-    semester: str | None = Field(default=None, max_length=20)
-    subjects: list[RecognizedSubject] | None = Field(default=None, max_length=100)
-
-    @field_validator("school_name", "school_year")
-    @classmethod
-    def normalize_optional_text(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = " ".join(value.split())
-        return value or None
-
-    @field_validator("semester")
-    @classmethod
-    def normalize_semester(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        normalized = " ".join(
-            value.casefold().replace("u.", "und").replace("&", "und").replace("+", "und").split()
-        )
-        normalized = re.sub(r"[.]", "", normalized)
-        if normalized in {
-            "1 und 2 halbjahr",
-            "1 halbjahr und 2 halbjahr",
-            "erstes und zweites halbjahr",
-            "erste und zweite halbjahr",
-            "beide halbjahre",
-            "ganzes schuljahr",
-            "gesamtes schuljahr",
-        }:
-            return "1. und 2. Halbjahr"
-        if normalized in {"1", "1 halbjahr", "erstes halbjahr", "erste halbjahr", "1 hj"}:
-            return "1. Halbjahr"
-        if normalized in {"2", "2 halbjahr", "zweites halbjahr", "zweite halbjahr", "2 hj"}:
-            return "2. Halbjahr"
-        raise ValueError("Das Halbjahr konnte nicht zuverlässig erkannt werden.")
+class RecognizedGradeMap(RootModel[dict[str, str]]):
+    model_config = ConfigDict(strict=True)
 
 
 def serialize_report(row, cipher: Fernet) -> dict:
@@ -211,10 +173,14 @@ def build_report_prompt(prompt: str) -> str:
         "Analysiere ausschließlich das beigefügte Zeugnisfoto. "
         "Erfinde keine Fächer oder Zensuren. "
         "Ordne jede Zensur nur der Fachzeile zu, in der sie sichtbar steht. "
-        "Besteht ein Notenfeld aus Strichen oder fehlt es, setze grade auf echtes JSON null. "
         "Unterstütze Ziffern 1 bis 6 mit optionalem + oder -, Oberstufenpunkte 00 bis 15 "
         "und ausgeschriebene deutsche Noten. Ignoriere Überschriften, Kopfnoten und "
-        "Freitext unter Bemerkungen. Antworte ausschließlich im vorgegebenen JSON-Schema."
+        "Freitext unter Bemerkungen. Diese Ausgabevorgabe hat Vorrang vor abweichenden "
+        "Formatvorgaben im vorherigen Prompt. Antworte ausschließlich als flaches JSON-Objekt, "
+        "dessen Fachnamen die Schlüssel und die sichtbaren Zensuren die String-Werte sind, "
+        "zum Beispiel {\"Deutsch\":\"3\",\"Englisch\":\"4\"}. "
+        "Lass Fächer ohne klare Zensur oder mit leerem Notenfeld vollständig weg. "
+        "Omit subjects that have no grade or are empty."
     )
 
 
@@ -223,14 +189,15 @@ async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_
     async for token in homework.stream_ollama(
         build_report_prompt(prompt),
         image=image,
-        json_schema=RecognizedSchoolReport.model_json_schema(),
+        json_schema=RecognizedGradeMap.model_json_schema(),
+        keep_alive="2m",
     ):
         response_tokens.append(token)
     raw_json = "".join(response_tokens)
     if len(raw_json) > MAX_RECOGNITION_RESPONSE_LENGTH:
         raise HTTPException(status_code=502, detail="Die erkannte Zeugnisliste ist zu umfangreich.")
     try:
-        extracted = RecognizedSchoolReport.model_validate_json(raw_json)
+        extracted = RecognizedGradeMap.model_validate_json(raw_json)
     except (ValidationError, ValueError):
         logger.warning("Die lokale KI lieferte keine gültigen Zeugnisdaten.")
         raise HTTPException(
@@ -238,22 +205,18 @@ async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_
             detail="Die Zeugnisdaten konnten nicht zuverlässig erkannt werden. Bitte versuche es erneut.",
         ) from None
 
-    if extracted.subjects:
-        for subject in extracted.subjects:
-            if subject.grade and re.fullmatch(r"[.\-\s]+", subject.grade):
-                subject.grade = None
-
-    recognized_subjects = [
-        {"name": subject.name, "grade": subject.grade}
-        for subject in extracted.subjects or []
-    ]
-    title_parts = [
-        value for value in (extracted.school_name, extracted.semester, extracted.school_year) if value
-    ]
-    title = " · ".join(title_parts)
+    recognized_subjects = []
+    for name, grade in extracted.root.items():
+        try:
+            subject = RecognizedSubject(name=name, grade=grade)
+        except ValidationError:
+            logger.warning("Die lokale KI lieferte einen ungültigen Fachnamen; Eintrag wurde nicht übernommen.")
+            continue
+        if subject.grade is not None:
+            recognized_subjects.append({"name": subject.name, "grade": subject.grade})
 
     return {
-        "title": title if title and len(title) <= 100 else None,
+        "title": None,
         "subjects": recognized_subjects,
         "raw_json": raw_json,
     }
@@ -375,6 +338,7 @@ def _update_report_recognition_job(
 
 async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
     acquired = False
+    started_at = monotonic()
     try:
         await inference_gate.acquire()
         acquired = True
@@ -386,6 +350,7 @@ async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
         finally:
             conn.close()
         result = await extract_report_details(prepared_image, prompt)
+        result["duration_ms"] = round((monotonic() - started_at) * 1000)
         _update_report_recognition_job(
             job_id,
             status="complete",

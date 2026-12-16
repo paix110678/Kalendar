@@ -16,7 +16,7 @@
     <section class="editor" aria-labelledby="certificate-editor-heading">
       <h6 id="certificate-editor-heading">{{ editingId === null ? 'Neues Zeugnis' : 'Zeugnis bearbeiten' }}</h6>
       <label>Titel
-        <input [(ngModel)]="draft.title" maxlength="100" placeholder="Wird aus dem Foto übernommen" [disabled]="busy" required>
+        <input [(ngModel)]="draft.title" maxlength="100" placeholder="Zum Beispiel Halbjahreszeugnis" [disabled]="busy" required>
       </label>
       <div class="photo-actions">
         <label class="photo-button">Zeugnis fotografieren
@@ -74,11 +74,14 @@
           <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
         </div>
       }
-      <p class="hint">Fächer ohne sicher erkannte Zensur bleiben sichtbar und leer. Zum Speichern muss für jedes Fach eine Zensur eingetragen sein; nicht benotete Fächer kannst du entfernen.</p>
+      <p class="hint">Das KI-JSON enthält nur Fächer mit sicher erkannter Zensur. Ergänze weitere Fächer und Zensuren bei Bedarf selbst; zum Speichern muss für jedes Fach eine Zensur eingetragen sein.</p>
       @if (recognizedJson) {
         <div class="recognition-output">
           <section class="recognition-json" aria-labelledby="recognition-json-heading">
             <h6 id="recognition-json-heading">JSON-Ausgabe der KI</h6>
+            @if (recognitionDuration) {
+              <p class="hint">Durchlauf: {{ recognitionDuration }}</p>
+            }
             <pre>{{ recognizedJson }}</pre>
           </section>
         </div>
@@ -121,17 +124,17 @@
         <image-cropper
           [imageFile]="cropperImageFile"
           [maintainAspectRatio]="false"
-          [resizeToWidth]="800"
+          [resizeToWidth]="600"
           [format]="'jpeg'"
-          [imageQuality]="85"
+          [imageQuality]="100"
           [output]="'blob'"
           (imageCropped)="onImageCropped($event)"
           (loadImageFailed)="onCropLoadFailed()">
         </image-cropper>
-        <p>Ziehe den Rahmen nur um die Fächer und Zensuren. Das zugeschnittene Bild wird vor dem Upload auf 800 Pixel Breite skaliert.</p>
+        <p>Ziehe den Rahmen nur um die Fächer und Zensuren. Das Bild wird auf höchstens 600 Pixel Breite verkleinert, in Graustufen umgewandelt und als JPEG mit 75 % Qualität übertragen.</p>
         <div class="photo-actions">
           <button type="button" class="secondary" (click)="dismissPhotoCrop()" autofocus>Abbrechen</button>
-          <button type="button" class="primary" (click)="confirmPhotoCrop()" [disabled]="!croppedPhoto">Zuschnitt übernehmen</button>
+          <button type="button" class="primary" (click)="confirmPhotoCrop()" [disabled]="!croppedPhoto || cropProcessing">Zuschnitt übernehmen</button>
         </div>
       </section>
     </div>

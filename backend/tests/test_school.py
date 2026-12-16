@@ -153,21 +153,14 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
 
     recognized_images = []
     saved_prompt = "Gespeicherter deutscher Zeugnis-Prompt"
-    recognized_json = json.dumps({
-        "school_name": "Grundschule Am Park",
-        "school_year": "2025/2026",
-        "semester": "1. und 2. Halbjahr",
-        "subjects": [
-            {"name": "Deutsch", "grade": "2"},
-            {"name": "Musik", "grade": None},
-            {"name": "Kunst", "grade": "---"},
-        ],
-    })
+    recognized_json = json.dumps({"Deutsch": "2", "Kunst": "---"})
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None):
+    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
         assert saved_prompt in prompt
         assert "beigefügte Zeugnisfoto" in prompt
-        assert json_schema == school.RecognizedSchoolReport.model_json_schema()
+        assert "Omit subjects that have no grade or are empty." in prompt
+        assert json_schema == school.RecognizedGradeMap.model_json_schema()
+        assert keep_alive == "2m"
         assert image == original_image
         recognized_images.append(image)
         yield recognized_json
@@ -198,13 +191,10 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
                 "job_id": job_id,
                 "status": "complete",
                 "result": {
-                    "title": "Grundschule Am Park · 1. und 2. Halbjahr · 2025/2026",
-                    "subjects": [
-                        {"name": "Deutsch", "grade": "2"},
-                        {"name": "Musik", "grade": None},
-                        {"name": "Kunst", "grade": None},
-                    ],
+                    "title": None,
+                    "subjects": [{"name": "Deutsch", "grade": "2"}],
                     "raw_json": recognized_json,
+                    "duration_ms": pytest.approx(0, abs=1000),
                 },
             }
             with pytest.raises(HTTPException) as error:
@@ -224,41 +214,34 @@ def test_report_image_is_kept_in_memory():
     assert prepared == source.getvalue()
 
 
-def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monkeypatch):
+def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch):
     recognized_json = json.dumps({
-        "school_name": None,
-        "school_year": None,
-        "semester": "1. und 2. Halbjahr",
-        "subjects": [
-            {"name": "Deutsch", "grade": "3"},
-            {"name": "Musik", "grade": None},
-            {"name": "Kunst", "grade": "---"},
-            {"name": "Mathematik", "grade": ""},
-            {"name": "Biologie", "grade": 2},
-            {"name": "Physik", "grade": "{4}"},
-        ],
+        "Deutsch": "3",
+        "Kunst": "---",
+        "Mathematik": "",
+        "Biologie": "2",
+        "Physik": "{4}",
     })
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None):
+    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
-        assert "Im Zweifel ist null richtig" in prompt
-        assert "echtes JSON null" in prompt
+        assert "Im Zweifel lässt du das Fach weg" in prompt
         assert "Oberstufenpunkte 00 bis 15" in prompt
+        assert "Omit subjects that have no grade or are empty." in prompt
         assert (
             "Rate oder erfinde nichts."
-            in json_schema["$defs"]["RecognizedSubject"]["properties"]["grade"]["description"]
+            in school.RecognizedSubject.model_fields["grade"].description
         )
+        assert json_schema == school.RecognizedGradeMap.model_json_schema()
+        assert keep_alive == "2m"
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
-        "title": "1. und 2. Halbjahr",
+        "title": None,
         "subjects": [
             {"name": "Deutsch", "grade": "3"},
-            {"name": "Musik", "grade": None},
-            {"name": "Kunst", "grade": None},
-            {"name": "Mathematik", "grade": None},
             {"name": "Biologie", "grade": "2"},
             {"name": "Physik", "grade": "4"},
         ],
@@ -266,22 +249,17 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
     }
 
 
-def test_recognition_returns_subjects_even_when_all_grades_are_unknown(monkeypatch):
-    recognized_json = json.dumps({
-        "school_name": "Grundschule",
-        "school_year": "2025/2026",
-        "semester": "1. Halbjahr",
-        "subjects": [{"name": "Musik", "grade": None}],
-    })
+def test_recognition_returns_empty_subjects_when_flat_map_is_empty(monkeypatch):
+    recognized_json = "{}"
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None):
+    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
-        "title": "Grundschule · 1. Halbjahr · 2025/2026",
-        "subjects": [{"name": "Musik", "grade": None}],
+        "title": None,
+        "subjects": [],
         "raw_json": recognized_json,
     }
 
@@ -301,34 +279,24 @@ def test_fixed_grade_validation_rejects_unseen_text():
 
 
 def test_recognition_returns_raw_json_without_subjects(monkeypatch):
-    recognized_json = json.dumps({
-        "school_name": "Grundschule",
-        "school_year": "2025/2026",
-        "semester": "1. Halbjahr",
-        "subjects": [],
-    })
+    recognized_json = "{}"
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None):
+    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
-        "title": "Grundschule · 1. Halbjahr · 2025/2026",
+        "title": None,
         "subjects": [],
         "raw_json": recognized_json,
     }
 
 
-def test_recognition_returns_raw_json_without_title_fields(monkeypatch):
-    recognized_json = json.dumps({
-        "school_name": None,
-        "school_year": None,
-        "semester": None,
-        "subjects": [{"name": "Deutsch", "grade": "2"}],
-    })
+def test_recognition_returns_raw_json_with_flat_grade_map(monkeypatch):
+    recognized_json = json.dumps({"Deutsch": "2"})
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None):
+    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)

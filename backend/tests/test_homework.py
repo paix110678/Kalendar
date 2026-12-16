@@ -746,13 +746,16 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     schema = {"type": "object", "additionalProperties": False}
 
     async def collect_image():
-        return [token async for token in homework.stream_ollama("scan", image=b"bild", json_schema=schema)]
+        return [token async for token in homework.stream_ollama(
+            "scan", image=b"bild", json_schema=schema, keep_alive="2m",
+        )]
 
     assert asyncio.run(collect_image()) == ["Hallo"]
     payload = json.loads(requests[1].read())
     assert payload["images"] == [base64.b64encode(b"bild").decode("ascii")]
     assert payload["format"] == schema
     assert payload["model"] == "gemma3:4b"
+    assert payload["keep_alive"] == "2m"
 
     def interrupted_handler(request):
         return httpx.Response(200, content=b'{"response":"Teilantwort","done":false}\n')

@@ -269,12 +269,14 @@ Server operators who can access the key and database can decrypt the data.
 The API limits access to family administrators/adults and the child or teen
 account linked to the report's child profile; guests cannot access it.
 
-Certificate photos are cropped in the browser, scaled to at most 800 pixels
-wide and JPEG-compressed at 85% quality before upload. Recognition is submitted
-as a short `202 Accepted` request; the client polls a protected job-status
-endpoint while the configured local Gemma model runs. The backend sends the
-cropped image only in memory and returns extracted fields for review. The fields
-are not saved until the user separately saves the report.
+Certificate photos are cropped in the browser, scaled to at most 600 pixels
+wide, converted to grayscale and JPEG-compressed at 75% quality before upload.
+Recognition is submitted as a short `202 Accepted` request; the client polls a
+protected job-status endpoint while the configured local Gemma model runs. The
+backend sends the cropped image only in memory and returns extracted fields for
+review. The title must be entered manually because the compact result contains
+only subject-to-grade pairs. The fields are not saved until the user separately
+saves the report.
 Adult sport entries belong to an account. Administrators and adults in the same family
 can also view and edit entries of child profiles, even without a child account,
 but not those of other adult accounts. A linked child or teen account can
@@ -285,7 +287,11 @@ account-owned sport data. Family backups include the encrypted entries.
 
 Certificate recognition runs locally with the configured Ollama model
 (`gemma3:4b` by default), using the shared image and JSON-schema generation
-path. Photos are processed in memory and are not intentionally saved. The
+path. It returns a flat subject-to-grade object, omitting subjects without a
+recognized grade, and keeps the model loaded for two minutes between scans.
+The reported duration includes time waiting for the local inference slot and
+the recognition itself. Photos are processed in memory and are not intentionally
+saved. The
 included frontend proxy disables request and response buffering for school, sport,
 and recipe requests; any additional reverse proxy must also be configured not to write
 these requests or responses to disk. Sport screenshots from different providers are read as

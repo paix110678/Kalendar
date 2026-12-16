@@ -42,10 +42,13 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   gradeSuggestions: (string | null)[] = [];
   ungradedSubjects: boolean[] = [];
   recognizedJson = '';
+  recognitionDuration = '';
   cropperOpen = false;
   cropperImageFile: File | null = null;
   photoPreviewOpen = false;
   private loadVersion = 0;
+  private cropVersion = 0;
+  cropProcessing = false;
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['userId'] && this.userId !== undefined) this.loadReports();
@@ -138,17 +141,53 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.cropperOpen = true;
   }
 
-  onImageCropped(event: ImageCroppedEvent): void {
-    if (!event.blob) return;
-    this.croppedPhoto = new File([event.blob], 'zeugnis.jpg', {
-      type: 'image/jpeg',
-      lastModified: Date.now(),
-    });
-    this.photoPreviewUrl = event.objectUrl ?? URL.createObjectURL(event.blob);
+  async onImageCropped(event: ImageCroppedEvent): Promise<void> {
+    if (!event.blob) {
+      this.croppedPhoto = null;
+      return;
+    }
+    const cropVersion = ++this.cropVersion;
+    this.cropProcessing = true;
+    this.croppedPhoto = null;
+    try {
+      const bitmap = await createImageBitmap(event.blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      try {
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Canvas-Kontext ist nicht verfügbar.');
+        context.filter = 'grayscale(1)';
+        context.drawImage(bitmap, 0, 0);
+      } finally {
+        bitmap.close();
+      }
+      const grayscaleBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => blob
+          ? resolve(blob)
+          : reject(new Error('Das zugeschnittene Bild konnte nicht komprimiert werden.')),
+        'image/jpeg', 0.75);
+      });
+      if (cropVersion !== this.cropVersion || !this.cropperOpen) return;
+      this.releasePhotoPreview();
+      this.croppedPhoto = new File([grayscaleBlob], 'zeugnis.jpg', {
+        type: 'image/jpeg',
+        lastModified: Date.now(),
+      });
+      this.photoPreviewUrl = URL.createObjectURL(grayscaleBlob);
+      this.error = '';
+    } catch (error: unknown) {
+      if (cropVersion === this.cropVersion) {
+        console.error('Zeugnisbild konnte nicht vorbereitet werden.', error);
+        this.error = 'Das zugeschnittene Zeugnisbild konnte nicht für den Upload vorbereitet werden.';
+      }
+    } finally {
+      if (cropVersion === this.cropVersion) this.cropProcessing = false;
+    }
   }
 
   confirmPhotoCrop(): void {
-    if (!this.croppedPhoto || this.busy) return;
+    if (!this.croppedPhoto || this.busy || this.cropProcessing) return;
     this.selectedPhoto = this.croppedPhoto;
     this.cropperOpen = false;
     this.cropperImageFile = null;
@@ -157,6 +196,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   dismissPhotoCrop(): void {
     if (this.busy) return;
+    this.cropVersion++;
+    this.cropProcessing = false;
     this.cropperOpen = false;
     this.cropperImageFile = null;
     this.croppedPhoto = null;
@@ -262,7 +303,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
           this.selectedPhoto = null;
           this.recognizedPhotoUrl = this.photoPreviewUrl;
           this.photoPreviewUrl = null;
-          this.recognitionMessage = 'Erkennung fertig. Prüfe jede Zensur am Foto; KI-Vorschläge werden nicht automatisch eingetragen.';
+          this.recognitionMessage = 'Erkennung fertig. Prüfe jede Zensur am Foto und ergänze den Zeugnis-Titel, falls er fehlt.';
         } else {
           this.recognitionMessage = 'Erkennung abgeschlossen. Das JSON-Ergebnis wird angezeigt; fehlende Angaben kannst du manuell ergänzen.';
         }
@@ -288,18 +329,21 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   private applyRecognition(extraction: SchoolReportRecognition): boolean {
     this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
+    this.recognitionDuration = typeof extraction.duration_ms === 'number' && Number.isFinite(extraction.duration_ms)
+      ? `${(extraction.duration_ms / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Sekunden`
+      : '';
     const title = extraction.title?.trim() ?? '';
     const subjects = extraction.subjects.map((subject) => ({
       name: subject.name.trim(),
       grade: '',
       goal: '',
     }));
-    if (!title || subjects.length === 0 || subjects.some((subject) => !subject.name)) {
-      this.error = 'Schulname, Halbjahr, Jahr oder Fächer konnten nicht zuverlässig erkannt werden.';
+    if (subjects.length === 0 || subjects.some((subject) => !subject.name)) {
+      this.error = 'Es konnten keine Fächer mit sicher erkannten Zensuren übernommen werden. Das JSON-Ergebnis bleibt zur Prüfung sichtbar.';
       return false;
     }
     if (!this.editing) return false;
-    this.editing.title = title;
+    if (title) this.editing.title = title;
     this.editing.recognized_text = '';
     this.editing.subjects = subjects;
     this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
@@ -410,6 +454,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   private clearSelectedPhoto(): void {
+    this.cropVersion++;
+    this.cropProcessing = false;
     this.selectedPhoto = null;
     this.croppedPhoto = null;
     this.cropperImageFile = null;
@@ -422,6 +468,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.gradeSuggestions = [];
     this.ungradedSubjects = [];
     this.recognizedJson = '';
+    this.recognitionDuration = '';
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

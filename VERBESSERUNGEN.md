@@ -173,6 +173,11 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Die Zeugnis-Erkennung nutzt wieder das konfigurierte Ollama-Modell
   (`gemma3:4b` als Standard).
 - Moondream wird nicht mehr separat aufgerufen oder beim Start heruntergeladen.
+- Das Modell bleibt nach einem Zeugnis-Scan zwei Minuten geladen; Bild-Crops
+  werden auf 600 px verkleinert, in Graustufen umgewandelt und als JPEG mit
+  75 % Qualität übertragen.
+- Die KI-Ausgabe enthält nur noch Fach-Zensur-Paare mit sicher erkannter Note;
+  die Dauer des Durchlaufs wird neben dem JSON angezeigt.
 
 ## Version 1.4.36 – Strikte OCR-Notenwerte
 

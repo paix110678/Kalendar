@@ -22,6 +22,7 @@ export interface SchoolReportRecognition {
   title: string | null;
   subjects: Array<{ name: string; grade: string | null }>;
   raw_json: string;
+  duration_ms?: number;
 }
 
 export interface SchoolReportRecognitionJob {

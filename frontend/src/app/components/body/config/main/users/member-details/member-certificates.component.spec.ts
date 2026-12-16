@@ -24,9 +24,10 @@ describe('MemberCertificatesComponent', () => {
     of({ id: reportId, ...report }),
   );
   const recognitionResult = {
-    title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
+    title: null,
     subjects: [{ name: 'Deutsch', grade: '2' }],
-    raw_json: '{"school_name":"Grundschule Am Park","subjects":[{"name":"Deutsch","grade":"2"}]}',
+    raw_json: '{"Deutsch":"2"}',
+    duration_ms: 12500,
   };
   const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
     job_id: 'recognition-job', status: 'queued',
@@ -37,11 +38,14 @@ describe('MemberCertificatesComponent', () => {
   const toastShow = vi.fn();
   const createObjectUrl = vi.fn(() => 'blob:zeugnis-preview');
   const revokeObjectUrl = vi.fn();
+  const canvasContext = { fillRect: vi.fn(), drawImage: vi.fn(), filter: '' };
 
   beforeEach(async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() }));
+    canvasContext.filter = '';
+    canvasContext.drawImage.mockClear();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      { fillRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D,
+      canvasContext as unknown as CanvasRenderingContext2D,
     );
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
       callback(new Blob(['compressed'], { type: 'image/jpeg' }));
@@ -155,7 +159,7 @@ describe('MemberCertificatesComponent', () => {
 
     expect(recognize).not.toHaveBeenCalled();
     expect(component.cropperOpen).toBe(true);
-    component.onImageCropped({
+    await component.onImageCropped({
       blob: new Blob(['cropped'], { type: 'image/jpeg' }),
       objectUrl: 'blob:zeugnis-preview',
     } as never);
@@ -164,27 +168,36 @@ describe('MemberCertificatesComponent', () => {
     expect(component.selectedPhoto?.type).toBe('image/jpeg');
     expect(component.selectedPhoto?.name).toBe('zeugnis.jpg');
     expect(component.photoPreviewUrl).toBe('blob:zeugnis-preview');
+    expect(canvasContext.filter).toBe('grayscale(1)');
+    expect(canvasContext.drawImage).toHaveBeenCalledOnce();
+    expect(HTMLCanvasElement.prototype.toBlob).toHaveBeenCalledWith(
+      expect.any(Function), 'image/jpeg', 0.75,
+    );
 
     component.confirmPhotoRecognition();
 
     expect(recognize).toHaveBeenCalledWith(10, expect.any(File));
     expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
-    expect(component.editing?.title).toBe('Grundschule Am Park · 1. Halbjahr · 2025/2026');
+    expect(component.editing?.title).toBe('');
     expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]);
     expect(component.gradeSuggestions).toEqual(['2']);
     expect(component.recognizedPhotoUrl).toBe('blob:zeugnis-preview');
-    expect(component.recognizedJson).toContain('"school_name": "Grundschule Am Park"');
+    expect(component.recognizedJson).toContain('"Deutsch": "2"');
+    expect(component.recognitionDuration).toBe('12,5 Sekunden');
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Durchlauf: 12,5 Sekunden');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
     component.saveReport();
     expect(createReport).not.toHaveBeenCalled();
     component.acceptGradeSuggestion(0);
+    if (!component.editing) throw new Error('Expected certificate editor');
+    component.editing.title = 'Zeugnis Alex 2026';
     component.saveReport();
     expect(createReport).toHaveBeenCalledWith(10, {
-      title: 'Grundschule Am Park · 1. Halbjahr · 2025/2026',
+      title: 'Zeugnis Alex 2026',
       recognized_text: '',
       subjects: [{ name: 'Deutsch', grade: '2', goal: '' }],
     });
@@ -202,7 +215,7 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     await component.selectPhoto(event);
-    component.onImageCropped({
+    await component.onImageCropped({
       blob: new Blob(['cropped'], { type: 'image/jpeg' }),
       objectUrl: 'blob:zeugnis-preview',
     } as never);
@@ -230,9 +243,10 @@ describe('MemberCertificatesComponent', () => {
         job_id: 'recognition-job',
         status: 'complete',
         result: {
-          title: 'Grundschule · 2. Halbjahr · 2025/2026',
+          title: null,
           subjects: [{ name: 'Mathematik', grade: '1' }],
-          raw_json: '{"subjects":[{"name":"Mathematik","grade":"1"}]}',
+          raw_json: '{"Mathematik":"1"}',
+          duration_ms: 2500,
         },
       }));
     component.newReport();
@@ -244,7 +258,7 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     await component.selectPhoto(event);
-    component.onImageCropped({
+    await component.onImageCropped({
       blob: new Blob(['cropped'], { type: 'image/jpeg' }),
       objectUrl: 'blob:zeugnis-preview',
     } as never);
@@ -267,7 +281,7 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
     await vi.advanceTimersByTimeAsync(2000);
     expect(component.processingStage).toBeNull();
-    expect(component.editing?.title).toBe('Grundschule · 2. Halbjahr · 2025/2026');
+    expect(component.editing?.title).toBe('');
     expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '', goal: '' }]);
     expect(component.gradeSuggestions).toEqual(['1']);
     component.acceptGradeSuggestion(0);
@@ -275,6 +289,8 @@ describe('MemberCertificatesComponent', () => {
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
+    if (!component.editing) throw new Error('Expected certificate editor');
+    component.editing.title = 'Halbjahreszeugnis';
     component.saveReport();
     fixture.detectChanges();
 
@@ -284,7 +300,7 @@ describe('MemberCertificatesComponent', () => {
 
     persistence.next({
       id: 5,
-      title: 'Grundschule · 2. Halbjahr · 2025/2026',
+      title: 'Halbjahreszeugnis',
       school_year: null,
       semester: null,
       school_class: null,
@@ -299,18 +315,14 @@ describe('MemberCertificatesComponent', () => {
     expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
-  it('displays recognized subjects with unknown grades as empty fields', async () => {
+  it('displays only subjects with grades from the flat recognition result', async () => {
     recognitionJob.mockReturnValue(of({
       job_id: 'recognition-job',
       status: 'complete',
       result: {
-          title: 'Zeugnis 2025/2026',
-          subjects: [
-            { name: 'Informatik', grade: null },
-            { name: 'Sport', grade: '1' },
-            { name: 'Textiles Gestalten', grade: null },
-          ],
-          raw_json: '{"subjects":[{"name":"Informatik","grade":null},{"name":"Sport","grade":"1"},{"name":"Textiles Gestalten","grade":null}]}',
+          title: null,
+          subjects: [{ name: 'Sport', grade: '1' }],
+          raw_json: '{"Sport":"1"}',
       },
     }));
     const component = fixture.componentInstance;
@@ -323,7 +335,7 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     await component.selectPhoto(event);
-    component.onImageCropped({
+    await component.onImageCropped({
       blob: new Blob(['cropped'], { type: 'image/jpeg' }),
       objectUrl: 'blob:zeugnis-preview',
     } as never);
@@ -332,21 +344,16 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
 
     expect(component.error).toBe('');
-    expect(component.editing?.subjects).toEqual([
-      { name: 'Informatik', grade: '', goal: '' },
-      { name: 'Sport', grade: '', goal: '' },
-      { name: 'Textiles Gestalten', grade: '', goal: '' },
-    ]);
-    expect(component.gradeSuggestions).toEqual([null, '1', null]);
-    expect(component.ungradedSubjects).toEqual([true, false, true]);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Keine Zensur sicher erkannt');
+    expect(component.editing?.subjects).toEqual([{ name: 'Sport', grade: '', goal: '' }]);
+    expect(component.gradeSuggestions).toEqual(['1']);
+    expect(component.ungradedSubjects).toEqual([false]);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
-    expect(component.recognizedJson).toContain('"grade": null');
+    expect(component.recognizedJson).toContain('"Sport": "1"');
     expect(createReport).not.toHaveBeenCalled();
   });
 
   it('displays the raw JSON even when no title or subjects can be applied', async () => {
-    const rawJson = '{"school_name":null,"school_year":null,"semester":null,"subjects":[]}';
+    const rawJson = '{}';
     recognitionJob.mockReturnValue(of({
       job_id: 'recognition-job',
       status: 'complete',
@@ -362,7 +369,7 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     await component.selectPhoto(event);
-    component.onImageCropped({
+    await component.onImageCropped({
       blob: new Blob(['cropped'], { type: 'image/jpeg' }),
       objectUrl: 'blob:zeugnis-preview',
     } as never);
@@ -370,8 +377,8 @@ describe('MemberCertificatesComponent', () => {
     component.confirmPhotoRecognition();
     fixture.detectChanges();
 
-    expect(component.recognizedJson).toContain('"subjects": []');
-    expect(component.error).toContain('konnten nicht zuverlässig erkannt');
+    expect(component.recognizedJson).toContain('{}');
+    expect(component.error).toContain('keine Fächer mit sicher erkannten Zensuren');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('fehlende Angaben kannst du manuell ergänzen');
   });
