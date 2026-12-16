@@ -75,6 +75,41 @@
         </div>
       }
       <p class="hint">Das KI-JSON enthält nur Fächer mit sicher erkannter Zensur. Ergänze weitere Fächer und Zensuren bei Bedarf selbst; zum Speichern muss für jedes Fach eine Zensur eingetragen sein.</p>
+      @if (recognitionTelemetry; as telemetry) {
+        <details class="telemetry-panel">
+          <summary>System- &amp; KI-Diagnose</summary>
+          <div class="telemetry-content">
+            @if ((telemetry.system_before.cpu_temp_c !== null && telemetry.system_before.cpu_temp_c > 80) ||
+              (telemetry.system_after.cpu_temp_c !== null && telemetry.system_after.cpu_temp_c > 80)) {
+              <p class="telemetry-alert">CPU-Temperatur über 80 °C – mögliches Thermal Throttling.</p>
+            }
+            @if (telemetry.system_before.swap_used_mb > 200 || telemetry.system_after.swap_used_mb > 200) {
+              <p class="telemetry-alert">Mehr als 200 MB Swap belegt – das kann die Erkennung verlangsamen.</p>
+            }
+            <div class="telemetry-grid">
+              <div class="telemetry-card"><strong>Gesamtdauer Backend</strong><span>{{ telemetry.total_backend_duration_s | number:'1.2-2' }} s</span></div>
+              <div class="telemetry-card"><strong>Bildverarbeitung</strong><span>{{ telemetry.image_prep_duration_s | number:'1.2-2' }} s</span></div>
+              <div class="telemetry-card"><strong>Modell laden</strong><span>{{ telemetry.ollama_model_load_s === null ? 'Nicht gemeldet' : (telemetry.ollama_model_load_s | number:'1.2-2') + ' s' }}</span></div>
+              <div class="telemetry-card"><strong>Bild + Prompt auswerten</strong><span>{{ telemetry.ollama_vision_prompt_eval_s === null ? 'Nicht gemeldet' : (telemetry.ollama_vision_prompt_eval_s | number:'1.2-2') + ' s' }} · {{ telemetry.prompt_eval_count ?? '–' }} Tokens</span></div>
+              <div class="telemetry-card"><strong>Text generieren</strong><span>{{ telemetry.ollama_text_gen_s === null ? 'Nicht gemeldet' : (telemetry.ollama_text_gen_s | number:'1.2-2') + ' s' }} · {{ telemetry.eval_count ?? '–' }} Tokens</span></div>
+              <div class="telemetry-card"><strong>Generierungstempo</strong><span>{{ telemetry.tokens_per_second === null ? 'Nicht gemeldet' : (telemetry.tokens_per_second | number:'1.2-2') + ' Tokens/s' }}</span></div>
+              <div class="telemetry-card"><strong>Ollama gesamt</strong><span>{{ telemetry.ollama_total_s === null ? 'Nicht gemeldet' : (telemetry.ollama_total_s | number:'1.2-2') + ' s' }}</span></div>
+              <div class="telemetry-card"><strong>Modell</strong><span>{{ telemetry.model }}</span></div>
+              <div class="telemetry-card"><strong>Bild an Ollama</strong><span>{{ telemetry.image_dimensions.width_px }} × {{ telemetry.image_dimensions.height_px }} px · {{ telemetry.image_dimensions.size_kb | number:'1.2-2' }} KB</span></div>
+            </div>
+            <h6>Systemauslastung vorher / nachher</h6>
+            <div class="telemetry-grid">
+              <div class="telemetry-card"><strong>CPU</strong><span>{{ telemetry.system_before.cpu_percent | number:'1.1-1' }} % / {{ telemetry.system_after.cpu_percent | number:'1.1-1' }} %</span></div>
+              <div class="telemetry-card"><strong>CPU-Temperatur</strong><span>{{ telemetry.system_before.cpu_temp_c === null ? '–' : (telemetry.system_before.cpu_temp_c | number:'1.1-1') + ' °C' }} / {{ telemetry.system_after.cpu_temp_c === null ? '–' : (telemetry.system_after.cpu_temp_c | number:'1.1-1') + ' °C' }}</span></div>
+              <div class="telemetry-card"><strong>RAM belegt / verfügbar</strong><span>{{ telemetry.system_before.ram_used_mb | number:'1.0-0' }} / {{ telemetry.system_before.ram_available_mb | number:'1.0-0' }} MB → {{ telemetry.system_after.ram_used_mb | number:'1.0-0' }} / {{ telemetry.system_after.ram_available_mb | number:'1.0-0' }} MB</span></div>
+              <div class="telemetry-card"><strong>RAM gesamt</strong><span>{{ telemetry.system_before.ram_total_mb | number:'1.0-0' }} MB / {{ telemetry.system_after.ram_total_mb | number:'1.0-0' }} MB</span></div>
+              <div class="telemetry-card"><strong>Swap belegt</strong><span>{{ telemetry.system_before.swap_used_mb | number:'1.0-0' }} MB → {{ telemetry.system_after.swap_used_mb | number:'1.0-0' }} MB</span></div>
+            </div>
+            <h6>Ollama-Optionen</h6>
+            <pre>{{ telemetry.options | json }}</pre>
+          </div>
+        </details>
+      }
       @if (recognizedJson) {
         <div class="recognition-output">
           <section class="recognition-json" aria-labelledby="recognition-json-heading">

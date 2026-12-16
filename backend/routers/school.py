@@ -3,11 +3,13 @@ import io
 import logging
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from threading import RLock
-from time import monotonic
+from time import monotonic, perf_counter
 from typing import Literal
 from uuid import uuid4
 
+import psutil
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -29,6 +31,14 @@ MAX_RECOGNITION_RESPONSE_LENGTH = 12_000
 MAX_PENDING_REPORT_RECOGNITION_JOBS = 2
 MAX_RETAINED_REPORT_RECOGNITION_JOBS = 20
 REPORT_RECOGNITION_JOB_TTL_SECONDS = 10 * 60
+REPORT_OLLAMA_OPTIONS: dict[str, int | float] = {
+    "num_thread": 4,
+    "num_ctx": 512,
+    "num_batch": 128,
+    "num_predict": 200,
+    "temperature": 0.1,
+    "repeat_penalty": 1.15,
+}
 
 
 @dataclass
@@ -143,6 +153,35 @@ class RecognizedGradeMap(RootModel[dict[str, str]]):
     model_config = ConfigDict(strict=True)
 
 
+def _cpu_temperature_c() -> float | None:
+    try:
+        raw_temperature = Path("/sys/class/thermal/thermal_zone0/temp").read_text(encoding="ascii")
+        return round(float(raw_temperature.strip()) / 1000, 2)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        logger.warning("CPU-Temperatur konnte nicht ausgelesen werden.")
+        return None
+
+
+def collect_system_metrics() -> dict[str, float | None]:
+    memory = psutil.virtual_memory()
+    swap = psutil.swap_memory()
+    mib = 1024 * 1024
+    return {
+        "cpu_percent": round(psutil.cpu_percent(interval=0.1), 2),
+        "cpu_temp_c": _cpu_temperature_c(),
+        "ram_total_mb": round(memory.total / mib, 2),
+        "ram_used_mb": round(memory.used / mib, 2),
+        "ram_available_mb": round(memory.available / mib, 2),
+        "swap_used_mb": round(swap.used / mib, 2),
+    }
+
+
+def _duration_seconds(duration_ns: int | None) -> float | None:
+    return round(duration_ns / 1_000_000_000, 2) if duration_ns is not None else None
+
+
 def serialize_report(row, cipher: Fernet) -> dict:
     try:
         data = SchoolReportPayload.model_validate_json(
@@ -194,23 +233,28 @@ def build_report_prompt(prompt: str) -> str:
     )
 
 
-async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_PROMPT) -> dict:
+async def extract_report_details(
+    image: bytes,
+    prompt: str = FIXED_REPORT_AGENT_PROMPT,
+    *,
+    image_prep_duration_s: float = 0.0,
+    backend_started_at: float | None = None,
+) -> dict:
+    if backend_started_at is None:
+        backend_started_at = perf_counter()
+    system_before = collect_system_metrics()
+    ollama_metrics: dict[str, int] = {}
     response_tokens = []
     async for token in homework.stream_ollama(
         build_report_prompt(prompt),
         image=image,
         json_mode=True,
         keep_alive="2m",
-        options={
-            "num_thread": 4,
-            "num_ctx": 512,
-            "num_batch": 128,
-            "num_predict": 200,
-            "temperature": 0.1,
-            "repeat_penalty": 1.15,
-        },
+        options=REPORT_OLLAMA_OPTIONS,
+        on_metrics=ollama_metrics.update,
     ):
         response_tokens.append(token)
+    system_after = collect_system_metrics()
     raw_json = "".join(response_tokens)
     if len(raw_json) > MAX_RECOGNITION_RESPONSE_LENGTH:
         raise HTTPException(status_code=502, detail="Die erkannte Zeugnisliste ist zu umfangreich.")
@@ -233,10 +277,47 @@ async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_
         if subject.grade is not None:
             recognized_subjects.append({"name": subject.name, "grade": subject.grade})
 
+    prompt_eval_duration = ollama_metrics.get("prompt_eval_duration")
+    eval_duration = ollama_metrics.get("eval_duration")
+    eval_count = ollama_metrics.get("eval_count")
+    try:
+        with Image.open(io.BytesIO(image)) as sent_image:
+            image_dimensions = {
+                "width_px": sent_image.width,
+                "height_px": sent_image.height,
+                "size_kb": round(len(image) / 1024, 2),
+            }
+    except (OSError, ValueError, Image.DecompressionBombError):
+        logger.exception("Zeugnisbild-Maße konnten für die Diagnose nicht ermittelt werden.")
+        raise HTTPException(
+            status_code=422,
+            detail="Das Zeugnisfoto konnte nicht für die Diagnose ausgelesen werden.",
+        ) from None
+
     return {
         "title": None,
         "subjects": recognized_subjects,
         "raw_json": raw_json,
+        "telemetry": {
+            "total_backend_duration_s": round(perf_counter() - backend_started_at, 2),
+            "image_prep_duration_s": round(image_prep_duration_s, 2),
+            "ollama_total_s": _duration_seconds(ollama_metrics.get("total_duration")),
+            "ollama_model_load_s": _duration_seconds(ollama_metrics.get("load_duration")),
+            "ollama_vision_prompt_eval_s": _duration_seconds(prompt_eval_duration),
+            "prompt_eval_count": ollama_metrics.get("prompt_eval_count"),
+            "ollama_text_gen_s": _duration_seconds(eval_duration),
+            "eval_count": eval_count,
+            "tokens_per_second": (
+                round(eval_count / (eval_duration / 1_000_000_000), 2)
+                if eval_count is not None and eval_duration
+                else None
+            ),
+            "system_before": system_before,
+            "system_after": system_after,
+            "image_dimensions": image_dimensions,
+            "model": homework.ollama_model_name(),
+            "options": dict(REPORT_OLLAMA_OPTIONS),
+        },
     }
 
 
@@ -356,19 +437,26 @@ def _update_report_recognition_job(
 
 async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
     acquired = False
-    started_at = monotonic()
+    started_at = perf_counter()
     try:
         await inference_gate.acquire()
         acquired = True
         _update_report_recognition_job(job_id, status="processing")
+        image_prep_started_at = perf_counter()
         prepared_image = await asyncio.to_thread(prepare_report_image, image)
+        image_prep_duration_s = perf_counter() - image_prep_started_at
         conn = database.get_db_connection()
         try:
             prompt = load_fixed_report_agent_prompt(conn)
         finally:
             conn.close()
-        result = await extract_report_details(prepared_image, prompt)
-        result["duration_ms"] = round((monotonic() - started_at) * 1000)
+        result = await extract_report_details(
+            prepared_image,
+            prompt,
+            image_prep_duration_s=image_prep_duration_s,
+            backend_started_at=started_at,
+        )
+        result["duration_ms"] = round((perf_counter() - started_at) * 1000)
         _update_report_recognition_job(
             job_id,
             status="complete",

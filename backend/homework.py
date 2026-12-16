@@ -7,7 +7,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from urllib.parse import urlsplit
 
 import httpx
@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 logger = logging.getLogger(__name__)
+DEFAULT_OLLAMA_MODEL = "gemma3:4b-it-q4_K_M"
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
@@ -34,6 +35,13 @@ class HomeworkServiceError(Exception):
     def __init__(self, detail: str):
         super().__init__(detail)
         self.detail = detail
+
+
+def ollama_model_name() -> str:
+    model = os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL).strip()
+    if not model or len(model) > 100:
+        raise HomeworkServiceError("Das lokale KI-Modell ist nicht korrekt konfiguriert.")
+    return model
 
 
 class InferenceGate:
@@ -552,11 +560,10 @@ async def stream_ollama(
     prompt: str, *, json_mode: bool = False, image: bytes | None = None,
     json_schema: dict | None = None, keep_alive: str = "5m",
     options: dict[str, int | float] | None = None,
+    on_metrics: Callable[[dict[str, int]], None] | None = None,
 ) -> AsyncIterator[str]:
     base_url = _ollama_url()
-    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b-it-q4_K_M").strip()
-    if not model or len(model) > 100:
-        raise HomeworkServiceError("Das lokale KI-Modell ist nicht korrekt konfiguriert.")
+    model = ollama_model_name()
 
     timeout = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
     try:
@@ -600,6 +607,22 @@ async def stream_ollama(
                     if isinstance(token, str) and token:
                         yield token
                     if item.get("done") is True:
+                        if on_metrics is not None:
+                            metric_names = (
+                                "total_duration",
+                                "load_duration",
+                                "prompt_eval_duration",
+                                "prompt_eval_count",
+                                "eval_duration",
+                                "eval_count",
+                            )
+                            on_metrics({
+                                key: value
+                                for key in metric_names
+                                if isinstance((value := item.get(key)), int)
+                                and not isinstance(value, bool)
+                                and value >= 0
+                            })
                         finished = True
                         break
                 if not finished:

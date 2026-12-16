@@ -8,8 +8,8 @@ import { EMPTY, Observable, TimeoutError, expand, finalize, switchMap, tap, time
 import { AdminEditorActions } from '../../../action-footer/action-footer.component';
 import { ToastService } from '../../../../../../services/toast.service';
 import {
-  SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportRecognitionJob, SchoolReportWritePayload,
-  SchoolService,
+  SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportRecognitionJob, SchoolReportTelemetry,
+  SchoolReportWritePayload, SchoolService,
 } from '../../../../../../services/school.service';
 
 @Component({
@@ -43,6 +43,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   ungradedSubjects: boolean[] = [];
   recognizedJson = '';
   recognitionDuration = '';
+  recognitionTelemetry: SchoolReportTelemetry | null = null;
   cropperOpen = false;
   cropperImageFile: File | null = null;
   photoPreviewOpen = false;
@@ -329,6 +330,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   private applyRecognition(extraction: SchoolReportRecognition): boolean {
     this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
+    this.recognitionTelemetry = extraction.telemetry ?? null;
     this.recognitionDuration = typeof extraction.duration_ms === 'number' && Number.isFinite(extraction.duration_ms)
       ? `${(extraction.duration_ms / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Sekunden`
       : '';
@@ -469,6 +471,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.ungradedSubjects = [];
     this.recognizedJson = '';
     this.recognitionDuration = '';
+    this.recognitionTelemetry = null;
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
   }

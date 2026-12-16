@@ -65,6 +65,14 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 .recognition-text,
 .recognition-json { display: grid; gap: 8px; }
 .recognition-output { gap: 12px; }
+.telemetry-panel { padding: 10px; border: 1px solid #ced4da; border-radius: 6px; background: #f7f8fa; }
+.telemetry-panel summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.telemetry-content { display: grid; gap: 10px; margin-top: 10px; }
+.telemetry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.telemetry-card { display: grid; gap: 4px; padding: 8px; border: 1px solid #e0e4e8; border-radius: 5px; background: #fff; font-size: 12px; overflow-wrap: anywhere; }
+.telemetry-card strong { color: #38475a; }
+.telemetry-alert { padding: 8px; border-left: 4px solid #e3a008; border-radius: 3px; background: #fff3cd; color: #664d03; font-size: 13px; }
+.telemetry-content pre { margin: 0; padding: 8px; overflow: auto; border-radius: 4px; background: #eef0f2; font-size: 12px; }
 .recognition-text pre,
 .recognition-json pre {
   margin: 0;

@@ -28,6 +28,36 @@ describe('MemberCertificatesComponent', () => {
     subjects: [{ name: 'Deutsch', grade: '2' }],
     raw_json: '{"Deutsch":"2"}',
     duration_ms: 12500,
+    telemetry: {
+      total_backend_duration_s: 12.5,
+      image_prep_duration_s: 0.1,
+      ollama_total_s: 11,
+      ollama_model_load_s: 4,
+      ollama_vision_prompt_eval_s: 5,
+      prompt_eval_count: 80,
+      ollama_text_gen_s: 2,
+      eval_count: 20,
+      tokens_per_second: 10,
+      system_before: {
+        cpu_percent: 20,
+        cpu_temp_c: 72,
+        ram_total_mb: 8192,
+        ram_used_mb: 4096,
+        ram_available_mb: 4096,
+        swap_used_mb: 10,
+      },
+      system_after: {
+        cpu_percent: 85,
+        cpu_temp_c: 82,
+        ram_total_mb: 8192,
+        ram_used_mb: 6200,
+        ram_available_mb: 1992,
+        swap_used_mb: 250,
+      },
+      image_dimensions: { width_px: 896, height_px: 896, size_kb: 120 },
+      model: 'gemma3:4b-it-q4_K_M',
+      options: { num_ctx: 512, num_thread: 4, temperature: 0.1 },
+    },
   };
   const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
     job_id: 'recognition-job', status: 'queued',
@@ -187,6 +217,21 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Durchlauf: 12,5 Sekunden');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('System- & KI-Diagnose');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Modell laden');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('gemma3:4b-it-q4_K_M');
+    expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(2);
+    recognitionResult.telemetry.system_after.cpu_temp_c = 80;
+    recognitionResult.telemetry.system_after.swap_used_mb = 200;
+    recognitionResult.telemetry.system_before.cpu_temp_c = 81;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(1);
+    recognitionResult.telemetry.system_before.cpu_temp_c = 80;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(0);
+    recognitionResult.telemetry.system_after.cpu_temp_c = 82;
+    recognitionResult.telemetry.system_after.swap_used_mb = 250;
+    recognitionResult.telemetry.system_before.cpu_temp_c = 72;
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 

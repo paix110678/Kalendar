@@ -18,11 +18,38 @@ export interface SchoolReport {
   subjects: SchoolSubject[];
 }
 
+export interface SchoolReportSystemMetrics {
+  cpu_percent: number;
+  cpu_temp_c: number | null;
+  ram_total_mb: number;
+  ram_used_mb: number;
+  ram_available_mb: number;
+  swap_used_mb: number;
+}
+
+export interface SchoolReportTelemetry {
+  total_backend_duration_s: number;
+  image_prep_duration_s: number;
+  ollama_total_s: number | null;
+  ollama_model_load_s: number | null;
+  ollama_vision_prompt_eval_s: number | null;
+  prompt_eval_count: number | null;
+  ollama_text_gen_s: number | null;
+  eval_count: number | null;
+  tokens_per_second: number | null;
+  system_before: SchoolReportSystemMetrics;
+  system_after: SchoolReportSystemMetrics;
+  image_dimensions: { width_px: number; height_px: number; size_kb: number };
+  model: string;
+  options: Record<string, number>;
+}
+
 export interface SchoolReportRecognition {
   title: string | null;
   subjects: Array<{ name: string; grade: string | null }>;
   raw_json: string;
   duration_ms?: number;
+  telemetry?: SchoolReportTelemetry;
 }
 
 export interface SchoolReportRecognitionJob {

@@ -726,7 +726,12 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
         requests.append(request)
         return httpx.Response(
             200,
-            content=b'{"response":"Hallo","done":false}\n{"response":"","done":true}\n',
+            content=(
+                b'{"response":"Hallo","done":false}\n'
+                b'{"response":"","done":true,"total_duration":2000000000,'
+                b'"load_duration":400000000,"prompt_eval_duration":500000000,'
+                b'"prompt_eval_count":80,"eval_duration":1000000000,"eval_count":20}\n'
+            ),
         )
 
     real_client = httpx.AsyncClient
@@ -765,10 +770,12 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
         "temperature": 0.1,
         "repeat_penalty": 1.15,
     }
+    ollama_metrics = {}
 
     async def collect_certificate_image():
         return [token async for token in homework.stream_ollama(
             "zeugnis", json_mode=True, image=b"bild", keep_alive="2m", options=options,
+            on_metrics=ollama_metrics.update,
         )]
 
     assert asyncio.run(collect_certificate_image()) == ["Hallo"]
@@ -777,6 +784,14 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     assert certificate_payload["keep_alive"] == "2m"
     assert certificate_payload["options"] == options
     assert certificate_payload["model"] == "gemma3:4b-it-q4_K_M"
+    assert ollama_metrics == {
+        "total_duration": 2_000_000_000,
+        "load_duration": 400_000_000,
+        "prompt_eval_duration": 500_000_000,
+        "prompt_eval_count": 80,
+        "eval_duration": 1_000_000_000,
+        "eval_count": 20,
+    }
 
     def interrupted_handler(request):
         return httpx.Response(200, content=b'{"response":"Teilantwort","done":false}\n')

@@ -22,6 +22,23 @@ def actor(db_path: Path, role: str, profile_id: int | None):
     )
 
 
+def valid_report_image() -> bytes:
+    image = io.BytesIO()
+    Image.new("L", (896, 896), 255).save(image, format="PNG")
+    return image.getvalue()
+
+
+def test_cpu_temperature_returns_celsius_or_none_when_unavailable(monkeypatch):
+    monkeypatch.setattr(school.Path, "read_text", lambda self, encoding: "81250")
+    assert school._cpu_temperature_c() == 81.25
+
+    def missing_temperature_file(self, encoding):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(school.Path, "read_text", missing_temperature_file)
+    assert school._cpu_temperature_c() is None
+
+
 def test_reports_are_encrypted_and_restricted_to_parents_and_the_child(tmp_path, monkeypatch):
     db_path = tmp_path / "school.sqlite3"
     database.init_db(db_path)
@@ -154,9 +171,37 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
     recognized_images = []
     saved_prompt = "Gespeicherter deutscher Zeugnis-Prompt"
     recognized_json = json.dumps({"Deutsch": "2", "Kunst": "---"})
+    before_system = {
+        "cpu_percent": 20.0,
+        "cpu_temp_c": 72.0,
+        "ram_total_mb": 8192.0,
+        "ram_used_mb": 4096.0,
+        "ram_available_mb": 4096.0,
+        "swap_used_mb": 10.0,
+    }
+    after_system = {
+        "cpu_percent": 85.0,
+        "cpu_temp_c": 82.0,
+        "ram_total_mb": 8192.0,
+        "ram_used_mb": 6200.0,
+        "ram_available_mb": 1992.0,
+        "swap_used_mb": 250.0,
+    }
+    system_snapshots = iter((before_system, after_system))
+    monkeypatch.setattr(school, "collect_system_metrics", lambda: next(system_snapshots))
+    monkeypatch.setenv("OLLAMA_MODEL", "gemma3:4b-it-q4_K_M")
+    response_metrics = {
+        "total_duration": 2_000_000_000,
+        "load_duration": 400_000_000,
+        "prompt_eval_duration": 500_000_000,
+        "prompt_eval_count": 80,
+        "eval_duration": 1_000_000_000,
+        "eval_count": 20,
+    }
 
     async def stream_ollama(
         prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
     ):
         assert saved_prompt in prompt
         assert "beigefügte Zeugnisfoto" in prompt
@@ -176,6 +221,8 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
             assert prepared_image.size == (896, 896)
             assert prepared_image.mode == "L"
         recognized_images.append(image)
+        assert on_metrics is not None
+        on_metrics(response_metrics)
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
@@ -200,16 +247,31 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
             assert json.loads(queued.body)["status"] == "queued"
             await asyncio.gather(*list(school._report_recognition_tasks))
             complete = school.get_report_recognition_job(10, job_id, actor(db_path, "child", 10))
-            assert json.loads(complete.body) == {
-                "job_id": job_id,
-                "status": "complete",
-                "result": {
-                    "title": None,
-                    "subjects": [{"name": "Deutsch", "grade": "2"}],
-                    "raw_json": recognized_json,
-                    "duration_ms": pytest.approx(0, abs=1000),
-                },
-            }
+            completed_body = json.loads(complete.body)
+            assert completed_body["job_id"] == job_id
+            assert completed_body["status"] == "complete"
+            result = completed_body["result"]
+            assert result["title"] is None
+            assert result["subjects"] == [{"name": "Deutsch", "grade": "2"}]
+            assert result["raw_json"] == recognized_json
+            assert result["duration_ms"] == pytest.approx(0, abs=2000)
+            telemetry = result["telemetry"]
+            assert telemetry["total_backend_duration_s"] >= 0
+            assert telemetry["image_prep_duration_s"] >= 0
+            assert telemetry["ollama_total_s"] == 2.0
+            assert telemetry["ollama_model_load_s"] == 0.4
+            assert telemetry["ollama_vision_prompt_eval_s"] == 0.5
+            assert telemetry["prompt_eval_count"] == 80
+            assert telemetry["ollama_text_gen_s"] == 1.0
+            assert telemetry["eval_count"] == 20
+            assert telemetry["tokens_per_second"] == 20.0
+            assert telemetry["system_before"] == before_system
+            assert telemetry["system_after"] == after_system
+            assert telemetry["image_dimensions"]["width_px"] == 896
+            assert telemetry["image_dimensions"]["height_px"] == 896
+            assert telemetry["image_dimensions"]["size_kb"] > 0
+            assert telemetry["model"] == "gemma3:4b-it-q4_K_M"
+            assert telemetry["options"] == school.REPORT_OLLAMA_OPTIONS
             with pytest.raises(HTTPException) as error:
                 await school.recognize_report(10, Request(), actor(db_path, "guest", 10))
             assert error.value.status_code == 404
@@ -242,6 +304,7 @@ def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch
 
     async def stream_ollama(
         prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
     ):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel lässt du das Fach weg" in prompt
@@ -257,16 +320,14 @@ def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    result = asyncio.run(school.extract_report_details(b"image"))
-    assert result == {
-        "title": None,
-        "subjects": [
-            {"name": "Deutsch", "grade": "3"},
-            {"name": "Biologie", "grade": "2"},
-            {"name": "Physik", "grade": "4"},
-        ],
-        "raw_json": recognized_json,
-    }
+    result = asyncio.run(school.extract_report_details(valid_report_image()))
+    assert result["title"] is None
+    assert result["subjects"] == [
+        {"name": "Deutsch", "grade": "3"},
+        {"name": "Biologie", "grade": "2"},
+        {"name": "Physik", "grade": "4"},
+    ]
+    assert result["raw_json"] == recognized_json
 
 
 def test_recognition_returns_empty_subjects_when_flat_map_is_empty(monkeypatch):
@@ -274,16 +335,15 @@ def test_recognition_returns_empty_subjects_when_flat_map_is_empty(monkeypatch):
 
     async def stream_ollama(
         prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
     ):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    result = asyncio.run(school.extract_report_details(b"image"))
-    assert result == {
-        "title": None,
-        "subjects": [],
-        "raw_json": recognized_json,
-    }
+    result = asyncio.run(school.extract_report_details(valid_report_image()))
+    assert result["title"] is None
+    assert result["subjects"] == []
+    assert result["raw_json"] == recognized_json
 
 
 def test_fixed_grade_validation_rejects_unseen_text():
@@ -305,16 +365,15 @@ def test_recognition_returns_raw_json_without_subjects(monkeypatch):
 
     async def stream_ollama(
         prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
     ):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    result = asyncio.run(school.extract_report_details(b"image"))
-    assert result == {
-        "title": None,
-        "subjects": [],
-        "raw_json": recognized_json,
-    }
+    result = asyncio.run(school.extract_report_details(valid_report_image()))
+    assert result["title"] is None
+    assert result["subjects"] == []
+    assert result["raw_json"] == recognized_json
 
 
 def test_recognition_returns_raw_json_with_flat_grade_map(monkeypatch):
@@ -322,16 +381,15 @@ def test_recognition_returns_raw_json_with_flat_grade_map(monkeypatch):
 
     async def stream_ollama(
         prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
     ):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
-    result = asyncio.run(school.extract_report_details(b"image"))
-    assert result == {
-        "title": None,
-        "subjects": [{"name": "Deutsch", "grade": "2"}],
-        "raw_json": recognized_json,
-    }
+    result = asyncio.run(school.extract_report_details(valid_report_image()))
+    assert result["title"] is None
+    assert result["subjects"] == [{"name": "Deutsch", "grade": "2"}]
+    assert result["raw_json"] == recognized_json
 
 
 def test_http_access_and_validation_do_not_leak_report_data(tmp_path, monkeypatch, capsys):
