@@ -33,7 +33,7 @@ MAX_RETAINED_REPORT_RECOGNITION_JOBS = 20
 REPORT_RECOGNITION_JOB_TTL_SECONDS = 10 * 60
 REPORT_OLLAMA_OPTIONS: dict[str, int | float] = {
     "num_thread": 4,
-    "num_ctx": 512,
+    "num_ctx": 4096,
     "num_batch": 128,
     "num_predict": 200,
     "temperature": 0.1,

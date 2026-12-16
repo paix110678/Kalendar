@@ -764,7 +764,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
 
     options = {
         "num_thread": 4,
-        "num_ctx": 512,
+        "num_ctx": 4096,
         "num_batch": 128,
         "num_predict": 200,
         "temperature": 0.1,
@@ -805,6 +805,43 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     )
     with pytest.raises(homework.HomeworkServiceError):
         asyncio.run(collect())
+
+
+@pytest.mark.parametrize(
+    ("status_code", "error_message", "expected_detail"),
+    [
+        (
+            400,
+            "request (2544 tokens) exceeds the available context size (2048 tokens), try increasing it",
+            "kleineren Bildausschnitt",
+        ),
+        (404, "model 'granite3.2-vision' not found", "Modell wurde nicht gefunden"),
+        (503, "runner unavailable", "internen Fehler"),
+    ],
+)
+def test_ollama_http_errors_are_reported_clearly(monkeypatch, status_code, error_message, expected_detail):
+    import httpx
+
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama:11434")
+    real_client = httpx.AsyncClient
+
+    def handler(request):
+        return httpx.Response(status_code, json={"error": error_message})
+
+    monkeypatch.setattr(
+        homework.httpx,
+        "AsyncClient",
+        lambda *, timeout, trust_env: real_client(
+            transport=httpx.MockTransport(handler), timeout=timeout, trust_env=trust_env,
+        ),
+    )
+
+    async def collect():
+        return [token async for token in homework.stream_ollama("privater Prompt")]
+
+    with pytest.raises(homework.HomeworkServiceError) as error:
+        asyncio.run(collect())
+    assert expected_detail in error.value.detail
 
 
 def test_homework_stream_needs_no_report_or_school_key_and_requires_profile_access(tmp_path, monkeypatch):

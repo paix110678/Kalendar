@@ -554,6 +554,22 @@ def build_prompt(subject: str, mode: str, hint: str, recognized_text: str, exerc
     )
 
 
+def _ollama_error_detail(error_message: str | None, status_code: int | None = None) -> str:
+    normalized_error = (error_message or "").lower()
+    if "exceeds the available context size" in normalized_error:
+        return (
+            "Das Foto oder der erkannte Text ist für das lokale KI-Modell zu umfangreich. "
+            "Bitte wähle einen kleineren Bildausschnitt und versuche es erneut."
+        )
+    if status_code == 404 or ("model" in normalized_error and "not found" in normalized_error):
+        return "Das konfigurierte lokale KI-Modell wurde nicht gefunden. Bitte prüfe die Modellinstallation."
+    if status_code is not None and status_code >= 500:
+        return "Das lokale KI-Modell hat einen internen Fehler gemeldet. Bitte versuche es später erneut."
+    if status_code is not None:
+        return "Das lokale KI-Modell hat die Anfrage abgelehnt. Bitte prüfe das Foto und versuche es erneut."
+    return "Das lokale KI-Modell konnte die Anfrage nicht bearbeiten. Bitte versuche es erneut."
+
+
 async def stream_ollama(
     prompt: str, *, json_mode: bool = False, image: bytes | None = None,
     json_schema: dict | None = None, keep_alive: str = "5m",
@@ -588,7 +604,17 @@ async def stream_ollama(
                 json=payload,
             ) as response:
                 if response.status_code >= 400:
-                    raise HomeworkServiceError("Das lokale KI-Modell ist derzeit nicht erreichbar.")
+                    try:
+                        error_payload = json.loads(await response.aread())
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        error_payload = None
+                    error_message = (
+                        error_payload.get("error")
+                        if isinstance(error_payload, dict) and isinstance(error_payload.get("error"), str)
+                        else None
+                    )
+                    logger.warning("Ollama hat eine Generierungsanfrage mit HTTP %d abgelehnt.", response.status_code)
+                    raise HomeworkServiceError(_ollama_error_detail(error_message, response.status_code))
                 finished = False
                 async for line in response.aiter_lines():
                     if not line:
@@ -600,7 +626,8 @@ async def stream_ollama(
                     if not isinstance(item, dict):
                         raise HomeworkServiceError("Die Antwort des lokalen KI-Modells war ungültig.")
                     if isinstance(item.get("error"), str):
-                        raise HomeworkServiceError("Das lokale KI-Modell konnte die Aufgabe nicht bearbeiten.")
+                        logger.warning("Ollama meldete einen Fehler in der Generierungsantwort.")
+                        raise HomeworkServiceError(_ollama_error_detail(item["error"]))
                     token = item.get("response")
                     if isinstance(token, str) and token:
                         yield token
@@ -628,8 +655,10 @@ async def stream_ollama(
     except HomeworkServiceError:
         raise
     except (httpx.HTTPError, TimeoutError):
-        logger.warning("Verbindung zum lokalen Ollama-Dienst fehlgeschlagen.")
-        raise HomeworkServiceError("Das lokale KI-Modell ist derzeit nicht erreichbar.") from None
+        logger.warning("Verbindung zum lokalen Ollama-Dienst konnte nicht hergestellt werden.")
+        raise HomeworkServiceError(
+            "Die Verbindung zum lokalen KI-Modell ist fehlgeschlagen. Bitte prüfe, ob der Ollama-Dienst läuft."
+        ) from None
 
 
 
