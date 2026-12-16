@@ -300,36 +300,44 @@ def test_fixed_grade_validation_rejects_unseen_text():
     assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": 16}).grade is None
 
 
-def test_recognition_rejects_reports_without_subjects(monkeypatch):
+def test_recognition_returns_raw_json_without_subjects(monkeypatch):
+    recognized_json = json.dumps({
+        "school_name": "Grundschule",
+        "school_year": "2025/2026",
+        "semester": "1. Halbjahr",
+        "subjects": [],
+    })
+
     async def generate_moondream(image, prompt, json_schema):
-        return json.dumps({
-            "school_name": "Grundschule",
-            "school_year": "2025/2026",
-            "semester": "1. Halbjahr",
-            "subjects": [],
-        })
+        return recognized_json
 
     monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(school.extract_report_details(b"image"))
-    assert error.value.status_code == 422
-    assert "keine Fächer erkannt" in error.value.detail
+    result = asyncio.run(school.extract_report_details(b"image"))
+    assert result == {
+        "title": "Grundschule · 1. Halbjahr · 2025/2026",
+        "subjects": [],
+        "raw_json": recognized_json,
+    }
 
 
-def test_recognition_requires_at_least_one_title_field(monkeypatch):
+def test_recognition_returns_raw_json_without_title_fields(monkeypatch):
+    recognized_json = json.dumps({
+        "school_name": None,
+        "school_year": None,
+        "semester": None,
+        "subjects": [{"name": "Deutsch", "grade": "2"}],
+    })
+
     async def generate_moondream(image, prompt, json_schema):
-        return json.dumps({
-            "school_name": None,
-            "school_year": None,
-            "semester": None,
-            "subjects": [{"name": "Deutsch", "grade": "2"}],
-        })
+        return recognized_json
 
     monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(school.extract_report_details(b"image"))
-    assert error.value.status_code == 422
-    assert "Schulname, Halbjahr oder Schuljahr" in error.value.detail
+    result = asyncio.run(school.extract_report_details(b"image"))
+    assert result == {
+        "title": None,
+        "subjects": [{"name": "Deutsch", "grade": "2"}],
+        "raw_json": recognized_json,
+    }
 
 
 def test_http_access_and_validation_do_not_leak_report_data(tmp_path, monkeypatch, capsys):

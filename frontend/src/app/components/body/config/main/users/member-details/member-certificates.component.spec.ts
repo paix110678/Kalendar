@@ -340,7 +340,40 @@ describe('MemberCertificatesComponent', () => {
     expect(component.gradeSuggestions).toEqual([null, '1', null]);
     expect(component.ungradedSubjects).toEqual([true, false, true]);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Keine Zensur sicher erkannt');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
+    expect(component.recognizedJson).toContain('"grade": null');
     expect(createReport).not.toHaveBeenCalled();
+  });
+
+  it('displays the raw JSON even when no title or subjects can be applied', async () => {
+    const rawJson = '{"school_name":null,"school_year":null,"semester":null,"subjects":[]}';
+    recognitionJob.mockReturnValue(of({
+      job_id: 'recognition-job',
+      status: 'complete',
+      result: { title: null, subjects: [], raw_json: rawJson },
+    }));
+    const component = fixture.componentInstance;
+    component.newReport();
+    const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
+    const input = document.createElement('input');
+    input.type = 'file';
+    Object.defineProperty(input, 'files', { value: [file] });
+    const event = new Event('change');
+    Object.defineProperty(event, 'target', { value: input });
+
+    await component.selectPhoto(event);
+    component.onImageCropped({
+      blob: new Blob(['cropped'], { type: 'image/jpeg' }),
+      objectUrl: 'blob:zeugnis-preview',
+    } as never);
+    component.confirmPhotoCrop();
+    component.confirmPhotoRecognition();
+    fixture.detectChanges();
+
+    expect(component.recognizedJson).toContain('"subjects": []');
+    expect(component.error).toContain('konnten nicht zuverlässig erkannt');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('fehlende Angaben kannst du manuell ergänzen');
   });
 
   it('shows existing certificates by their saved title in a list', () => {

@@ -161,6 +161,13 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Das Angular-Frontend bietet einen manuellen Zuschnitt mit 800 px Breite,
   JPEG und 85 % Qualität.
 
+## Version 1.4.38 – JSON-Ausgabe bei unvollständiger Zeugnis-Erkennung
+
+- Das Roh-JSON der KI wird auch angezeigt, wenn keine Zensuren, Fächer oder
+  Titelangaben erkannt werden.
+- Die JSON-Ausgabe ist von der Übernahme erkannter Angaben in die Formularfelder
+  entkoppelt.
+
 ## Version 1.4.36 – Strikte OCR-Notenwerte
 
 - `_recognize_grade_crop` übernimmt nur gültige Noten oder Striche und

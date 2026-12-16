@@ -244,29 +244,13 @@ async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_
         {"name": subject.name, "grade": subject.grade}
         for subject in extracted.subjects or []
     ]
-    if not recognized_subjects:
-        raise HTTPException(
-            status_code=422,
-            detail="Es wurden keine Fächer erkannt. Bitte prüfe das Foto.",
-        )
     title_parts = [
         value for value in (extracted.school_name, extracted.semester, extracted.school_year) if value
     ]
-    if not title_parts:
-        raise HTTPException(
-            status_code=422,
-            detail="Schulname, Halbjahr oder Schuljahr konnten nicht erkannt werden. Bitte prüfe das Foto.",
-        )
-
     title = " · ".join(title_parts)
-    if len(title) > 100:
-        raise HTTPException(
-            status_code=422,
-            detail="Der erkannte Titel ist zu lang. Bitte prüfe Schulname und Schuljahr auf dem Foto.",
-        )
 
     return {
-        "title": title,
+        "title": title if title and len(title) <= 100 else None,
         "subjects": recognized_subjects,
         "raw_json": raw_json,
     }

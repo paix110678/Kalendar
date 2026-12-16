@@ -19,7 +19,7 @@ export interface SchoolReport {
 }
 
 export interface SchoolReportRecognition {
-  title: string;
+  title: string | null;
   subjects: Array<{ name: string; grade: string | null }>;
   raw_json: string;
 }

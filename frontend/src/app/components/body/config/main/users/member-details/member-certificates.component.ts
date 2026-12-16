@@ -263,6 +263,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
           this.recognizedPhotoUrl = this.photoPreviewUrl;
           this.photoPreviewUrl = null;
           this.recognitionMessage = 'Erkennung fertig. Prüfe jede Zensur am Foto; KI-Vorschläge werden nicht automatisch eingetragen.';
+        } else {
+          this.recognitionMessage = 'Erkennung abgeschlossen. Das JSON-Ergebnis wird angezeigt; fehlende Angaben kannst du manuell ergänzen.';
         }
       },
       error: (error: unknown) => {
@@ -285,7 +287,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   private applyRecognition(extraction: SchoolReportRecognition): boolean {
-    const title = extraction.title.trim();
+    this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
+    const title = extraction.title?.trim() ?? '';
     const subjects = extraction.subjects.map((subject) => ({
       name: subject.name.trim(),
       grade: '',
@@ -301,7 +304,6 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.editing.subjects = subjects;
     this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
     this.ungradedSubjects = extraction.subjects.map((subject) => !subject.grade?.trim());
-    this.recognizedJson = JSON.stringify(JSON.parse(extraction.raw_json), null, 2);
     return true;
   }
 
