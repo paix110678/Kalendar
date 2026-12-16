@@ -272,10 +272,9 @@ account linked to the report's child profile; guests cannot access it.
 Certificate photos are cropped in the browser, scaled to at most 800 pixels
 wide and JPEG-compressed at 85% quality before upload. Recognition is submitted
 as a short `202 Accepted` request; the client polls a protected job-status
-endpoint while the local Vision-Modell runs. The backend sends the cropped image
-only in memory to the local Moondream model, unloads it after the response
-(`keep_alive=0`) and returns extracted fields for review. The fields are not
-saved until the user separately saves the report.
+endpoint while the configured local Gemma model runs. The backend sends the
+cropped image only in memory and returns extracted fields for review. The fields
+are not saved until the user separately saves the report.
 Adult sport entries belong to an account. Administrators and adults in the same family
 can also view and edit entries of child profiles, even without a child account,
 but not those of other adult accounts. A linked child or teen account can
@@ -284,10 +283,9 @@ profile when that profile is opened. Guests cannot use the sport area. Deleting
 a child profile removes its sport data; deleting an account removes its
 account-owned sport data. Family backups include the encrypted entries.
 
-Certificate recognition runs locally with Moondream over Ollama. The backend
-uses `stream=false`, `keep_alive=0`, `temperature=0.0`, `top_p=0.1`,
-`num_ctx=512` and `num_predict=300`. Photos are processed in memory and are not
-intentionally saved. The
+Certificate recognition runs locally with the configured Ollama model
+(`gemma3:4b` by default), using the shared image and JSON-schema generation
+path. Photos are processed in memory and are not intentionally saved. The
 included frontend proxy disables request and response buffering for school, sport,
 and recipe requests; any additional reverse proxy must also be configured not to write
 these requests or responses to disk. Sport screenshots from different providers are read as

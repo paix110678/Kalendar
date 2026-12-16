@@ -219,11 +219,14 @@ def build_report_prompt(prompt: str) -> str:
 
 
 async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_PROMPT) -> dict:
-    raw_json = await homework.generate_moondream(
-        image,
+    response_tokens = []
+    async for token in homework.stream_ollama(
         build_report_prompt(prompt),
-        RecognizedSchoolReport.model_json_schema(),
-    )
+        image=image,
+        json_schema=RecognizedSchoolReport.model_json_schema(),
+    ):
+        response_tokens.append(token)
+    raw_json = "".join(response_tokens)
     if len(raw_json) > MAX_RECOGNITION_RESPONSE_LENGTH:
         raise HTTPException(status_code=502, detail="Die erkannte Zeugnisliste ist zu umfangreich.")
     try:

@@ -7,7 +7,7 @@ import { SchoolService } from './school.service';
 describe('SchoolService', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('runs the moondream recognition as a single job', () => {
+  it('runs certificate recognition as a single job', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const service = TestBed.inject(SchoolService);
     const http = TestBed.inject(HttpTestingController);

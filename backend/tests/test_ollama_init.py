@@ -18,7 +18,7 @@ def test_existing_model_is_not_downloaded():
     assert paths == ["/api/tags", "/api/show"]
 
 
-def test_standard_and_moondream_models_are_prepared():
+def test_only_configured_model_is_prepared():
     models = []
 
     def handle(request):
@@ -29,10 +29,7 @@ def test_standard_and_moondream_models_are_prepared():
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
         ollama_init.prepare_models(client, "gemma3:4b")
 
-    assert [json.loads(model) for model in models] == [
-        {"model": "gemma3:4b"},
-        {"model": "moondream"},
-    ]
+    assert [json.loads(model) for model in models] == [{"model": "gemma3:4b"}]
 
 
 def test_missing_model_is_downloaded_and_verified():

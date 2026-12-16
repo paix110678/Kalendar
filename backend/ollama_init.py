@@ -48,7 +48,6 @@ def prepare_model(client: httpx.Client, model: str) -> None:
 
 def prepare_models(client: httpx.Client, model: str) -> None:
     prepare_model(client, model)
-    prepare_model(client, "moondream")
 
 
 if __name__ == "__main__":

@@ -168,6 +168,12 @@ Die Architektur, Datenbank, API, KI-Schemas und modularen Schritte stehen im
 - Die JSON-Ausgabe ist von der Übernahme erkannter Angaben in die Formularfelder
   entkoppelt.
 
+## Version 1.4.39 – Gemma für Zeugnis-Erkennung
+
+- Die Zeugnis-Erkennung nutzt wieder das konfigurierte Ollama-Modell
+  (`gemma3:4b` als Standard).
+- Moondream wird nicht mehr separat aufgerufen oder beim Start heruntergeladen.
+
 ## Version 1.4.36 – Strikte OCR-Notenwerte
 
 - `_recognize_grade_crop` übernimmt nur gültige Noten oder Striche und

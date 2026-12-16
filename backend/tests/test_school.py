@@ -139,7 +139,7 @@ def test_removing_profile_also_removes_its_school_data(tmp_path, monkeypatch):
             conn.close()
 
 
-def test_recognition_uses_moondream_image_and_requires_authorized_profile(tmp_path, monkeypatch):
+def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_path, monkeypatch):
     db_path = tmp_path / "school-photo.sqlite3"
     database.init_db(db_path)
     monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
@@ -164,15 +164,15 @@ def test_recognition_uses_moondream_image_and_requires_authorized_profile(tmp_pa
         ],
     })
 
-    async def generate_moondream(image, prompt, json_schema):
+    async def stream_ollama(prompt, *, image=None, json_schema=None):
         assert saved_prompt in prompt
         assert "beigefügte Zeugnisfoto" in prompt
         assert json_schema == school.RecognizedSchoolReport.model_json_schema()
         assert image == original_image
         recognized_images.append(image)
-        return recognized_json
+        yield recognized_json
 
-    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     with database.use_database_file(db_path):
         conn = database.get_db_connection()
         conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
@@ -239,7 +239,7 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
         ],
     })
 
-    async def generate_moondream(image, prompt, json_schema):
+    async def stream_ollama(prompt, *, image=None, json_schema=None):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel ist null richtig" in prompt
         assert "echtes JSON null" in prompt
@@ -248,9 +248,9 @@ def test_recognition_accepts_both_semesters_and_preserves_ungraded_subjects(monk
             "Rate oder erfinde nichts."
             in json_schema["$defs"]["RecognizedSubject"]["properties"]["grade"]["description"]
         )
-        return recognized_json
+        yield recognized_json
 
-    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
         "title": "1. und 2. Halbjahr",
@@ -274,10 +274,10 @@ def test_recognition_returns_subjects_even_when_all_grades_are_unknown(monkeypat
         "subjects": [{"name": "Musik", "grade": None}],
     })
 
-    async def generate_moondream(image, prompt, json_schema):
-        return recognized_json
+    async def stream_ollama(prompt, *, image=None, json_schema=None):
+        yield recognized_json
 
-    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
         "title": "Grundschule · 1. Halbjahr · 2025/2026",
@@ -308,10 +308,10 @@ def test_recognition_returns_raw_json_without_subjects(monkeypatch):
         "subjects": [],
     })
 
-    async def generate_moondream(image, prompt, json_schema):
-        return recognized_json
+    async def stream_ollama(prompt, *, image=None, json_schema=None):
+        yield recognized_json
 
-    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
         "title": "Grundschule · 1. Halbjahr · 2025/2026",
@@ -328,10 +328,10 @@ def test_recognition_returns_raw_json_without_title_fields(monkeypatch):
         "subjects": [{"name": "Deutsch", "grade": "2"}],
     })
 
-    async def generate_moondream(image, prompt, json_schema):
-        return recognized_json
+    async def stream_ollama(prompt, *, image=None, json_schema=None):
+        yield recognized_json
 
-    monkeypatch.setattr(school.homework, "generate_moondream", generate_moondream)
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
     result = asyncio.run(school.extract_report_details(b"image"))
     assert result == {
         "title": None,

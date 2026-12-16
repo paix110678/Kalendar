@@ -95,43 +95,6 @@ def test_create_ocr_engine_uses_document_detection_parameters(monkeypatch):
     assert captured["det_db_unclip_ratio"] == 2.2
 
 
-def test_moondream_uses_on_demand_generate_options(monkeypatch):
-    captured = {}
-
-    class Response:
-        status_code = 200
-
-        def json(self):
-            return {"response": '{"subjects":[]}'}
-
-    class Client:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def post(self, url, *, json):
-            captured["url"] = url
-            captured["payload"] = json
-            return Response()
-
-    monkeypatch.setattr(homework.httpx, "AsyncClient", lambda **_kwargs: Client())
-    result = asyncio.run(homework.generate_moondream(b"image", "Prompt", {"type": "object"}))
-
-    assert result == '{"subjects":[]}'
-    assert captured["url"].endswith("/api/generate")
-    assert captured["payload"]["model"] == "moondream"
-    assert captured["payload"]["stream"] is False
-    assert captured["payload"]["keep_alive"] == 0
-    assert captured["payload"]["options"] == {
-        "temperature": 0.0,
-        "top_p": 0.1,
-        "num_ctx": 512,
-        "num_predict": 300,
-    }
-
-
 def test_detector_preprocessing_uses_document_clahe_and_erode(monkeypatch):
     captured = {}
 
