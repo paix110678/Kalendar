@@ -155,13 +155,26 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
     saved_prompt = "Gespeicherter deutscher Zeugnis-Prompt"
     recognized_json = json.dumps({"Deutsch": "2", "Kunst": "---"})
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+    ):
         assert saved_prompt in prompt
         assert "beigefügte Zeugnisfoto" in prompt
         assert "Omit subjects that have no grade or are empty." in prompt
-        assert json_schema == school.RecognizedGradeMap.model_json_schema()
+        assert json_schema is None
+        assert json_mode is True
         assert keep_alive == "2m"
-        assert image == original_image
+        assert options == {
+            "num_thread": 4,
+            "num_ctx": 512,
+            "num_batch": 128,
+            "num_predict": 200,
+            "temperature": 0.1,
+            "repeat_penalty": 1.15,
+        }
+        with Image.open(io.BytesIO(image)) as prepared_image:
+            assert prepared_image.size == (896, 896)
+            assert prepared_image.mode == "L"
         recognized_images.append(image)
         yield recognized_json
 
@@ -207,11 +220,15 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
 
 def test_report_image_is_kept_in_memory():
     source = io.BytesIO()
-    Image.new("RGB", (700, 500), "white").save(source, format="PNG")
+    Image.new("RGB", (400, 200), "black").save(source, format="PNG")
 
     prepared = school.prepare_report_image(source.getvalue())
 
-    assert prepared == source.getvalue()
+    with Image.open(io.BytesIO(prepared)) as image:
+        assert image.size == (896, 896)
+        assert image.mode == "L"
+        assert image.getpixel((0, 0)) == 255
+        assert image.getpixel((448, 448)) == 0
 
 
 def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch):
@@ -223,7 +240,9 @@ def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch
         "Physik": "{4}",
     })
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+    ):
         assert "Übernimm keine Zensur aus einer Nachbarzeile" in prompt
         assert "Im Zweifel lässt du das Fach weg" in prompt
         assert "Oberstufenpunkte 00 bis 15" in prompt
@@ -232,7 +251,8 @@ def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch
             "Rate oder erfinde nichts."
             in school.RecognizedSubject.model_fields["grade"].description
         )
-        assert json_schema == school.RecognizedGradeMap.model_json_schema()
+        assert json_schema is None
+        assert json_mode is True
         assert keep_alive == "2m"
         yield recognized_json
 
@@ -252,7 +272,9 @@ def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch
 def test_recognition_returns_empty_subjects_when_flat_map_is_empty(monkeypatch):
     recognized_json = "{}"
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+    ):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
@@ -281,7 +303,9 @@ def test_fixed_grade_validation_rejects_unseen_text():
 def test_recognition_returns_raw_json_without_subjects(monkeypatch):
     recognized_json = "{}"
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+    ):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
@@ -296,7 +320,9 @@ def test_recognition_returns_raw_json_without_subjects(monkeypatch):
 def test_recognition_returns_raw_json_with_flat_grade_map(monkeypatch):
     recognized_json = json.dumps({"Deutsch": "2"})
 
-    async def stream_ollama(prompt, *, image=None, json_schema=None, keep_alive=None):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+    ):
         yield recognized_json
 
     monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)

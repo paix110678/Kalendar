@@ -286,8 +286,14 @@ a child profile removes its sport data; deleting an account removes its
 account-owned sport data. Family backups include the encrypted entries.
 
 Certificate recognition runs locally with the configured Ollama model
-(`gemma3:4b` by default), using the shared image and JSON-schema generation
-path. It returns a flat subject-to-grade object, omitting subjects without a
+(`gemma3:4b-it-q4_0` by default). Its image is resized proportionally and
+centered on a white 896 × 896 grayscale canvas before inference. The request
+uses JSON output, `keep_alive=2m`, `num_thread=4`, `num_ctx=512`,
+`num_batch=128`, `num_predict=200`, `temperature=0.1` and
+`repeat_penalty=1.15`. Pull the model with
+`ollama pull gemma3:4b-it-q4_0` before the first scan to avoid a model download
+during startup.
+It returns a flat subject-to-grade object, omitting subjects without a
 recognized grade, and keeps the model loaded for two minutes between scans.
 The reported duration includes time waiting for the local inference slot and
 the recognition itself. Photos are processed in memory and are not intentionally

@@ -551,9 +551,10 @@ def build_prompt(subject: str, mode: str, hint: str, recognized_text: str, exerc
 async def stream_ollama(
     prompt: str, *, json_mode: bool = False, image: bytes | None = None,
     json_schema: dict | None = None, keep_alive: str = "5m",
+    options: dict[str, int | float] | None = None,
 ) -> AsyncIterator[str]:
     base_url = _ollama_url()
-    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b").strip()
+    model = os.environ.get("OLLAMA_MODEL", "gemma3:4b-it-q4_0").strip()
     if not model or len(model) > 100:
         raise HomeworkServiceError("Das lokale KI-Modell ist nicht korrekt konfiguriert.")
 
@@ -572,6 +573,8 @@ async def stream_ollama(
             if json_schema is not None:
                 payload["format"] = json_schema
                 payload["options"]["num_predict"] = 4096
+            if options is not None:
+                payload["options"].update(options)
             if image is not None:
                 payload["images"] = [base64.b64encode(image).decode("ascii")]
             async with client.stream(

@@ -719,7 +719,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     import httpx
 
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama:11434")
-    monkeypatch.setenv("OLLAMA_MODEL", "gemma3:4b")
+    monkeypatch.setenv("OLLAMA_MODEL", "gemma3:4b-it-q4_0")
     requests = []
 
     def handler(request):
@@ -754,8 +754,29 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     payload = json.loads(requests[1].read())
     assert payload["images"] == [base64.b64encode(b"bild").decode("ascii")]
     assert payload["format"] == schema
-    assert payload["model"] == "gemma3:4b"
+    assert payload["model"] == "gemma3:4b-it-q4_0"
     assert payload["keep_alive"] == "2m"
+
+    options = {
+        "num_thread": 4,
+        "num_ctx": 512,
+        "num_batch": 128,
+        "num_predict": 200,
+        "temperature": 0.1,
+        "repeat_penalty": 1.15,
+    }
+
+    async def collect_certificate_image():
+        return [token async for token in homework.stream_ollama(
+            "zeugnis", json_mode=True, image=b"bild", keep_alive="2m", options=options,
+        )]
+
+    assert asyncio.run(collect_certificate_image()) == ["Hallo"]
+    certificate_payload = json.loads(requests[2].read())
+    assert certificate_payload["format"] == "json"
+    assert certificate_payload["keep_alive"] == "2m"
+    assert certificate_payload["options"] == options
+    assert certificate_payload["model"] == "gemma3:4b-it-q4_0"
 
     def interrupted_handler(request):
         return httpx.Response(200, content=b'{"response":"Teilantwort","done":false}\n')

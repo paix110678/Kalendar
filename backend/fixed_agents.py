@@ -15,5 +15,5 @@ FIXED_REPORT_AGENT_PROMPT = (
     "sowie die klar sichtbaren deutschen Wörter „sehr gut“, „gut“, „befriedigend“, "
     "„ausreichend“, „mangelhaft“ oder „ungenügend“. "
     "Erzeuge niemals Platzhalter, erfundene Zensuren oder Vorschläge aus üblichen Notenmustern. "
-    "Antworte ausschließlich auf Deutsch und ausschließlich im vorgegebenen JSON-Schema."
+    "Antworte ausschließlich auf Deutsch und halte das Ausgabeformat des Analyseauftrags ein."
 )

@@ -11,7 +11,7 @@ from uuid import uuid4
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator
 
 import database
@@ -158,7 +158,17 @@ def prepare_report_image(content: bytes) -> bytes:
     try:
         with Image.open(io.BytesIO(content)) as source:
             source.verify()
-        return content
+        with Image.open(io.BytesIO(content)) as source:
+            grayscale = ImageOps.exif_transpose(source).convert("L")
+            grayscale.thumbnail((896, 896), Image.Resampling.LANCZOS)
+            square = Image.new("L", (896, 896), color=255)
+            square.paste(
+                grayscale,
+                ((896 - grayscale.width) // 2, (896 - grayscale.height) // 2),
+            )
+            prepared = io.BytesIO()
+            square.save(prepared, format="PNG")
+            return prepared.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError):
         logger.exception("Zeugnisfoto konnte für die lokale KI nicht vorbereitet werden.")
         raise HTTPException(
@@ -189,8 +199,16 @@ async def extract_report_details(image: bytes, prompt: str = FIXED_REPORT_AGENT_
     async for token in homework.stream_ollama(
         build_report_prompt(prompt),
         image=image,
-        json_schema=RecognizedGradeMap.model_json_schema(),
+        json_mode=True,
         keep_alive="2m",
+        options={
+            "num_thread": 4,
+            "num_ctx": 512,
+            "num_batch": 128,
+            "num_predict": 200,
+            "temperature": 0.1,
+            "repeat_penalty": 1.15,
+        },
     ):
         response_tokens.append(token)
     raw_json = "".join(response_tokens)
