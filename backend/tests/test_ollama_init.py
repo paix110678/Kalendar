@@ -14,7 +14,7 @@ def test_existing_model_is_not_downloaded():
         return httpx.Response(200, json={})
 
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
-        ollama_init.prepare_model(client, "granite3.2-vision")
+        ollama_init.prepare_model(client, "qwen2.5vl:3b")
     assert paths == ["/api/tags", "/api/show"]
 
 
@@ -27,9 +27,9 @@ def test_only_configured_model_is_prepared():
         return httpx.Response(200, json={})
 
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
-        ollama_init.prepare_models(client, "granite3.2-vision")
+        ollama_init.prepare_models(client, "qwen2.5vl:3b")
 
-    assert [json.loads(model) for model in models] == [{"model": "granite3.2-vision"}]
+    assert [json.loads(model) for model in models] == [{"model": "qwen2.5vl:3b"}]
 
 
 def test_missing_model_is_downloaded_and_verified():
@@ -43,12 +43,12 @@ def test_missing_model_is_downloaded_and_verified():
             shows += 1
             return httpx.Response(404 if shows == 1 else 200, json={})
         if request.url.path == "/api/pull":
-            assert b"granite3.2-vision" in request.content
+            assert b"qwen2.5vl:3b" in request.content
             return httpx.Response(200, content=b'{"status":"downloading"}\n{"status":"success"}\n')
         return httpx.Response(200, json={})
 
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
-        ollama_init.prepare_model(client, "granite3.2-vision")
+        ollama_init.prepare_model(client, "qwen2.5vl:3b")
     assert paths == ["/api/tags", "/api/show", "/api/pull", "/api/show"]
 
 
@@ -67,7 +67,7 @@ def test_failed_or_interrupted_download_is_not_reported_as_success(body):
 
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
         with pytest.raises((RuntimeError, ValueError)):
-            ollama_init.prepare_model(client, "granite3.2-vision")
+            ollama_init.prepare_model(client, "qwen2.5vl:3b")
 
 
 def test_retries_until_ollama_starts(monkeypatch):
@@ -83,5 +83,5 @@ def test_retries_until_ollama_starts(monkeypatch):
         return httpx.Response(200, json={})
 
     with httpx.Client(base_url="http://ollama:11434", transport=httpx.MockTransport(handle)) as client:
-        ollama_init.prepare_model(client, "granite3.2-vision")
+        ollama_init.prepare_model(client, "qwen2.5vl:3b")
     assert calls == 2

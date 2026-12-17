@@ -211,9 +211,8 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
         assert keep_alive == "2m"
         assert options == {
             "num_thread": 4,
-            "num_ctx": 4096,
-            "num_batch": 128,
-            "num_predict": 200,
+            "num_ctx": 512,
+            "num_predict": 300,
             "temperature": 0.1,
             "repeat_penalty": 1.15,
         }
@@ -270,7 +269,7 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
             assert telemetry["image_dimensions"]["width_px"] == 600
             assert telemetry["image_dimensions"]["height_px"] == 400
             assert telemetry["image_dimensions"]["size_kb"] > 0
-            assert telemetry["model"] == "granite3.2-vision"
+            assert telemetry["model"] == "qwen2.5vl:3b"
             assert telemetry["options"] == school.REPORT_OLLAMA_OPTIONS
             with pytest.raises(HTTPException) as error:
                 await school.recognize_report(10, Request(), actor(db_path, "guest", 10))
@@ -401,6 +400,32 @@ def test_recognition_normalizes_list_and_nested_grade_outputs(monkeypatch):
         {"name": "Deutsch", "grade": "2"},
         {"name": "Mathematik", "grade": "3+"},
     ]
+
+
+def test_extract_complete_grade_items_emits_once_and_ignores_partial_pairs():
+    emitted = set()
+    assert school.extract_complete_grade_items('{"Deutsch":"3"', emitted) == []
+    assert school.extract_complete_grade_items('{"Deutsch":"3"}', emitted) == [
+        {"subject": "Deutsch", "grade": "3"},
+    ]
+    assert school.extract_complete_grade_items('{"Deutsch":"3"}', emitted) == []
+
+
+def test_warmup_schedules_model_request(monkeypatch):
+    warmed = asyncio.Event()
+
+    async def warmup():
+        warmed.set()
+
+    monkeypatch.setattr(school, "warmup_qwen_model", warmup)
+
+    async def run():
+        result = await school.warmup_zeugnis_model(object())
+        await asyncio.sleep(0)
+        assert warmed.is_set()
+        return result
+
+    assert asyncio.run(run()) == {"status": "warming"}
 
 
 def test_fixed_grade_validation_rejects_unseen_text():

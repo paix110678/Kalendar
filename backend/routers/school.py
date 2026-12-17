@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -11,9 +12,10 @@ from typing import Literal
 from uuid import uuid4
 
 import psutil
+import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator
 
@@ -27,6 +29,7 @@ from routers.homework import inference_gate
 from security import AccountContext, check_child_profile_access, require_authenticated
 
 router = APIRouter(prefix="/api/school", tags=["School"])
+zeugnis_router = APIRouter(prefix="/api/zeugnis", tags=["Zeugnis"])
 logger = logging.getLogger(__name__)
 MAX_RECOGNITION_RESPONSE_LENGTH = 12_000
 MAX_PENDING_REPORT_RECOGNITION_JOBS = 2
@@ -34,9 +37,8 @@ MAX_RETAINED_REPORT_RECOGNITION_JOBS = 20
 REPORT_RECOGNITION_JOB_TTL_SECONDS = 10 * 60
 REPORT_OLLAMA_OPTIONS: dict[str, int | float] = {
     "num_thread": 4,
-    "num_ctx": 4096,
-    "num_batch": 128,
-    "num_predict": 200,
+    "num_ctx": 512,
+    "num_predict": 300,
     "temperature": 0.1,
     "repeat_penalty": 1.15,
 }
@@ -216,6 +218,53 @@ def recognition_error_detail(reason: str, raw_json: str) -> str:
     return f"{reason}\n\nRohe KI-Antwort:\n{preview}"
 
 
+def extract_complete_grade_items(
+    generated_text: str,
+    emitted_items: set[tuple[str, str]],
+) -> list[dict[str, str]]:
+    pattern = re.compile(
+        r'"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"\s*(?=[,}])'
+    )
+    items: list[dict[str, str]] = []
+    for match in pattern.finditer(generated_text):
+        try:
+            subject = json.loads(f'"{match.group(1)}"')
+            grade = json.loads(f'"{match.group(2)}"')
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(subject, str) or not isinstance(grade, str):
+            continue
+        item_key = (subject, grade)
+        if item_key in emitted_items:
+            continue
+        emitted_items.add(item_key)
+        items.append({"subject": subject, "grade": grade})
+    return items
+
+
+async def warmup_qwen_model() -> None:
+    base_url = homework._ollama_url()
+    timeout = httpx.Timeout(connect=5.0, read=30.0, write=10.0, pool=5.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            await client.post(
+                f"{base_url}/api/generate",
+                json={
+                    "model": homework.ollama_model_name(),
+                    "prompt": "",
+                    "keep_alive": "5m",
+                },
+            )
+    except httpx.HTTPError:
+        logger.warning("Pre-Warming des lokalen Zeugnismodells fehlgeschlagen.")
+
+
+@zeugnis_router.post("/warmup")
+async def warmup_zeugnis_model(_: AccountContext = Depends(require_authenticated)):
+    asyncio.create_task(warmup_qwen_model())
+    return {"status": "warming"}
+
+
 def _cpu_temperature_c() -> float | None:
     try:
         raw_temperature = Path("/sys/class/thermal/thermal_zone0/temp").read_text(encoding="ascii")
@@ -278,6 +327,8 @@ def build_report_prompt(prompt: str) -> str:
     return (
         f"{prompt}\n\n"
         "Analysiere ausschließlich das beigefügte Zeugnisfoto. "
+        "Behandle das ganze Foto als eine einzige Fächer- und Zensur-Tabelle mit zwei Hauptspalten: "
+        "links das Fach und rechts die Zensur. "
         "Erfinde keine Fächer oder Zensuren. "
         "Ordne jede Zensur nur der Fachzeile zu, in der sie sichtbar steht. "
         "Unterstütze Ziffern 1 bis 6 mit optionalem + oder -, Oberstufenpunkte 00 bis 15 "
@@ -566,6 +617,154 @@ async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
     finally:
         if acquired:
             inference_gate.release()
+
+
+@zeugnis_router.post("/extract-stream")
+async def extract_zeugnis_stream(
+    request: Request,
+    _: AccountContext = Depends(require_authenticated),
+):
+    try:
+        image = await read_image(request)
+    except BaseException:
+        raise
+    image_prep_started_at = perf_counter()
+    prepared_image = await asyncio.to_thread(prepare_report_image, image)
+    image_prep_duration_s = perf_counter() - image_prep_started_at
+    conn = database.get_db_connection()
+    try:
+        prompt = load_fixed_report_agent_prompt(conn)
+    finally:
+        conn.close()
+
+    async def stream_response():
+        acquired = False
+        started_at = perf_counter()
+        system_before = collect_system_metrics()
+        ollama_metrics: dict[str, int] = {}
+        emitted_items: set[tuple[str, str]] = set()
+        try:
+            await inference_gate.acquire()
+            acquired = True
+            base_url = homework._ollama_url()
+            timeout = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                payload = {
+                    "model": homework.ollama_model_name(),
+                    "prompt": build_report_prompt(prompt),
+                    "stream": True,
+                    "keep_alive": "5m",
+                    "format": "json",
+                    "images": [
+                        base64.b64encode(prepared_image).decode("ascii")
+                    ],
+                    "options": dict(REPORT_OLLAMA_OPTIONS),
+                }
+                async with client.stream("POST", f"{base_url}/api/generate", json=payload) as response:
+                    if response.status_code >= 400:
+                        yield json.dumps({
+                            "type": "error",
+                            "error": "Das lokale KI-Modell hat die Streaming-Anfrage abgelehnt.",
+                        }, ensure_ascii=False) + "\n"
+                        return
+                    generated_text = ""
+                    finished = False
+                    async for line in response.aiter_lines():
+                        if not line:
+                            continue
+                        try:
+                            chunk = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(chunk, dict):
+                            continue
+                        token = chunk.get("response")
+                        if isinstance(token, str) and token:
+                            generated_text += token
+                            for item in extract_complete_grade_items(generated_text, emitted_items):
+                                yield json.dumps({"type": "item", **item}, ensure_ascii=False) + "\n"
+                        if chunk.get("done") is True:
+                            finished = True
+                            for key in (
+                                "total_duration",
+                                "load_duration",
+                                "prompt_eval_duration",
+                                "prompt_eval_count",
+                                "eval_duration",
+                                "eval_count",
+                            ):
+                                value = chunk.get(key)
+                                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                                    ollama_metrics[key] = value
+                            break
+                    if not finished:
+                        yield json.dumps({
+                            "type": "error",
+                            "error": "Die Live-Ausgabe des lokalen KI-Modells wurde unterbrochen.",
+                        }, ensure_ascii=False) + "\n"
+                        return
+        except asyncio.CancelledError:
+            raise
+        except HTTPException as error:
+            yield json.dumps({
+                "type": "error",
+                "error": str(error.detail),
+            }, ensure_ascii=False) + "\n"
+            return
+        except (httpx.HTTPError, TimeoutError):
+            yield json.dumps({
+                "type": "error",
+                "error": "Die Verbindung zum lokalen KI-Modell ist fehlgeschlagen.",
+            }, ensure_ascii=False) + "\n"
+            return
+        finally:
+            if acquired:
+                inference_gate.release()
+
+        system_after = collect_system_metrics()
+        try:
+            with Image.open(io.BytesIO(prepared_image)) as sent_image:
+                image_dimensions = {
+                    "width_px": sent_image.width,
+                    "height_px": sent_image.height,
+                    "size_kb": round(len(prepared_image) / 1024, 2),
+                }
+        except (OSError, ValueError, Image.DecompressionBombError):
+            image_dimensions = {
+                "width_px": 600,
+                "height_px": 600,
+                "size_kb": round(len(prepared_image) / 1024, 2),
+            }
+        prompt_eval_duration = ollama_metrics.get("prompt_eval_duration")
+        eval_duration = ollama_metrics.get("eval_duration")
+        eval_count = ollama_metrics.get("eval_count")
+        telemetry = {
+            "total_backend_duration_s": round(perf_counter() - started_at, 2),
+            "image_prep_duration_s": round(image_prep_duration_s, 2),
+            "ollama_total_s": _duration_seconds(ollama_metrics.get("total_duration")),
+            "ollama_model_load_s": _duration_seconds(ollama_metrics.get("load_duration")),
+            "ollama_vision_prompt_eval_s": _duration_seconds(prompt_eval_duration),
+            "prompt_eval_count": ollama_metrics.get("prompt_eval_count"),
+            "ollama_text_gen_s": _duration_seconds(eval_duration),
+            "eval_count": eval_count,
+            "tokens_per_second": (
+                round(eval_count / (eval_duration / 1_000_000_000), 2)
+                if eval_count is not None and eval_duration
+                else None
+            ),
+            "system_before": system_before,
+            "system_after": system_after,
+            "image_dimensions": image_dimensions,
+            "model": homework.ollama_model_name(),
+            "options": dict(REPORT_OLLAMA_OPTIONS),
+        }
+        yield json.dumps({"type": "done", "telemetry": telemetry}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(
+        stream_response(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.post("/profiles/{user_id}/recognize", status_code=202)

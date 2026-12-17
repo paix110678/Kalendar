@@ -68,6 +68,17 @@ export class SchoolService {
   private readonly apiBase = window.location.port === '4200'
     ? `${window.location.protocol}//${window.location.hostname}:8000/api/school`
     : '/api/school';
+  private readonly zeugnisApiBase = window.location.port === '4200'
+    ? `${window.location.protocol}//${window.location.hostname}:8000/api/zeugnis`
+    : '/api/zeugnis';
+
+  warmupCertificateModel(): Observable<{ status: string }> {
+    return this.http.post<{ status: string }>(`${this.zeugnisApiBase}/warmup`, {});
+  }
+
+  certificateExtractStreamUrl(): string {
+    return `${this.zeugnisApiBase}/extract-stream`;
+  }
 
   listReports(userId: number): Observable<SchoolReport[]> {
     return this.http.get<SchoolReport[]>(`${this.apiBase}/profiles/${userId}/reports`);

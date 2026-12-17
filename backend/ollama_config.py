@@ -1,1 +1,1 @@
-OLLAMA_MODEL = "granite3.2-vision"
+OLLAMA_MODEL = "qwen2.5vl:3b"

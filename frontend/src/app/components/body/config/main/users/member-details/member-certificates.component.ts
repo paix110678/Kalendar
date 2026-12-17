@@ -11,6 +11,7 @@ import {
   SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportRecognitionJob, SchoolReportTelemetry,
   SchoolReportWritePayload, SchoolService,
 } from '../../../../../../services/school.service';
+import { csrfTokenFromCookie } from '../../../../../../services/auth.interceptor';
 
 @Component({
   selector: 'app-member-certificates',
@@ -49,6 +50,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   photoPreviewOpen = false;
   private loadVersion = 0;
   private cropVersion = 0;
+  private warmupTriggered = false;
   cropProcessing = false;
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -134,6 +136,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     if (!(input instanceof HTMLInputElement) || !input.files?.length || this.busy) return;
     const file = input.files[0];
     input.value = '';
+    this.triggerWarmup();
     this.clearSelectedPhoto();
     this.clearRecognitionReview();
     this.recognitionMessage = '';
@@ -270,53 +273,131 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.error = '';
     this.recognitionMessage = 'Das Foto wird übertragen …';
     this.publishEditorActions();
+    void this.recognizePhotoStream(photo);
+  }
+
+  private triggerWarmup(): void {
+    if (this.warmupTriggered) return;
+    this.warmupTriggered = true;
+    this.schoolService.warmupCertificateModel().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      error: () => {},
+    });
+  }
+
+  private async recognizePhotoStream(photo: File): Promise<void> {
     const version = this.loadVersion;
-    this.schoolService.recognize(this.userId, photo).pipe(
-      timeout({ first: 110_000 }),
-      tap(() => { this.recognitionMessage = 'Foto angekommen. Die Zeugnisanalyse wurde eingereiht …'; }),
-      switchMap(({ job_id }) => this.monitorRecognition(job_id)),
-      takeUntilDestroyed(this.destroyRef),
-      finalize(() => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 110_000);
+    const rawGradeMap: Record<string, string> = {};
+    try {
+      const csrfToken = csrfTokenFromCookie();
+      const response = await fetch(this.schoolService.certificateExtractStreamUrl(), {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': photo.type || 'application/octet-stream',
+          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+        },
+        body: photo,
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        let detail = 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
+        try {
+          const body = await response.json();
+          if (typeof body?.detail === 'string') detail = body.detail;
+        } catch {}
+        throw new Error(detail);
+      }
+      if (!response.body) throw new Error('Der Live-Stream wurde nicht unterstützt.');
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      this.recognitionMessage = 'Das Qwen-Vision-Modell liest das Zeugnisfoto live aus …';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newline = buffer.indexOf('\n');
+        while (newline >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (line) this.processRecognitionStreamLine(line, rawGradeMap, version);
+          newline = buffer.indexOf('\n');
+        }
+      }
+      if (buffer.trim()) this.processRecognitionStreamLine(buffer.trim(), rawGradeMap, version);
+    } catch (error: unknown) {
+      if (version === this.loadVersion) {
+        this.error = error instanceof DOMException && error.name === 'AbortError'
+          ? 'Der Server hat die Zeugnis-Auswertung nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
+          : error instanceof Error
+            ? error.message
+            : 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (version === this.loadVersion) {
         this.busy = false;
         this.processingStage = null;
         this.publishEditorActions();
-      }),
-    ).subscribe({
-      next: (job) => {
-        if (version !== this.loadVersion || !this.editing) return;
-        if (job.status === 'queued') {
-          this.recognitionMessage = 'Foto angekommen. Die Zeugnisanalyse wartet auf das lokale Vision-Modell …';
-          return;
-        }
-        if (job.status === 'processing') {
-          this.recognitionMessage = 'Das lokale Vision-Modell liest das Zeugnisfoto aus …';
-          return;
-        }
-        if (job.status === 'error') {
-          this.error = job.error || 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
-          return;
-        }
-        if (job.status !== 'complete' || !job.result) {
-          this.error = 'Die Zeugnis-Erkennung hat kein Ergebnis zurückgegeben. Bitte versuche es erneut.';
-          return;
-        }
-        if (this.applyRecognition(job.result)) {
-          this.selectedPhoto = null;
-          this.recognizedPhotoUrl = this.photoPreviewUrl;
-          this.photoPreviewUrl = null;
-          this.recognitionMessage = 'Erkennung fertig. Prüfe jede Zensur am Foto und ergänze den Zeugnis-Titel, falls er fehlt.';
-        } else {
-          this.recognitionMessage = 'Erkennung abgeschlossen. Das JSON-Ergebnis wird angezeigt; fehlende Angaben kannst du manuell ergänzen.';
-        }
-      },
-      error: (error: unknown) => {
-        if (version === this.loadVersion) {
-          this.error = error instanceof TimeoutError
-            ? 'Der Server hat den Upload oder den Erkennungsstatus nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
-            : this.errorMessage(error, 'Das Zeugnisfoto konnte nicht ausgewertet werden.');
-        }
-      },
-    });
+      }
+    }
+  }
+
+  private processRecognitionStreamLine(line: string, rawGradeMap: Record<string, string>, version: number): void {
+    if (version !== this.loadVersion || !this.editing) return;
+    let event: {
+      type: 'item' | 'done' | 'error';
+      subject?: string;
+      grade?: string;
+      telemetry?: SchoolReportTelemetry;
+      error?: string;
+    };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      this.error = 'Die Live-Ausgabe des Zeugnis-Modells war ungültig.';
+      return;
+    }
+    if (event.type === 'item' && event.subject && typeof event.grade === 'string') {
+      rawGradeMap[event.subject] = event.grade;
+      this.recognizedJson = JSON.stringify(rawGradeMap, null, 2);
+      let index = this.editing.subjects.findIndex((subject) =>
+        subject.name.trim().toLocaleLowerCase('de-DE') === event.subject?.trim().toLocaleLowerCase('de-DE'),
+      );
+      if (index < 0) {
+        this.editing.subjects.push({ name: event.subject, grade: '', goal: '' });
+        index = this.editing.subjects.length - 1;
+        this.gradeSuggestions.push(null);
+        this.ungradedSubjects.push(false);
+      }
+      this.editing.subjects[index].grade = event.grade;
+      this.gradeSuggestions[index] = event.grade;
+      this.ungradedSubjects[index] = false;
+      this.recognitionMessage = 'Live-Erkennung läuft: Fächer werden sofort eingeblendet …';
+      return;
+    }
+    if (event.type === 'error') {
+      this.error = event.error || 'Das lokale Zeugnis-Modell konnte nicht auswerten.';
+      return;
+    }
+    if (event.type === 'done') {
+      this.recognitionTelemetry = event.telemetry ?? null;
+      this.recognitionDuration = '';
+      if (Object.keys(rawGradeMap).length === 0) {
+        this.recognizedJson = '{}';
+        this.error = 'keine Fächer mit sicher erkannten Zensuren wurden erkannt.';
+        this.recognitionMessage = 'Erkennung abgeschlossen. Das JSON-Ergebnis wird angezeigt; fehlende Angaben kannst du manuell ergänzen.';
+      } else {
+        this.recognizedPhotoUrl = this.photoPreviewUrl;
+        this.photoPreviewUrl = null;
+        this.selectedPhoto = null;
+        this.recognitionMessage = 'Live-Erkennung abgeschlossen. Prüfe jede Zensur am Zeugnisfoto.';
+      }
+    }
   }
 
   private monitorRecognition(jobId: string): Observable<SchoolReportRecognitionJob> {

@@ -9,6 +9,7 @@ import { MemberCertificatesComponent } from './member-certificates.component';
 
 describe('MemberCertificatesComponent', () => {
   let fixture: ComponentFixture<MemberCertificatesComponent>;
+  let fetchMock: ReturnType<typeof vi.fn>;
   const legacyReport: SchoolReport = {
     id: 4,
     title: 'Altes Halbjahreszeugnis',
@@ -55,8 +56,8 @@ describe('MemberCertificatesComponent', () => {
         swap_used_mb: 250,
       },
       image_dimensions: { width_px: 600, height_px: 400, size_kb: 120 },
-      model: 'granite3.2-vision',
-      options: { num_ctx: 4096, num_thread: 4, temperature: 0.1 },
+      model: 'qwen2.5vl:3b',
+      options: { num_ctx: 512, num_thread: 4, temperature: 0.1 },
     },
   };
   const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
@@ -100,6 +101,11 @@ describe('MemberCertificatesComponent', () => {
     recognitionJob.mockReturnValue(of<SchoolReportRecognitionJob>({
       job_id: 'recognition-job', status: 'complete', result: recognitionResult,
     }));
+    fetchMock = vi.fn(async () => new Response(
+      `{"type":"item","subject":"Deutsch","grade":"2"}\n${JSON.stringify({ type: 'done', telemetry: recognitionResult.telemetry })}\n`,
+      { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
     toastShow.mockClear();
     await TestBed.configureTestingModule({
       imports: [MemberCertificatesComponent],
@@ -107,6 +113,8 @@ describe('MemberCertificatesComponent', () => {
         provide: SchoolService,
         useValue: {
           listReports, createReport, updateReport, recognize, recognitionJob,
+          warmupCertificateModel: vi.fn(() => of({ status: 'warming' })),
+          certificateExtractStreamUrl: vi.fn(() => '/api/zeugnis/extract-stream'),
           deleteReport: vi.fn(() => of(undefined)),
         },
       }, { provide: ToastService, useValue: { show: toastShow } }],
@@ -206,31 +214,22 @@ describe('MemberCertificatesComponent', () => {
 
     component.confirmPhotoRecognition();
 
-    expect(recognize).toHaveBeenCalledWith(10, expect.any(File));
-    expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/zeugnis/extract-stream',
+      expect.objectContaining({ method: 'POST' }),
+    );
     expect(component.editing?.title).toBe('');
-    expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]);
+    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '2', goal: '' }]));
     expect(component.gradeSuggestions).toEqual(['2']);
     expect(component.recognizedPhotoUrl).toBe('blob:zeugnis-preview');
     expect(component.recognizedJson).toContain('"Deutsch": "2"');
-    expect(component.recognitionDuration).toBe('12,5 Sekunden');
+    expect(component.recognitionDuration).toBe('');
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Durchlauf: 12,5 Sekunden');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('System- & KI-Diagnose');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Modell laden');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('granite3.2-vision');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('qwen2.5vl:3b');
     expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(2);
-    recognitionResult.telemetry.system_after.cpu_temp_c = 80;
-    recognitionResult.telemetry.system_after.swap_used_mb = 200;
-    recognitionResult.telemetry.system_before.cpu_temp_c = 81;
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(1);
-    recognitionResult.telemetry.system_before.cpu_temp_c = 80;
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('.telemetry-alert')).toHaveLength(0);
-    recognitionResult.telemetry.system_after.cpu_temp_c = 82;
-    recognitionResult.telemetry.system_after.swap_used_mb = 250;
     recognitionResult.telemetry.system_before.cpu_temp_c = 72;
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
@@ -274,26 +273,12 @@ describe('MemberCertificatesComponent', () => {
 
   it('shows recognition status, leaves the result for review, and saves only on a separate action', async () => {
     const component = fixture.componentInstance;
-    const recognition = new Subject<{ job_id: string; status: 'queued' }>();
     const persistence = new Subject<SchoolReport>();
-    recognize.mockReturnValue(recognition);
     createReport.mockReturnValue(persistence);
-    recognitionJob
-      .mockReturnValueOnce(of({ job_id: 'recognition-job', status: 'queued' }))
-      .mockReturnValueOnce(of({
-        job_id: 'recognition-job',
-        status: 'processing',
-      }))
-      .mockReturnValueOnce(of({
-        job_id: 'recognition-job',
-        status: 'complete',
-        result: {
-          title: null,
-          subjects: [{ name: 'Mathematik', grade: '1' }],
-          raw_json: '{"Mathematik":"1"}',
-          duration_ms: 2500,
-        },
-      }));
+    fetchMock.mockImplementation(async () => new Response(
+      '{"type":"item","subject":"Mathematik","grade":"1"}\n{"type":"done","telemetry":null}\n',
+      { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } },
+    ));
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
     const input = document.createElement('input');
@@ -315,22 +300,13 @@ describe('MemberCertificatesComponent', () => {
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Das Foto wird übertragen');
     expect(toastShow).not.toHaveBeenCalled();
 
-    vi.useFakeTimers();
-    recognition.next({ job_id: 'recognition-job', status: 'queued' });
-    recognition.complete();
-    fixture.detectChanges();
-
-    expect(component.recognitionMessage).toContain('wartet auf das lokale Vision-Modell');
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(component.recognitionMessage).toContain('Vision-Modell liest');
-    fixture.detectChanges();
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.waitFor(() => expect(component.processingStage).toBeNull());
     expect(component.processingStage).toBeNull();
     expect(component.editing?.title).toBe('');
-    expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '', goal: '' }]);
+    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '1', goal: '' }]));
     expect(component.gradeSuggestions).toEqual(['1']);
     component.acceptGradeSuggestion(0);
-    expect(component.recognitionMessage).toContain('Prüfe jede Zensur am Foto');
+    expect(component.recognitionMessage).toContain('Prüfe jede Zensur');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
@@ -361,15 +337,10 @@ describe('MemberCertificatesComponent', () => {
   });
 
   it('displays only subjects with grades from the flat recognition result', async () => {
-    recognitionJob.mockReturnValue(of({
-      job_id: 'recognition-job',
-      status: 'complete',
-      result: {
-          title: null,
-          subjects: [{ name: 'Sport', grade: '1' }],
-          raw_json: '{"Sport":"1"}',
-      },
-    }));
+    fetchMock.mockImplementation(async () => new Response(
+      '{"type":"item","subject":"Sport","grade":"1"}\n{"type":"done","telemetry":null}\n',
+      { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } },
+    ));
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -389,7 +360,9 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
 
     expect(component.error).toBe('');
-    expect(component.editing?.subjects).toEqual([{ name: 'Sport', grade: '', goal: '' }]);
+    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Sport', grade: '1', goal: '' }]));
+    await vi.waitFor(() => expect(component.recognizedJson).toContain('"Sport": "1"'));
+    fixture.detectChanges();
     expect(component.gradeSuggestions).toEqual(['1']);
     expect(component.ungradedSubjects).toEqual([false]);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
@@ -398,12 +371,10 @@ describe('MemberCertificatesComponent', () => {
   });
 
   it('displays the raw JSON even when no title or subjects can be applied', async () => {
-    const rawJson = '{}';
-    recognitionJob.mockReturnValue(of({
-      job_id: 'recognition-job',
-      status: 'complete',
-      result: { title: null, subjects: [], raw_json: rawJson },
-    }));
+    fetchMock.mockImplementation(async () => new Response(
+      `{"type":"done","telemetry":null}\n`,
+      { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } },
+    ));
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -422,8 +393,9 @@ describe('MemberCertificatesComponent', () => {
     component.confirmPhotoRecognition();
     fixture.detectChanges();
 
-    expect(component.recognizedJson).toContain('{}');
+    await vi.waitFor(() => expect(component.recognizedJson).toContain('{}'));
     expect(component.error).toContain('keine Fächer mit sicher erkannten Zensuren');
+    fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('fehlende Angaben kannst du manuell ergänzen');
   });

@@ -759,14 +759,13 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     payload = json.loads(requests[1].read())
     assert payload["images"] == [base64.b64encode(b"bild").decode("ascii")]
     assert payload["format"] == schema
-    assert payload["model"] == "granite3.2-vision"
+    assert payload["model"] == "qwen2.5vl:3b"
     assert payload["keep_alive"] == "2m"
 
     options = {
         "num_thread": 4,
-        "num_ctx": 4096,
-        "num_batch": 128,
-        "num_predict": 200,
+        "num_ctx": 512,
+        "num_predict": 300,
         "temperature": 0.1,
         "repeat_penalty": 1.15,
     }
@@ -783,7 +782,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
     assert certificate_payload["format"] == "json"
     assert certificate_payload["keep_alive"] == "2m"
     assert certificate_payload["options"] == options
-    assert certificate_payload["model"] == "granite3.2-vision"
+    assert certificate_payload["model"] == "qwen2.5vl:3b"
     assert ollama_metrics == {
         "total_duration": 2_000_000_000,
         "load_duration": 400_000_000,
@@ -815,7 +814,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
             "request (2544 tokens) exceeds the available context size (2048 tokens), try increasing it",
             "kleineren Bildausschnitt",
         ),
-        (404, "model 'granite3.2-vision' not found", "Modell wurde nicht gefunden"),
+        (404, "model 'qwen2.5vl:3b' not found", "Modell wurde nicht gefunden"),
         (503, "runner unavailable", "internen Fehler"),
     ],
 )
