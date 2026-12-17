@@ -39,7 +39,7 @@ h6 { font-size: 14px; }
   line-height: 1.5;
 }
 
-.error { margin: 0; color: #c92a2a; font-size: 13px; }
+.error { margin: 0; color: #c92a2a; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .report-list { display: grid; gap: 6px; }
 .report, .editor { display: grid; gap: 12px; padding: 12px; border: 1px solid #ced4da; border-radius: 7px; background: #fff; }
 .report { gap: 8px; }

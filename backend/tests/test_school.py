@@ -363,7 +363,7 @@ def test_recognition_reports_empty_ollama_response(monkeypatch):
     ("recognized_json", "expected_detail"),
     [
         ('{"Deutsch":', "Zeile"),
-        ('{"Deutsch":2}', "Zeugnisdatenstruktur"),
+        ('{"Deutsch":[]}', "Zeugnisdatenstruktur"),
     ],
 )
 def test_recognition_reports_invalid_ollama_output(monkeypatch, recognized_json, expected_detail):
@@ -377,6 +377,30 @@ def test_recognition_reports_invalid_ollama_output(monkeypatch, recognized_json,
     with pytest.raises(HTTPException) as error:
         asyncio.run(school.extract_report_details(valid_report_image()))
     assert expected_detail in error.value.detail
+    assert "Rohe KI-Antwort:" in error.value.detail
+    assert recognized_json in error.value.detail
+
+
+def test_recognition_normalizes_list_and_nested_grade_outputs(monkeypatch):
+    recognized_json = json.dumps({
+        "subjects": [
+            {"name": "Deutsch", "grade": 2},
+            {"fach": "Mathematik", "zensur": "3+"},
+        ],
+    })
+
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
+    ):
+        yield recognized_json
+
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    result = asyncio.run(school.extract_report_details(valid_report_image()))
+    assert result["subjects"] == [
+        {"name": "Deutsch", "grade": "2"},
+        {"name": "Mathematik", "grade": "3+"},
+    ]
 
 
 def test_fixed_grade_validation_rejects_unseen_text():

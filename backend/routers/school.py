@@ -154,6 +154,68 @@ class RecognizedGradeMap(RootModel[dict[str, str]]):
     model_config = ConfigDict(strict=True)
 
 
+def normalize_recognized_grade_map(parsed_json: object) -> dict[str, str]:
+    normalized: dict[str, str] = {}
+
+    if isinstance(parsed_json, list):
+        entries = parsed_json
+    elif isinstance(parsed_json, dict):
+        subjects = parsed_json.get("subjects")
+        entries = subjects if isinstance(subjects, list) else None
+        if entries is None:
+            entries = parsed_json
+    else:
+        return normalized
+
+    if isinstance(entries, list):
+        recognized_entry = False
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name") or entry.get("subject") or entry.get("fach")
+            grade = entry.get("grade")
+            if grade is None:
+                grade = entry.get("zensur")
+            if grade is None:
+                grade = entry.get("grade_value")
+            if isinstance(name, str):
+                normalized[name] = str(grade) if grade is not None else "..."
+                recognized_entry = True
+        if entries and not recognized_entry:
+            raise ValueError("Unbekannte Fachlistenstruktur")
+        return normalized
+
+    if isinstance(entries, dict):
+        unsupported_value = False
+        for name, value in entries.items():
+            if not isinstance(name, str):
+                continue
+            if isinstance(value, str) or isinstance(value, int) and not isinstance(value, bool):
+                normalized[name] = str(value)
+            elif isinstance(value, dict):
+                grade = value.get("grade")
+                if grade is None:
+                    grade = value.get("zensur")
+                if grade is None:
+                    grade = value.get("grade_value")
+                if grade is not None:
+                    normalized[name] = str(grade)
+                else:
+                    unsupported_value = True
+            else:
+                unsupported_value = True
+        if entries and unsupported_value and not normalized:
+            raise ValueError("Unbekannte Objektstruktur")
+    return normalized
+
+
+def recognition_error_detail(reason: str, raw_json: str) -> str:
+    preview = raw_json.strip()
+    if len(preview) > 6000:
+        preview = preview[:6000] + "\n… (Antwort gekürzt)"
+    return f"{reason}\n\nRohe KI-Antwort:\n{preview}"
+
+
 def _cpu_temperature_c() -> float | None:
     try:
         raw_temperature = Path("/sys/class/thermal/thermal_zone0/temp").read_text(encoding="ascii")
@@ -271,19 +333,25 @@ async def extract_report_details(
         )
         raise HTTPException(
             status_code=502,
-            detail=(
+            detail=recognition_error_detail(
                 "Das lokale KI-Modell hat ungültiges JSON geliefert "
                 f"(Zeile {error.lineno}, Spalte {error.colno}). "
-                "Bitte prüfe das Foto oder versuche es erneut."
+                "Bitte prüfe das Foto oder versuche es erneut.",
+                raw_json,
             ),
         ) from None
     try:
-        extracted = RecognizedGradeMap.model_validate(parsed_json)
+        normalized_json = normalize_recognized_grade_map(parsed_json)
+        extracted = RecognizedGradeMap.model_validate(normalized_json)
     except (ValidationError, ValueError) as error:
         logger.warning("Das lokale KI-Modell lieferte eine falsche Zeugnisdatenstruktur: %s", str(error))
         raise HTTPException(
             status_code=502,
-            detail="Das lokale KI-Modell hat keine lesbare Zeugnisdatenstruktur geliefert. Bitte versuche es erneut.",
+            detail=recognition_error_detail(
+                "Das lokale KI-Modell hat keine lesbare Zeugnisdatenstruktur geliefert. "
+                "Bitte prüfe die Antwort und versuche es erneut.",
+                raw_json,
+            ),
         ) from None
 
     recognized_subjects = []
