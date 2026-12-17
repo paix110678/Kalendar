@@ -695,6 +695,10 @@ async def extract_zeugnis_stream(
                         token = chunk.get("response")
                         if isinstance(token, str) and token:
                             generated_text += token
+                            yield json.dumps({
+                                "type": "raw",
+                                "text": generated_text,
+                            }, ensure_ascii=False) + "\n"
                             for item in extract_complete_grade_items(generated_text, emitted_items):
                                 yield json.dumps({"type": "item", **item}, ensure_ascii=False) + "\n"
                         if chunk.get("done") is True:

@@ -303,11 +303,12 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
       });
       if (!response.ok) {
         let detail = 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
+        const statusDetail = `HTTP ${response.status}`;
         try {
           const body = await response.json();
           if (typeof body?.detail === 'string') detail = body.detail;
         } catch {}
-        throw new Error(detail);
+        throw new Error(`${detail} (${statusDetail})`);
       }
       if (!response.body) throw new Error('Der Live-Stream wurde nicht unterstützt.');
 
@@ -350,16 +351,21 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   private processRecognitionStreamLine(line: string, rawGradeMap: Record<string, string>, version: number): void {
     if (version !== this.loadVersion || !this.editing) return;
     let event: {
-      type: 'item' | 'done' | 'error';
+      type: 'item' | 'done' | 'error' | 'raw';
       subject?: string;
       grade?: string;
       telemetry?: SchoolReportTelemetry;
       error?: string;
+      text?: string;
     };
     try {
       event = JSON.parse(line);
     } catch {
       this.error = 'Die Live-Ausgabe des Zeugnis-Modells war ungültig.';
+      return;
+    }
+    if (event.type === 'raw' && typeof event.text === 'string') {
+      this.recognizedJson = event.text;
       return;
     }
     if (event.type === 'item' && event.subject && typeof event.grade === 'string') {
