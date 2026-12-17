@@ -346,6 +346,39 @@ def test_recognition_returns_empty_subjects_when_flat_map_is_empty(monkeypatch):
     assert result["raw_json"] == recognized_json
 
 
+def test_recognition_reports_empty_ollama_response(monkeypatch):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
+    ):
+        yield ""
+
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(school.extract_report_details(valid_report_image()))
+    assert "keine Zeugnisdaten" in error.value.detail
+
+
+@pytest.mark.parametrize(
+    ("recognized_json", "expected_detail"),
+    [
+        ('{"Deutsch":', "Zeile"),
+        ('{"Deutsch":2}', "Zeugnisdatenstruktur"),
+    ],
+)
+def test_recognition_reports_invalid_ollama_output(monkeypatch, recognized_json, expected_detail):
+    async def stream_ollama(
+        prompt, *, image=None, json_schema=None, keep_alive=None, json_mode=False, options=None,
+        on_metrics=None,
+    ):
+        yield recognized_json
+
+    monkeypatch.setattr(school.homework, "stream_ollama", stream_ollama)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(school.extract_report_details(valid_report_image()))
+    assert expected_detail in error.value.detail
+
+
 def test_fixed_grade_validation_rejects_unseen_text():
     assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "gut"}).grade == "gut"
     assert school.RecognizedSubject.model_validate({"name": "Sport", "grade": "sehr gut"}).grade == "sehr gut"

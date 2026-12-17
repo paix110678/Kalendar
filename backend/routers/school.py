@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -253,13 +254,36 @@ async def extract_report_details(
     raw_json = "".join(response_tokens)
     if len(raw_json) > MAX_RECOGNITION_RESPONSE_LENGTH:
         raise HTTPException(status_code=502, detail="Die erkannte Zeugnisliste ist zu umfangreich.")
-    try:
-        extracted = RecognizedGradeMap.model_validate_json(raw_json)
-    except (ValidationError, ValueError):
-        logger.warning("Die lokale KI lieferte keine gültigen Zeugnisdaten.")
+    if not raw_json.strip():
+        logger.warning("Das lokale KI-Modell lieferte keine Zeugnisantwort.")
         raise HTTPException(
             status_code=502,
-            detail="Die Zeugnisdaten konnten nicht zuverlässig erkannt werden. Bitte versuche es erneut.",
+            detail="Das lokale KI-Modell hat keine Zeugnisdaten zurückgegeben. Bitte prüfe das Foto und versuche es erneut.",
+        ) from None
+    try:
+        parsed_json = json.loads(raw_json)
+    except json.JSONDecodeError as error:
+        logger.warning(
+            "Das lokale KI-Modell lieferte kein gültiges JSON bei Zeichen %d (Zeile %d, Spalte %d).",
+            error.pos,
+            error.lineno,
+            error.colno,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Das lokale KI-Modell hat ungültiges JSON geliefert "
+                f"(Zeile {error.lineno}, Spalte {error.colno}). "
+                "Bitte prüfe das Foto oder versuche es erneut."
+            ),
+        ) from None
+    try:
+        extracted = RecognizedGradeMap.model_validate(parsed_json)
+    except (ValidationError, ValueError) as error:
+        logger.warning("Das lokale KI-Modell lieferte eine falsche Zeugnisdatenstruktur: %s", str(error))
+        raise HTTPException(
+            status_code=502,
+            detail="Das lokale KI-Modell hat keine lesbare Zeugnisdatenstruktur geliefert. Bitte versuche es erneut.",
         ) from None
 
     recognized_subjects = []
