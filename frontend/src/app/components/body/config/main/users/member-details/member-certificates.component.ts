@@ -287,7 +287,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   private async recognizePhotoStream(photo: File): Promise<void> {
     const version = this.loadVersion;
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 110_000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 330_000);
     const rawGradeMap: Record<string, string> = {};
     try {
       const csrfToken = csrfTokenFromCookie();
@@ -333,7 +333,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     } catch (error: unknown) {
       if (version === this.loadVersion) {
         this.error = error instanceof DOMException && error.name === 'AbortError'
-          ? 'Der Server hat die Zeugnis-Auswertung nicht rechtzeitig beantwortet. Bitte versuche es erneut.'
+          ? 'Die Zeugnis-Auswertung hat länger als 5 Minuten gedauert und wurde abgebrochen. Bereits erkannte Fächer bleiben sichtbar; du kannst das Foto erneut auswerten.'
           : error instanceof Error
             ? error.message
             : 'Das Zeugnisfoto konnte nicht ausgewertet werden.';
