@@ -57,7 +57,7 @@ describe('MemberCertificatesComponent', () => {
       },
       image_dimensions: { width_px: 600, height_px: 400, size_kb: 120 },
       model: 'qwen2.5vl:3b',
-      options: { num_ctx: 512, num_thread: 4, temperature: 0.1 },
+      options: { num_ctx: 4096, num_thread: 4, temperature: 0.1 },
     },
   };
   const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({

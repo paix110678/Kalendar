@@ -211,7 +211,7 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
         assert keep_alive == "2m"
         assert options == {
             "num_thread": 4,
-            "num_ctx": 512,
+            "num_ctx": 4096,
             "num_predict": 300,
             "temperature": 0.1,
             "repeat_penalty": 1.15,

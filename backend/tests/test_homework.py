@@ -764,7 +764,7 @@ def test_ollama_stream_uses_private_endpoint_and_requires_completion(monkeypatch
 
     options = {
         "num_thread": 4,
-        "num_ctx": 512,
+        "num_ctx": 4096,
         "num_predict": 300,
         "temperature": 0.1,
         "repeat_penalty": 1.15,

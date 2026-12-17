@@ -37,7 +37,7 @@ MAX_RETAINED_REPORT_RECOGNITION_JOBS = 20
 REPORT_RECOGNITION_JOB_TTL_SECONDS = 10 * 60
 REPORT_OLLAMA_OPTIONS: dict[str, int | float] = {
     "num_thread": 4,
-    "num_ctx": 512,
+    "num_ctx": 4096,
     "num_predict": 300,
     "temperature": 0.1,
     "repeat_penalty": 1.15,
@@ -662,9 +662,23 @@ async def extract_zeugnis_stream(
                 }
                 async with client.stream("POST", f"{base_url}/api/generate", json=payload) as response:
                     if response.status_code >= 400:
+                        try:
+                            error_body = await response.aread()
+                            error_payload = json.loads(error_body)
+                            ollama_detail = (
+                                error_payload.get("error")
+                                if isinstance(error_payload, dict)
+                                and isinstance(error_payload.get("error"), str)
+                                else error_body.decode("utf-8", errors="replace").strip()
+                            )
+                        except (json.JSONDecodeError, UnicodeDecodeError):
+                            ollama_detail = ""
+                        error = "Das lokale KI-Modell hat die Streaming-Anfrage abgelehnt."
+                        if ollama_detail:
+                            error = f"{error} Ollama meldet: {ollama_detail}"
                         yield json.dumps({
                             "type": "error",
-                            "error": "Das lokale KI-Modell hat die Streaming-Anfrage abgelehnt.",
+                            "error": error,
                         }, ensure_ascii=False) + "\n"
                         return
                     generated_text = ""
