@@ -292,6 +292,23 @@ def test_report_image_is_kept_in_memory():
         assert image.getpixel((300, 150)) == 0
 
 
+def test_report_image_binarizes_at_threshold_140():
+    source = io.BytesIO()
+    image = Image.new("L", (2, 2))
+    image.putdata([0, 140, 141, 255])
+    image.save(source, format="PNG")
+
+    prepared = school.prepare_report_image(source.getvalue())
+
+    with Image.open(io.BytesIO(prepared)) as result:
+        assert result.mode == "L"
+        assert [
+            result.getpixel((x, y))
+            for y in range(2)
+            for x in range(2)
+        ] == [0, 0, 255, 255]
+
+
 def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch):
     recognized_json = json.dumps({
         "Deutsch": "3",

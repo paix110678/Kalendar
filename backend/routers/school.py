@@ -312,8 +312,9 @@ def prepare_report_image(content: bytes) -> bytes:
         with Image.open(io.BytesIO(content)) as source:
             grayscale = ImageOps.exif_transpose(source).convert("L")
             grayscale.thumbnail((600, 600), Image.Resampling.LANCZOS)
+            binarized = grayscale.point(lambda value: 255 if value > 140 else 0)
             prepared = io.BytesIO()
-            grayscale.save(prepared, format="PNG")
+            binarized.save(prepared, format="PNG")
             return prepared.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError):
         logger.exception("Zeugnisfoto konnte für die lokale KI nicht vorbereitet werden.")

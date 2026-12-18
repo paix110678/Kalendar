@@ -275,8 +275,10 @@ The browser submits the cropped image as a short-lived recognition job and polls
 its status while the local model processes it. The protected
 `/api/zeugnis/warmup` endpoint pre-loads the configured local model.
 The
-backend sends the cropped image only in memory and returns extracted fields for
-review. The title must be entered manually because the compact result contains
+backend converts the image to grayscale, scales it to at most 600 × 600 pixels,
+then applies a hard threshold: pixels above 140 become white and all others
+black. It sends the processed image only in memory and returns extracted fields
+for review. The title must be entered manually because the compact result contains
 only subject-to-grade pairs. The fields are not saved until the user separately
 saves the report.
 Adult sport entries belong to an account. Administrators and adults in the same family
