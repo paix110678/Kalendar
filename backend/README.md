@@ -271,8 +271,9 @@ account linked to the report's child profile; guests cannot access it.
 
 Certificate photos are cropped in the browser, scaled to at most 600 pixels
 wide, converted to grayscale and JPEG-compressed at 75% quality before upload.
-Recognition is streamed live after the browser submits the cropped image; the
-protected `/api/zeugnis/warmup` endpoint pre-loads the configured local model.
+The browser submits the cropped image as a short-lived recognition job and polls
+its status while the local model processes it. The protected
+`/api/zeugnis/warmup` endpoint pre-loads the configured local model.
 The
 backend sends the cropped image only in memory and returns extracted fields for
 review. The title must be entered manually because the compact result contains
@@ -289,7 +290,7 @@ account-owned sport data. Family backups include the encrypted entries.
 Certificate recognition runs locally with the fixed Ollama model
 (`qwen2.5vl:3b`). Its image is resized proportionally to a maximum
 600 × 600 grayscale image without padding before one complete inference call.
-The stream request uses JSON output, `keep_alive=5m`, `num_thread=4`,
+The backend's Ollama request uses JSON output, `keep_alive=5m`, `num_thread=4`,
 `num_ctx=4096`, `num_predict=300`, `temperature=0.1` and
 `repeat_penalty=1.15`. Pull the model with
 `ollama pull qwen2.5vl:3b` before the first scan to avoid a model download

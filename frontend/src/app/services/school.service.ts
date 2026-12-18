@@ -76,10 +76,6 @@ export class SchoolService {
     return this.http.post<{ status: string }>(`${this.zeugnisApiBase}/warmup`, {});
   }
 
-  certificateExtractStreamUrl(): string {
-    return `${this.zeugnisApiBase}/extract-stream`;
-  }
-
   listReports(userId: number): Observable<SchoolReport[]> {
     return this.http.get<SchoolReport[]>(`${this.apiBase}/profiles/${userId}/reports`);
   }
