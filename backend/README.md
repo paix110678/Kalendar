@@ -277,7 +277,7 @@ the cropped image as a short-lived recognition job and polls its status. The pro
 `/api/zeugnis/warmup` endpoint pre-loads the configured local model.
 The recognition method can be selected in Einstellungen → Mitglieder → Zeugnisse
 and is remembered per family member in that browser. Local OCR is the default;
-the vendored `zeugnis-ocr` 0.0.2 library analyzes the crop bytes in memory and
+the vendored `zeugnis-ocr` 0.0.3 library analyzes the crop bytes in memory and
 returns a subject-and-grade list. The
 alternative local Vision AI path converts the image to grayscale, scales it to
 at most 600 × 600 pixels, then applies a hard threshold: pixels above 140 become

@@ -9,4 +9,4 @@ Pillow>=10.4,<13
 psutil>=5.9,<8
 pypdf>=5,<7
 tzdata>=2024.1
-./vendor/zeugnis_ocr-0.0.2
+./vendor/zeugnis_ocr-0.0.3

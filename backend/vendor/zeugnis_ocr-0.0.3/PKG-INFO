@@ -1,13 +1,13 @@
 Metadata-Version: 2.4
 Name: zeugnis-ocr
-Version: 0.0.2
+Version: 0.0.3
 Summary: 100% In-Memory Zeugnis- und Notenerkennung ohne Festplattenzugriff
 Requires-Python: >=3.10
 Description-Content-Type: text/markdown
 Requires-Dist: opencv-python-headless>=4.8.0
 Requires-Dist: numpy>=1.24.0
 
-# zeugnis-ocr (v0.0.2)
+# zeugnis-ocr (v0.0.3)
 
 Schnelle, vollständig im Arbeitsspeicher (In-Memory) laufende Python-Bibliothek zum Auslesen von Schulfächern und Einzelnoten aus zugeschnittenen Zeugnis-Tabellen.
 
@@ -26,7 +26,7 @@ Schnelle, vollständig im Arbeitsspeicher (In-Memory) laufende Python-Bibliothek
 
 ## Installation aus lokalem Paket
 ```bash
-pip install zeugnis_ocr-0.0.2.tar.gz
+pip install zeugnis_ocr-0.0.3.tar.gz
 ```
 
 ## Verwendung

@@ -1,5 +1,6 @@
 README.md
 pyproject.toml
+setup.cfg
 zeugnis_ocr/__init__.py
 zeugnis_ocr/bild_analyse.py
 zeugnis_ocr/extractor.py
