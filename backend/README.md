@@ -274,13 +274,15 @@ wide, converted to grayscale and JPEG-compressed at 75% quality before upload.
 The browser submits the cropped image as a short-lived recognition job and polls
 its status while the local model processes it. The protected
 `/api/zeugnis/warmup` endpoint pre-loads the configured local model.
-The
-backend converts the image to grayscale, scales it to at most 600 × 600 pixels,
-then applies a hard threshold: pixels above 140 become white and all others
-black. It sends the processed image only in memory and returns extracted fields
-for review. The title must be entered manually because the compact result contains
-only subject-to-grade pairs. The fields are not saved until the user separately
-saves the report.
+The recognition method can be selected in Einstellungen → Mitglieder → Zeugnisse
+and is remembered per family member in that browser. Local OCR is the default;
+it analyzes the cropped image bytes and returns a subject-and-grade list. The
+alternative local Vision AI path converts the image to grayscale, scales it to
+at most 600 × 600 pixels, then applies a hard threshold: pixels above 140 become
+white and all others black. Both methods process the image in memory and return
+suggestions for review. The title must be entered manually because the result
+contains only subject-to-grade pairs. The fields are not saved until the user
+separately saves the report.
 Adult sport entries belong to an account. Administrators and adults in the same family
 can also view and edit entries of child profiles, even without a child account,
 but not those of other adult accounts. A linked child or teen account can

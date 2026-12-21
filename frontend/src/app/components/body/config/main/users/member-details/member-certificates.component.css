@@ -48,6 +48,11 @@ h6 { font-size: 14px; }
 label { display: grid; min-width: 0; gap: 5px; font-size: 13px; font-weight: 700; }
 input, select { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid #ced4da; border-radius: 5px; color: #212529; font: inherit; }
 input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid #3879ba; outline-offset: 2px; }
+.recognition-method { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 10px; border: 1px solid #ced4da; border-radius: 5px; }
+.recognition-method legend { padding: 0 4px; font-size: 13px; font-weight: 700; }
+.recognition-method label { display: flex; align-items: center; gap: 7px; font-weight: 400; cursor: pointer; }
+.recognition-method input { width: auto; min-height: 0; margin: 0; }
+.recognition-method small { flex-basis: 100%; color: #68717b; font-size: 12px; }
 .photo-actions, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .photo-button, .primary, .secondary, .remove { align-self: flex-start; padding: 8px 12px; border: 0; border-radius: 5px; font: inherit; font-size: 13px; cursor: pointer; }
 .photo-button, .primary { background: #25835d; color: #fff; }

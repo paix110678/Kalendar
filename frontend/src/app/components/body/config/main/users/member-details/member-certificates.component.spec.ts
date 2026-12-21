@@ -3,12 +3,14 @@ import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastService } from '../../../../../../services/toast.service';
 import {
-  SchoolReport, SchoolReportRecognitionJob, SchoolReportWritePayload, SchoolService,
+  SchoolReport, SchoolReportRecognitionJob, SchoolReportRecognitionMethod, SchoolReportWritePayload, SchoolService,
 } from '../../../../../../services/school.service';
 import { MemberCertificatesComponent } from './member-certificates.component';
 
 describe('MemberCertificatesComponent', () => {
   let fixture: ComponentFixture<MemberCertificatesComponent>;
+  const recognitionPreferenceKey = 'kalendar:certificate-recognition-method:10';
+  const otherRecognitionPreferenceKey = 'kalendar:certificate-recognition-method:11';
   const legacyReport: SchoolReport = {
     id: 4,
     title: 'Altes Halbjahreszeugnis',
@@ -59,7 +61,9 @@ describe('MemberCertificatesComponent', () => {
       options: { num_ctx: 4096, num_thread: 4, temperature: 0.1 },
     },
   };
-  const recognize = vi.fn((_userId: number, _file: File) => of<SchoolReportRecognitionJob>({
+  const recognize = vi.fn((
+    _userId: number, _file: File, _method: SchoolReportRecognitionMethod,
+  ) => of<SchoolReportRecognitionJob>({
     job_id: 'recognition-job', status: 'queued',
   }));
   const recognitionJob = vi.fn((_userId: number, _jobId: string) => of<SchoolReportRecognitionJob>({
@@ -71,6 +75,8 @@ describe('MemberCertificatesComponent', () => {
   const canvasContext = { fillRect: vi.fn(), drawImage: vi.fn(), filter: '' };
 
   beforeEach(async () => {
+    localStorage.removeItem(recognitionPreferenceKey);
+    localStorage.removeItem(otherRecognitionPreferenceKey);
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() }));
     canvasContext.filter = '';
     canvasContext.drawImage.mockClear();
@@ -118,6 +124,8 @@ describe('MemberCertificatesComponent', () => {
   });
 
   afterEach(() => {
+    localStorage.removeItem(recognitionPreferenceKey);
+    localStorage.removeItem(otherRecognitionPreferenceKey);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -159,6 +167,25 @@ describe('MemberCertificatesComponent', () => {
 
     expect(createReport).not.toHaveBeenCalled();
     expect(component.error).toContain('Fach und für jedes Fach eine Zensur');
+  });
+
+  it('remembers the recognition method per member and defaults another member to OCR', () => {
+    const component = fixture.componentInstance;
+    component.newReport();
+    fixture.detectChanges();
+    const aiOption = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLInputElement>('input[name="recognitionMethod"][value="ai"]');
+    if (!aiOption) throw new Error('Expected AI recognition option');
+    aiOption.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(localStorage.getItem(recognitionPreferenceKey)).toBe('ai');
+
+    fixture.componentRef.setInput('userId', 11);
+    fixture.detectChanges();
+    expect(component.recognitionMethod).toBe('ocr');
+
+    fixture.componentRef.setInput('userId', 10);
+    fixture.detectChanges();
+    expect(component.recognitionMethod).toBe('ai');
   });
 
   it('preserves existing goals when a legacy report is edited in settings', () => {
@@ -208,7 +235,8 @@ describe('MemberCertificatesComponent', () => {
 
     component.confirmPhotoRecognition();
 
-    expect(recognize).toHaveBeenCalledWith(10, uploadedPhoto);
+    expect(component.recognitionMethod).toBe('ocr');
+    expect(recognize).toHaveBeenCalledWith(10, uploadedPhoto, 'ocr');
     expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
     expect(component.editing?.title).toBe('');
     await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]));
@@ -217,7 +245,7 @@ describe('MemberCertificatesComponent', () => {
     expect(component.recognizedJson).toContain('"Deutsch": "2"');
     expect(component.recognitionDuration).toBe('12,5 Sekunden');
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der Erkennung');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('System- & KI-Diagnose');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Modell laden');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('qwen2.5vl:3b');
@@ -280,6 +308,14 @@ describe('MemberCertificatesComponent', () => {
     }));
     createReport.mockReturnValue(persistence);
     component.newReport();
+    fixture.detectChanges();
+    const aiOption = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLInputElement>('input[name="recognitionMethod"][value="ai"]');
+    if (!aiOption) throw new Error('Expected AI recognition option');
+    aiOption.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture.detectChanges();
+    expect(component.recognitionMethod).toBe('ai');
+    expect(localStorage.getItem(recognitionPreferenceKey)).toBe('ai');
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
     const input = document.createElement('input');
     input.type = 'file';
@@ -297,9 +333,10 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
 
     expect(component.processingStage).toBe('recognizing');
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Das Foto wird übertragen');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('für die KI-Erkennung übertragen');
     expect(toastShow).not.toHaveBeenCalled();
 
+    expect(recognize).toHaveBeenCalledWith(10, expect.any(File), 'ai');
     recognitionAcceptance.next({ job_id: 'recognition-job', status: 'queued' });
     recognitionAcceptance.complete();
     await vi.waitFor(() => expect(component.processingStage).toBeNull());
@@ -373,7 +410,7 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
     expect(component.gradeSuggestions).toEqual(['1']);
     expect(component.ungradedSubjects).toEqual([false]);
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der Erkennung');
     expect(component.recognizedJson).toContain('"Sport": "1"');
     expect(createReport).not.toHaveBeenCalled();
   });
@@ -437,7 +474,7 @@ describe('MemberCertificatesComponent', () => {
     await vi.waitFor(() => expect(component.recognizedJson).toContain('{}'));
     expect(component.error).toContain('keine Fächer mit sicher erkannten Zensuren');
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der KI');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der Erkennung');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('fehlende Angaben kannst du manuell ergänzen');
   });
 

@@ -3,6 +3,8 @@ import io
 import json
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
@@ -13,6 +15,7 @@ import database
 import ocr
 from routers import school
 from security import AccountContext
+from zeugnis_ocr.bild_analyse import extrahiere_zeilen_schnipsel
 
 
 def actor(db_path: Path, role: str, profile_id: int | None):
@@ -237,7 +240,9 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
 
     async def run():
         with database.use_database_file(db_path):
-            accepted = await school.recognize_report(10, Request(), actor(db_path, "child", 10))
+            accepted = await school.recognize_report(
+                10, Request(), actor(db_path, "child", 10), method="ai",
+            )
             assert accepted.status_code == 202
             accepted_body = json.loads(accepted.body)
             job_id = accepted_body["job_id"]
@@ -279,6 +284,49 @@ def test_recognition_uses_configured_model_and_requires_authorized_profile(tmp_p
     assert len(recognized_images) == 1
 
 
+def test_recognition_defaults_to_ocr_and_passes_uploaded_crop(tmp_path, monkeypatch):
+    db_path = tmp_path / "school-ocr-default.sqlite3"
+    database.init_db(db_path)
+    monkeypatch.setenv("KALENDAR_SCHOOL_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    image = valid_report_image()
+
+    class Request:
+        async def stream(self):
+            yield image
+
+    received_images = []
+    ocr_json = json.dumps([{"fach": "Deutsch", "note": "2"}])
+
+    def recognize(cropped_image):
+        received_images.append(cropped_image)
+        return ocr_json
+
+    monkeypatch.setattr(school, "zeugnis_auslesen_json", recognize)
+    with database.use_database_file(db_path):
+        conn = database.get_db_connection()
+        conn.execute("INSERT INTO users (id, name, role) VALUES (10, 'Alex', 'child_10')")
+        conn.commit()
+        conn.close()
+
+    async def run():
+        with database.use_database_file(db_path):
+            accepted = await school.recognize_report(
+                10, Request(), actor(db_path, "child", 10),
+            )
+            accepted_body = json.loads(accepted.body)
+            await asyncio.gather(*list(school._report_recognition_tasks))
+            completed = school.get_report_recognition_job(
+                10, accepted_body["job_id"], actor(db_path, "child", 10),
+            )
+            return json.loads(completed.body)
+
+    result = asyncio.run(run())
+
+    assert received_images == [image]
+    assert result["status"] == "complete"
+    assert result["result"]["subjects"] == [{"name": "Deutsch", "grade": "2"}]
+
+
 def test_report_image_is_kept_in_memory():
     source = io.BytesIO()
     Image.new("RGB", (1200, 600), "black").save(source, format="PNG")
@@ -307,6 +355,92 @@ def test_report_image_binarizes_at_threshold_140():
             for y in range(2)
             for x in range(2)
         ] == [0, 0, 255, 255]
+
+
+def test_ocr_extracts_json_rows_and_omits_empty_grades(monkeypatch):
+    received_images = []
+    ocr_json = json.dumps([
+        {"fach": "Deutsch", "note": "3"},
+        {"fach": "Mathematik", "note": None},
+        {"fach": "Englisch", "note": "2+"},
+    ])
+
+    def recognize(image):
+        received_images.append(image)
+        return ocr_json
+
+    monkeypatch.setattr(school, "zeugnis_auslesen_json", recognize)
+
+    result = asyncio.run(school.extract_report_details_ocr(b"cropped report"))
+
+    assert received_images == [b"cropped report"]
+    assert result["subjects"] == [
+        {"name": "Deutsch", "grade": "3"},
+        {"name": "Englisch", "grade": "2+"},
+    ]
+    assert result["raw_json"] == ocr_json
+    assert "telemetry" not in result
+
+
+def test_ocr_extract_rejects_invalid_json(monkeypatch):
+    monkeypatch.setattr(school, "zeugnis_auslesen_json", lambda _image: '{"fach":')
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(school.extract_report_details_ocr(b"cropped report"))
+
+    assert error.value.status_code == 502
+
+
+def test_ocr_json_wrapper_serializes_library_rows(monkeypatch):
+    from zeugnis_ocr import extractor, zeugnis_auslesen_json
+
+    monkeypatch.setattr(
+        extractor,
+        "zeugnis_auslesen",
+        lambda _image: [{"fach": "Deutsch", "note": "3"}],
+    )
+
+    assert json.loads(zeugnis_auslesen_json(b"cropped report")) == [
+        {"fach": "Deutsch", "note": "3"},
+    ]
+
+
+def test_ocr_segments_subject_and_grade_from_same_table_row(monkeypatch):
+    image = np.full((420, 620), 255, dtype=np.uint8)
+    for y in (70, 170, 270, 370):
+        cv2.line(image, (15, y), (605, y), 190, 2)
+    for subject, grade, y in (
+        ("Deutsch", "3", 135),
+        ("Mathematik", "2", 235),
+        ("Englisch", "4", 335),
+    ):
+        cv2.putText(
+            image, subject, (40, y), cv2.FONT_HERSHEY_SIMPLEX, 1.1, 0, 2, cv2.LINE_AA,
+        )
+        cv2.putText(
+            image, grade, (500, y), cv2.FONT_HERSHEY_SIMPLEX, 1.1, 0, 2, cv2.LINE_AA,
+        )
+    encoded, buffer = cv2.imencode(".png", image)
+    assert encoded
+
+    subject_crops, grade_crops, _ = extrahiere_zeilen_schnipsel(buffer.tobytes())
+
+    assert len(subject_crops) == len(grade_crops) == 3
+    assert all(np.any(cv2.bitwise_not(crop) > 0) for crop in subject_crops)
+    assert all(np.any(cv2.bitwise_not(crop) > 0) for crop in grade_crops)
+
+    from zeugnis_ocr import extractor, zeugnis_auslesen_json
+
+    monkeypatch.setattr(
+        extractor,
+        "_ocr_auf_sammelbild",
+        lambda _image: "Deutsch\nMathematik\nEnglisch",
+    )
+    assert json.loads(zeugnis_auslesen_json(buffer.tobytes())) == [
+        {"fach": "Deutsch", "note": "3"},
+        {"fach": "Mathematik", "note": "2"},
+        {"fach": "Englisch", "note": "4"},
+    ]
 
 
 def test_recognition_maps_flat_subject_grades_and_omits_empty_values(monkeypatch):

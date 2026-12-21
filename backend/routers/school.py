@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
@@ -27,6 +28,7 @@ from fixed_agents import FIXED_REPORT_AGENT_PROMPT
 from routers.ai_agents import load_fixed_report_agent_prompt
 from routers.homework import inference_gate
 from security import AccountContext, check_child_profile_access, require_authenticated
+from zeugnis_ocr import zeugnis_auslesen_json
 
 router = APIRouter(prefix="/api/school", tags=["School"])
 zeugnis_router = APIRouter(prefix="/api/zeugnis", tags=["Zeugnis"])
@@ -178,6 +180,8 @@ def normalize_recognized_grade_map(parsed_json: object) -> dict[str, str]:
             grade = entry.get("grade")
             if grade is None:
                 grade = entry.get("zensur")
+            if grade is None:
+                grade = entry.get("note")
             if grade is None:
                 grade = entry.get("grade_value")
             if isinstance(name, str):
@@ -460,6 +464,58 @@ async def extract_report_details(
     }
 
 
+async def extract_report_details_ocr(image: bytes) -> dict[str, object]:
+    try:
+        raw_json = await asyncio.to_thread(zeugnis_auslesen_json, image)
+    except FileNotFoundError:
+        logger.exception("Tesseract ist für die Zeugnis-OCR nicht verfügbar.")
+        raise HTTPException(
+            status_code=503,
+            detail="Die lokale OCR-Texterkennung ist nicht installiert.",
+        ) from None
+    except subprocess.TimeoutExpired:
+        raise HTTPException(
+            status_code=503,
+            detail="Die lokale OCR-Texterkennung hat zu lange gedauert.",
+        ) from None
+    except RuntimeError:
+        logger.exception("Die lokale OCR konnte das Zeugnisfoto nicht auslesen.")
+        raise HTTPException(
+            status_code=503,
+            detail="Die lokale OCR-Texterkennung konnte das Foto nicht auswerten.",
+        ) from None
+    if not isinstance(raw_json, str) or len(raw_json) > MAX_RECOGNITION_RESPONSE_LENGTH:
+        raise HTTPException(status_code=502, detail="Die OCR-Antwort ist ungültig oder zu umfangreich.")
+    try:
+        parsed_json = json.loads(raw_json)
+        if not isinstance(parsed_json, list):
+            raise ValueError("Die OCR-Antwort ist keine Fachliste.")
+        normalized_json = normalize_recognized_grade_map(parsed_json)
+        extracted = RecognizedGradeMap.model_validate(normalized_json)
+    except (json.JSONDecodeError, ValidationError, ValueError):
+        logger.warning("Die lokale OCR lieferte eine ungültige Zeugnisdatenstruktur.")
+        raise HTTPException(
+            status_code=502,
+            detail="Die lokale OCR lieferte keine lesbare Fach- und Notenliste.",
+        ) from None
+
+    recognized_subjects = []
+    for name, grade in extracted.root.items():
+        try:
+            subject = RecognizedSubject(name=name, grade=grade)
+        except ValidationError:
+            logger.warning("Die lokale OCR lieferte einen ungültigen Fachnamen; Eintrag wurde nicht übernommen.")
+            continue
+        if subject.grade is not None:
+            recognized_subjects.append({"name": subject.name, "grade": subject.grade})
+
+    return {
+        "title": None,
+        "subjects": recognized_subjects,
+        "raw_json": raw_json,
+    }
+
+
 @router.get("/profiles/{user_id}/reports")
 def list_reports(user_id: int, actor: AccountContext = Depends(require_authenticated)):
     conn = database.get_db_connection()
@@ -574,27 +630,34 @@ def _update_report_recognition_job(
             job.error = error
 
 
-async def _process_report_recognition_job(job_id: str, image: bytes) -> None:
+async def _process_report_recognition_job(
+    job_id: str,
+    image: bytes,
+    method: Literal["ai", "ocr"],
+) -> None:
     acquired = False
     started_at = perf_counter()
     try:
         await inference_gate.acquire()
         acquired = True
         _update_report_recognition_job(job_id, status="processing")
-        image_prep_started_at = perf_counter()
-        prepared_image = await asyncio.to_thread(prepare_report_image, image)
-        image_prep_duration_s = perf_counter() - image_prep_started_at
-        conn = database.get_db_connection()
-        try:
-            prompt = load_fixed_report_agent_prompt(conn)
-        finally:
-            conn.close()
-        result = await extract_report_details(
-            prepared_image,
-            prompt,
-            image_prep_duration_s=image_prep_duration_s,
-            backend_started_at=started_at,
-        )
+        if method == "ocr":
+            result = await extract_report_details_ocr(image)
+        else:
+            image_prep_started_at = perf_counter()
+            prepared_image = await asyncio.to_thread(prepare_report_image, image)
+            image_prep_duration_s = perf_counter() - image_prep_started_at
+            conn = database.get_db_connection()
+            try:
+                prompt = load_fixed_report_agent_prompt(conn)
+            finally:
+                conn.close()
+            result = await extract_report_details(
+                prepared_image,
+                prompt,
+                image_prep_duration_s=image_prep_duration_s,
+                backend_started_at=started_at,
+            )
         result["duration_ms"] = round((perf_counter() - started_at) * 1000)
         _update_report_recognition_job(
             job_id,
@@ -791,6 +854,7 @@ async def recognize_report(
     user_id: int,
     request: Request,
     actor: AccountContext = Depends(require_authenticated),
+    method: Literal["ai", "ocr"] = "ocr",
 ):
     conn = database.get_db_connection()
     try:
@@ -822,7 +886,7 @@ async def recognize_report(
             _report_recognition_jobs.pop(job_id, None)
         raise
 
-    task = asyncio.create_task(_process_report_recognition_job(job_id, image))
+    task = asyncio.create_task(_process_report_recognition_job(job_id, image, method))
     _report_recognition_tasks.add(task)
     task.add_done_callback(_report_recognition_tasks.discard)
     return JSONResponse(

@@ -6,7 +6,7 @@
         aria-label="Zeugnis hinzufügen" title="Zeugnis hinzufügen">+</button>
     }
   </div>
-  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Schneide den relevanten Zeugnisbereich zu, prüfe die Vorschau und starte danach die lokale Erkennung. KI-Zensuren sind nur Vorschläge: Leere Felder bleiben leer und du musst jede Zensur am Foto prüfen, bevor du sie übernimmst. Das Foto wird nicht gespeichert.</p>
+  <p class="hint">Du kannst die Angaben manuell eintragen oder ein Zeugnisfoto auswählen. Schneide den relevanten Zeugnisbereich zu, prüfe die Vorschau und starte danach die lokale Erkennung. Erkannte Zensuren sind Vorschläge: Leere Felder bleiben leer und du musst jede Zensur am Foto prüfen, bevor du sie übernimmst. Das Foto wird nicht gespeichert.</p>
 
   @if (error) {
     <p class="error" role="alert">{{ error }}</p>
@@ -18,6 +18,20 @@
       <label>Titel
         <input [(ngModel)]="draft.title" maxlength="100" placeholder="Zum Beispiel Halbjahreszeugnis" [disabled]="busy" required>
       </label>
+      <fieldset class="recognition-method" aria-label="Erkennungsmethode">
+        <legend>Erkennungsmethode</legend>
+        <label>
+          <input type="radio" name="recognitionMethod" value="ocr" [checked]="recognitionMethod === 'ocr'"
+            (change)="onRecognitionMethodChange($event)" [disabled]="busy">
+          <span>OCR (voreingestellt)</span>
+        </label>
+        <label>
+          <input type="radio" name="recognitionMethod" value="ai" [checked]="recognitionMethod === 'ai'"
+            (change)="onRecognitionMethodChange($event)" [disabled]="busy">
+          <span>Lokale KI</span>
+        </label>
+        <small>Die Auswahl wird für dieses Familienmitglied in diesem Browser gemerkt.</small>
+      </fieldset>
       <div class="photo-actions">
         <label class="photo-button">Zeugnis fotografieren
           <input type="file" accept="image/jpeg,image/png" capture="environment" (change)="selectPhoto($event)" [disabled]="busy">
@@ -47,7 +61,7 @@
         <div class="processing-status" role="status" aria-live="polite">
           <progress aria-hidden="true"></progress>
           <span>{{ stage === 'recognizing'
-            ? 'Das lokale Vision-Modell liest das Zeugnisfoto aus …'
+            ? (recognitionMethod === 'ocr' ? 'Die lokale OCR liest den Zeugnis-Ausschnitt aus …' : 'Das lokale Vision-Modell liest das Zeugnisfoto aus …')
             : 'Zeugnis wird gespeichert …' }}</span>
         </div>
       }
@@ -65,7 +79,7 @@
           </label>
           @if (gradeSuggestions[index]; as suggestion) {
             <div class="grade-suggestion">
-              <span>KI-Vorschlag: {{ suggestion }} – bitte am Foto prüfen.</span>
+              <span>{{ recognitionResultMethod === 'ocr' ? 'OCR-Vorschlag' : 'KI-Vorschlag' }}: {{ suggestion }} – bitte am Foto prüfen.</span>
               <button type="button" class="secondary" (click)="acceptGradeSuggestion(index)" [disabled]="busy">Vorschlag übernehmen</button>
             </div>
           } @else if (ungradedSubjects[index]) {
@@ -74,7 +88,7 @@
           <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
         </div>
       }
-      <p class="hint">Das KI-JSON enthält nur Fächer mit sicher erkannter Zensur. Ergänze weitere Fächer und Zensuren bei Bedarf selbst; zum Speichern muss für jedes Fach eine Zensur eingetragen sein.</p>
+      <p class="hint">Das Ergebnis enthält nur Fächer mit erkannter Zensur. Ergänze weitere Fächer und Zensuren bei Bedarf selbst; zum Speichern muss für jedes Fach eine Zensur eingetragen sein.</p>
       @if (recognitionTelemetry; as telemetry) {
         <details class="telemetry-panel">
           <summary>System- &amp; KI-Diagnose</summary>
@@ -113,7 +127,7 @@
       @if (recognizedJson) {
         <div class="recognition-output">
           <section class="recognition-json" aria-labelledby="recognition-json-heading">
-            <h6 id="recognition-json-heading">JSON-Ausgabe der KI</h6>
+            <h6 id="recognition-json-heading">JSON-Ausgabe der Erkennung</h6>
             @if (recognitionDuration) {
               <p class="hint">Durchlauf: {{ recognitionDuration }}</p>
             }
@@ -181,7 +195,7 @@
         (click)="$event.stopPropagation()">
         <h6 id="photo-preview-heading">Zeugnisfoto prüfen</h6>
         <img [src]="photoPreviewUrl" alt="Vorschau des ausgewählten Zeugnisfotos">
-        <p>Prüfe, ob das Zeugnis gut lesbar ist. Nach deiner Bestätigung wertet die lokale KI das Foto aus.</p>
+        <p>Prüfe, ob der Zeugnis-Ausschnitt gut lesbar ist. Nach deiner Bestätigung startet die gewählte Erkennung.</p>
         <div class="photo-actions">
           <button type="button" class="secondary" (click)="dismissPhotoPreview()" autofocus>Abbrechen</button>
           <button type="button" class="primary" (click)="confirmPhotoRecognition()">Foto auswerten</button>

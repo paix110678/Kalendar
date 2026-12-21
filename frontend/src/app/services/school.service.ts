@@ -52,6 +52,8 @@ export interface SchoolReportRecognition {
   telemetry?: SchoolReportTelemetry;
 }
 
+export type SchoolReportRecognitionMethod = 'ai' | 'ocr';
+
 export interface SchoolReportRecognitionJob {
   job_id: string;
   status: 'queued' | 'processing' | 'complete' | 'error';
@@ -80,10 +82,17 @@ export class SchoolService {
     return this.http.get<SchoolReport[]>(`${this.apiBase}/profiles/${userId}/reports`);
   }
 
-  recognize(userId: number, image: File): Observable<SchoolReportRecognitionJob> {
+  recognize(
+    userId: number,
+    image: File,
+    method: SchoolReportRecognitionMethod = 'ocr',
+  ): Observable<SchoolReportRecognitionJob> {
     return this.http.post<SchoolReportRecognitionJob>(
       `${this.apiBase}/profiles/${userId}/recognize`, image,
-      { headers: { 'Content-Type': image.type || 'application/octet-stream' } },
+      {
+        headers: { 'Content-Type': image.type || 'application/octet-stream' },
+        params: { method },
+      },
     );
   }
 

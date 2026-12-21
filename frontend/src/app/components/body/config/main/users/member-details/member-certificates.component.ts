@@ -9,7 +9,7 @@ import { AdminEditorActions } from '../../../action-footer/action-footer.compone
 import { ToastService } from '../../../../../../services/toast.service';
 import {
   SchoolReport, SchoolReportPayload, SchoolReportRecognition, SchoolReportRecognitionJob, SchoolReportTelemetry,
-  SchoolReportWritePayload, SchoolService,
+  SchoolReportRecognitionMethod, SchoolReportWritePayload, SchoolService,
 } from '../../../../../../services/school.service';
 
 @Component({
@@ -32,6 +32,8 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   busy = false;
   processingStage: 'recognizing' | 'saving' | null = null;
   recognitionMessage = '';
+  recognitionMethod: SchoolReportRecognitionMethod = 'ocr';
+  recognitionResultMethod: SchoolReportRecognitionMethod | null = null;
   error = '';
   editing: SchoolReportPayload | null = null;
   editingId: number | null = null;
@@ -135,13 +137,26 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     if (!(input instanceof HTMLInputElement) || !input.files?.length || this.busy) return;
     const file = input.files[0];
     input.value = '';
-    this.triggerWarmup();
+    if (this.recognitionMethod === 'ai') this.triggerWarmup();
     this.clearSelectedPhoto();
     this.clearRecognitionReview();
     this.recognitionMessage = '';
     this.error = '';
     this.cropperImageFile = file;
     this.cropperOpen = true;
+  }
+
+  onRecognitionMethodChange(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || (target.value !== 'ai' && target.value !== 'ocr')) return;
+    this.recognitionMethod = target.value;
+    try {
+      localStorage.setItem(this.recognitionMethodStorageKey(), this.recognitionMethod);
+    } catch (error: unknown) {
+      console.error('Erkennungsmethode konnte nicht gespeichert werden.', error);
+      this.error = 'Die Erkennungsauswahl konnte in diesem Browser nicht gespeichert werden.';
+    }
+    if (this.recognitionMethod === 'ai') this.triggerWarmup();
   }
 
   async onImageCropped(event: ImageCroppedEvent): Promise<void> {
@@ -267,13 +282,16 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   private recognizePhoto(photo: File): void {
+    const method = this.recognitionMethod;
     this.busy = true;
     this.processingStage = 'recognizing';
     this.error = '';
-    this.recognitionMessage = 'Das Foto wird übertragen …';
+    this.recognitionMessage = method === 'ocr'
+      ? 'Das Foto wird für die OCR übertragen …'
+      : 'Das Foto wird für die KI-Erkennung übertragen …';
     this.publishEditorActions();
     const version = this.loadVersion;
-    this.schoolService.recognize(this.userId, photo).pipe(
+    this.schoolService.recognize(this.userId, photo, method).pipe(
       switchMap(({ job_id }) => this.monitorRecognition(job_id)),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => {
@@ -291,14 +309,17 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
         }
         if (job.status !== 'complete') {
           this.recognitionMessage = job.status === 'queued'
-            ? 'Das Foto wurde übertragen und wartet auf die lokale Erkennung …'
-            : 'Das lokale Vision-Modell liest das Zeugnisfoto aus …';
+            ? 'Das Foto wurde übertragen und wartet auf die Erkennung …'
+            : method === 'ocr'
+              ? 'Die lokale OCR liest den Zeugnis-Ausschnitt aus …'
+              : 'Das lokale Vision-Modell liest das Zeugnisfoto aus …';
           return;
         }
         if (!job.result) {
           this.error = 'Die Zeugnis-Erkennung hat kein Ergebnis zurückgegeben.';
           return;
         }
+        this.recognitionResultMethod = method;
         if (this.applyRecognition(job.result)) {
           this.recognizedPhotoUrl = this.photoPreviewUrl;
           this.photoPreviewUrl = null;
@@ -439,6 +460,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.recognitionMessage = '';
     this.reports = [];
     this.error = '';
+    this.loadRecognitionMethod();
     const version = ++this.loadVersion;
     this.loading = true;
     this.schoolService.listReports(this.userId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -478,8 +500,23 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.recognizedJson = '';
     this.recognitionDuration = '';
     this.recognitionTelemetry = null;
+    this.recognitionResultMethod = null;
     if (this.recognizedPhotoUrl) URL.revokeObjectURL(this.recognizedPhotoUrl);
     this.recognizedPhotoUrl = null;
+  }
+
+  private loadRecognitionMethod(): void {
+    try {
+      this.recognitionMethod = localStorage.getItem(this.recognitionMethodStorageKey()) === 'ai' ? 'ai' : 'ocr';
+    } catch (error: unknown) {
+      console.error('Gespeicherte Erkennungsmethode konnte nicht geladen werden.', error);
+      this.recognitionMethod = 'ocr';
+      this.error = 'Die gespeicherte Erkennungsauswahl konnte nicht geladen werden. OCR wird verwendet.';
+    }
+  }
+
+  private recognitionMethodStorageKey(): string {
+    return `kalendar:certificate-recognition-method:${this.userId}`;
   }
 
   private releasePhotoPreview(): void {

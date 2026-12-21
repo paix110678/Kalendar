@@ -12,9 +12,9 @@ describe('SchoolService', () => {
     const service = TestBed.inject(SchoolService);
     const http = TestBed.inject(HttpTestingController);
     let accepted: unknown;
-    service.recognize(10, new File(['photo'], 'zeugnis.jpg', { type: 'image/jpeg' }))
+    service.recognize(10, new File(['photo'], 'zeugnis.jpg', { type: 'image/jpeg' }), 'ocr')
       .subscribe((job) => { accepted = job; });
-    const upload = http.expectOne('/api/school/profiles/10/recognize');
+    const upload = http.expectOne('/api/school/profiles/10/recognize?method=ocr');
     expect(upload.request.method).toBe('POST');
     upload.flush({ job_id: 'report-job', status: 'queued' }, { status: 202, statusText: 'Accepted' });
     expect(accepted).toEqual({ job_id: 'report-job', status: 'queued' });
@@ -41,5 +41,10 @@ describe('SchoolService', () => {
         raw_json: '{"subjects":[{"name":"Deutsch","grade":"2"}]}',
       },
     });
+
+    service.recognize(10, new File(['photo'], 'zeugnis.jpg', { type: 'image/jpeg' }), 'ai').subscribe();
+    const aiUpload = http.expectOne('/api/school/profiles/10/recognize?method=ai');
+    expect(aiUpload.request.method).toBe('POST');
+    aiUpload.flush({ job_id: 'ai-job', status: 'queued' }, { status: 202, statusText: 'Accepted' });
   });
 });

@@ -9,6 +9,7 @@ WORKDIR /app
 
 COPY requirements.txt .
 COPY requirements-homework.txt .
+COPY vendor/zeugnis_ocr-0.0.1 ./vendor/zeugnis_ocr-0.0.1
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libgl1 libglib2.0-0 libgomp1 tesseract-ocr tesseract-ocr-deu \
