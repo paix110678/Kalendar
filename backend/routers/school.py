@@ -411,7 +411,7 @@ async def extract_report_details(
         ) from None
 
     recognized_subjects = []
-    for name, grade in extracted.root.items():
+    for name, grade in normalized_json.items():
         try:
             subject = RecognizedSubject(name=name, grade=grade)
         except ValidationError:
@@ -500,14 +500,13 @@ async def extract_report_details_ocr(image: bytes) -> dict[str, object]:
         ) from None
 
     recognized_subjects = []
-    for name, grade in extracted.root.items():
+    for name, grade in normalized_json.items():
         try:
             subject = RecognizedSubject(name=name, grade=grade)
         except ValidationError:
             logger.warning("Die lokale OCR lieferte einen ungültigen Fachnamen; Eintrag wurde nicht übernommen.")
             continue
-        if subject.grade is not None:
-            recognized_subjects.append({"name": subject.name, "grade": subject.grade})
+        recognized_subjects.append({"name": subject.name, "grade": subject.grade})
 
     return {
         "title": None,

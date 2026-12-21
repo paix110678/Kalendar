@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { ImageCropperComponent, ImageCroppedEvent } from 'ngx-image-cropper';
+import { CropperPosition, Dimensions, ImageCropperComponent, ImageCroppedEvent } from 'ngx-image-cropper';
 import { EMPTY, Observable, TimeoutError, expand, finalize, switchMap, timeout, timer } from 'rxjs';
 import { AdminEditorActions } from '../../../action-footer/action-footer.component';
 import { ToastService } from '../../../../../../services/toast.service';
@@ -41,14 +41,14 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   croppedPhoto: File | null = null;
   photoPreviewUrl: string | null = null;
   recognizedPhotoUrl: string | null = null;
-  gradeSuggestions: (string | null)[] = [];
-  ungradedSubjects: boolean[] = [];
+  includedSubjects: boolean[] = [];
   recognizedJson = '';
   recognitionDuration = '';
   recognitionTelemetry: SchoolReportTelemetry | null = null;
   cropperOpen = false;
   cropperImageFile: File | null = null;
   cropperFormat: 'jpeg' | 'png' = 'png';
+  cropperPosition: CropperPosition | undefined;
   photoPreviewOpen = false;
   private loadVersion = 0;
   private cropVersion = 0;
@@ -94,6 +94,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
       recognized_text: report.recognized_text,
       subjects: report.subjects.map((subject) => ({ ...subject })),
     };
+    this.includedSubjects = report.subjects.map(() => true);
     this.error = '';
     this.publishEditorActions();
   }
@@ -111,26 +112,12 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
 
   addSubject(): void {
     this.editing?.subjects.push({ name: '', grade: '', goal: '' });
-    this.gradeSuggestions.push(null);
-    this.ungradedSubjects.push(false);
+    this.includedSubjects.push(true);
   }
 
   removeSubject(index: number): void {
     this.editing?.subjects.splice(index, 1);
-    this.gradeSuggestions.splice(index, 1);
-    this.ungradedSubjects.splice(index, 1);
-  }
-
-  acceptGradeSuggestion(index: number): void {
-    const suggestion = this.gradeSuggestions[index];
-    if (!this.editing || !suggestion || !this.editing.subjects[index]) return;
-    this.editing.subjects[index].grade = suggestion;
-    this.gradeSuggestions[index] = null;
-  }
-
-  onGradeChange(index: number): void {
-    this.gradeSuggestions[index] = null;
-    this.ungradedSubjects[index] = false;
+    this.includedSubjects.splice(index, 1);
   }
 
   selectPhoto(event: Event): void {
@@ -145,7 +132,17 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.error = '';
     this.cropperImageFile = file;
     this.cropperFormat = file.type === 'image/jpeg' ? 'jpeg' : 'png';
+    this.cropperPosition = undefined;
     this.cropperOpen = true;
+  }
+
+  setInitialCropperPosition(dimensions: Dimensions): void {
+    this.cropperPosition = {
+      x1: dimensions.width * 0.1,
+      y1: dimensions.height * 0.1,
+      x2: dimensions.width * 0.9,
+      y2: dimensions.height * 0.9,
+    };
   }
 
   onRecognitionMethodChange(event: Event): void {
@@ -275,12 +272,23 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     const report: SchoolReportWritePayload = {
       title,
       recognized_text: this.editing.recognized_text,
-      subjects: this.editing.subjects.map((subject) => ({
-        ...subject, name: subject.name.trim(), grade: subject.grade.trim(),
-      })),
+      subjects: this.editing.subjects
+        .filter((_, index) => this.includedSubjects[index])
+        .map((subject) => ({
+          ...subject, name: subject.name.trim(), grade: subject.grade.trim(),
+        })),
     };
-    if (report.subjects.length === 0 || report.subjects.some((subject) => !subject.name || !subject.grade.trim())) {
+    if (report.subjects.length === 0) {
+      this.error = 'Bitte wähle mindestens ein Fach zum Übernehmen aus.';
+      return null;
+    }
+    if (report.subjects.some((subject) => !subject.name || !subject.grade.trim())) {
       this.error = 'Bitte gib mindestens ein Fach und für jedes Fach eine Zensur ein.';
+      return null;
+    }
+    const uniqueNames = new Set(report.subjects.map((subject) => subject.name.toLocaleLowerCase()));
+    if (uniqueNames.size !== report.subjects.length) {
+      this.error = 'Jedes Fach darf nur einmal übernommen werden.';
       return null;
     }
     this.error = '';
@@ -368,21 +376,26 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
       ? `${(extraction.duration_ms / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Sekunden`
       : '';
     const title = extraction.title?.trim() ?? '';
-    const subjects = extraction.subjects.map((subject) => ({
-      name: subject.name.trim(),
-      grade: '',
-      goal: '',
-    }));
-    if (subjects.length === 0 || subjects.some((subject) => !subject.name)) {
-      this.error = 'Es konnten keine Fächer mit sicher erkannten Zensuren übernommen werden. Das JSON-Ergebnis bleibt zur Prüfung sichtbar.';
+    const uniqueSubjects = new Map<string, { name: string; grade: string; goal: string }>();
+    for (const subject of extraction.subjects) {
+      const name = subject.name.trim();
+      if (!name) continue;
+      const key = name.toLocaleLowerCase();
+      const grade = subject.grade?.trim() ?? '';
+      const existing = uniqueSubjects.get(key);
+      if (!existing) uniqueSubjects.set(key, { name, grade, goal: '' });
+      else if (!existing.grade && grade) existing.grade = grade;
+    }
+    const subjects = Array.from(uniqueSubjects.values());
+    if (subjects.length === 0) {
+      this.error = 'Es konnten keine Fächer erkannt werden. Das JSON-Ergebnis bleibt zur Prüfung sichtbar.';
       return false;
     }
     if (!this.editing) return false;
     if (title) this.editing.title = title;
     this.editing.recognized_text = '';
     this.editing.subjects = subjects;
-    this.gradeSuggestions = extraction.subjects.map((subject) => subject.grade?.trim() || null);
-    this.ungradedSubjects = extraction.subjects.map((subject) => !subject.grade?.trim());
+    this.includedSubjects = subjects.map((subject) => Boolean(subject.grade));
     return true;
   }
 
@@ -495,6 +508,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.selectedPhoto = null;
     this.croppedPhoto = null;
     this.cropperImageFile = null;
+    this.cropperPosition = undefined;
     this.cropperOpen = false;
     this.photoPreviewOpen = false;
     this.releasePhotoPreview();
@@ -509,8 +523,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   private clearRecognitionReview(): void {
-    this.gradeSuggestions = [];
-    this.ungradedSubjects = [];
+    this.includedSubjects = [];
     this.recognizedJson = '';
     this.recognitionDuration = '';
     this.recognitionTelemetry = null;

@@ -142,6 +142,7 @@ describe('MemberCertificatesComponent', () => {
     if (!component.editing) throw new Error('Expected certificate editor');
     component.editing.title = 'Zeugnis Alex 2026';
     component.editing.subjects = [{ name: ' Deutsch ', grade: '2', goal: '' }];
+    component.includedSubjects = [true];
     component.saveReport();
 
     expect(createReport).toHaveBeenCalledWith(10, {
@@ -168,10 +169,27 @@ describe('MemberCertificatesComponent', () => {
     if (!component.editing) throw new Error('Expected certificate editor');
     component.editing.title = 'Zeugnis';
     component.editing.subjects = [{ name: 'Deutsch', grade: ' ', goal: '' }];
+    component.includedSubjects = [true];
     component.saveReport();
 
     expect(createReport).not.toHaveBeenCalled();
     expect(component.error).toContain('Fach und für jedes Fach eine Zensur');
+  });
+
+  it('does not save duplicate subjects even when their casing differs', () => {
+    const component = fixture.componentInstance;
+    component.newReport();
+    if (!component.editing) throw new Error('Expected certificate editor');
+    component.editing.title = 'Zeugnis';
+    component.editing.subjects = [
+      { name: 'Deutsch', grade: '2', goal: '' },
+      { name: ' deutsch ', grade: '3', goal: '' },
+    ];
+    component.includedSubjects = [true, true];
+    component.saveReport();
+
+    expect(createReport).not.toHaveBeenCalled();
+    expect(component.error).toContain('Jedes Fach darf nur einmal übernommen werden');
   });
 
   it('remembers the recognition method per member and defaults another member to OCR', () => {
@@ -224,6 +242,9 @@ describe('MemberCertificatesComponent', () => {
       .injector.get(ImageCropperComponent);
     expect(cropper.resizeToWidth).toBeUndefined();
     expect(cropper.format).toBe('png');
+    component.setInitialCropperPosition({ width: 1000, height: 800 });
+    fixture.detectChanges();
+    expect(cropper.cropper).toEqual({ x1: 100, y1: 80, x2: 900, y2: 720 });
 
     expect(recognize).not.toHaveBeenCalled();
     expect(component.cropperOpen).toBe(true);
@@ -247,8 +268,8 @@ describe('MemberCertificatesComponent', () => {
     expect(recognize).toHaveBeenCalledWith(10, uploadedPhoto, 'ocr');
     expect(recognitionJob).toHaveBeenCalledWith(10, 'recognition-job');
     expect(component.editing?.title).toBe('');
-    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '', goal: '' }]));
-    expect(component.gradeSuggestions).toEqual(['2']);
+    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Deutsch', grade: '2', goal: '' }]));
+    expect(component.includedSubjects).toEqual([true]);
     expect(component.recognizedPhotoUrl).toBe('blob:zeugnis-preview');
     expect(component.recognizedJson).toContain('"Deutsch": "2"');
     expect(component.recognitionDuration).toBe('12,5 Sekunden');
@@ -262,9 +283,6 @@ describe('MemberCertificatesComponent', () => {
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
 
-    component.saveReport();
-    expect(createReport).not.toHaveBeenCalled();
-    component.acceptGradeSuggestion(0);
     if (!component.editing) throw new Error('Expected certificate editor');
     component.editing.title = 'Zeugnis Alex 2026';
     component.saveReport();
@@ -359,9 +377,8 @@ describe('MemberCertificatesComponent', () => {
     await vi.waitFor(() => expect(component.processingStage).toBeNull());
     expect(component.processingStage).toBeNull();
     expect(component.editing?.title).toBe('');
-    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '', goal: '' }]));
-    expect(component.gradeSuggestions).toEqual(['1']);
-    component.acceptGradeSuggestion(0);
+    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Mathematik', grade: '1', goal: '' }]));
+    expect(component.includedSubjects).toEqual([true]);
     expect(component.recognitionMessage).toContain('Prüfe jede Zensur');
     expect(createReport).not.toHaveBeenCalled();
     expect(toastShow).not.toHaveBeenCalled();
@@ -392,14 +409,18 @@ describe('MemberCertificatesComponent', () => {
     expect(toastShow).toHaveBeenCalledWith(true, 'Zeugnis gespeichert.');
   });
 
-  it('shows grades as suggestions while leaving fields empty until they are accepted', async () => {
+  it('shows ungraded subjects in the table and saves only checked rows', async () => {
     recognitionJob.mockReturnValueOnce(of<SchoolReportRecognitionJob>({
       job_id: 'recognition-job',
       status: 'complete',
       result: {
         ...recognitionResult,
-        subjects: [{ name: 'Sport', grade: '1' }],
-        raw_json: '{"Sport":"1"}',
+        subjects: [
+          { name: 'Sport', grade: '1' },
+          { name: 'Biologie', grade: null },
+          { name: ' sport ', grade: null },
+        ],
+        raw_json: '[{"fach":"Sport","note":"1"},{"fach":"Biologie","note":null}]',
         telemetry: undefined,
       },
     }));
@@ -422,14 +443,38 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
 
     expect(component.error).toBe('');
-    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([{ name: 'Sport', grade: '', goal: '' }]));
-    await vi.waitFor(() => expect(component.recognizedJson).toContain('"Sport": "1"'));
+    await vi.waitFor(() => expect(component.editing?.subjects).toEqual([
+      { name: 'Sport', grade: '1', goal: '' },
+      { name: 'Biologie', grade: '', goal: '' },
+    ]));
+    await vi.waitFor(() => expect(component.recognizedJson).toContain('"Biologie"'));
     fixture.detectChanges();
-    expect(component.gradeSuggestions).toEqual(['1']);
-    expect(component.ungradedSubjects).toEqual([false]);
+    expect(component.includedSubjects).toEqual([true, false]);
+    const table = fixture.nativeElement as HTMLElement;
+    expect(table.querySelectorAll('.subjects-table tbody tr')).toHaveLength(2);
+    const inclusionCheckboxes = Array.from(table.querySelectorAll<HTMLInputElement>(
+      '.subjects-table input[type="checkbox"]',
+    ));
+    expect(inclusionCheckboxes.map((checkbox) => checkbox.checked)).toEqual([true, false]);
+    inclusionCheckboxes[1].click();
+    fixture.detectChanges();
+    expect(component.includedSubjects).toEqual([true, true]);
+    inclusionCheckboxes[1].click();
+    fixture.detectChanges();
+    expect(component.includedSubjects).toEqual([true, false]);
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der Erkennung');
-    expect(component.recognizedJson).toContain('"Sport": "1"');
-    expect(createReport).not.toHaveBeenCalled();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Biologie');
+
+    if (!component.editing) throw new Error('Expected certificate editor');
+    component.editing.title = 'Zeugnis';
+    component.editing.subjects[1].grade = '3';
+    component.saveReport();
+
+    expect(createReport).toHaveBeenCalledWith(10, {
+      title: 'Zeugnis',
+      recognized_text: '',
+      subjects: [{ name: 'Sport', grade: '1', goal: '' }],
+    });
   });
 
   it('shows a recognition-job error and releases the processing state', async () => {
@@ -489,7 +534,7 @@ describe('MemberCertificatesComponent', () => {
     fixture.detectChanges();
 
     await vi.waitFor(() => expect(component.recognizedJson).toContain('{}'));
-    expect(component.error).toContain('keine Fächer mit sicher erkannten Zensuren');
+    expect(component.error).toContain('Es konnten keine Fächer erkannt werden');
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('JSON-Ausgabe der Erkennung');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('fehlende Angaben kannst du manuell ergänzen');

@@ -357,7 +357,7 @@ def test_report_image_binarizes_at_threshold_140():
         ] == [0, 0, 255, 255]
 
 
-def test_ocr_extracts_json_rows_and_omits_empty_grades(monkeypatch):
+def test_ocr_extracts_subjects_with_and_without_grades(monkeypatch):
     received_images = []
     ocr_json = json.dumps([
         {"fach": "Deutsch", "note": "3"},
@@ -376,6 +376,7 @@ def test_ocr_extracts_json_rows_and_omits_empty_grades(monkeypatch):
     assert received_images == [b"cropped report"]
     assert result["subjects"] == [
         {"name": "Deutsch", "grade": "3"},
+        {"name": "Mathematik", "grade": None},
         {"name": "Englisch", "grade": "2+"},
     ]
     assert result["raw_json"] == ocr_json

@@ -69,26 +69,44 @@
         <h6>Fächer und Zensuren</h6>
         <button type="button" class="secondary" (click)="addSubject()" [disabled]="busy">Fach hinzufügen</button>
       </div>
-      @for (subject of draft.subjects; track $index; let index = $index) {
-        <div class="subject-editor">
-          <label>Fach
-            <input [(ngModel)]="subject.name" maxlength="100" placeholder="Zum Beispiel Deutsch" [disabled]="busy" required>
-          </label>
-          <label>Zensur
-            <input [(ngModel)]="subject.grade" (ngModelChange)="onGradeChange(index)" maxlength="100" placeholder="Zensur prüfen und eintragen" [disabled]="busy" required>
-          </label>
-          @if (gradeSuggestions[index]; as suggestion) {
-            <div class="grade-suggestion">
-              <span>{{ recognitionResultMethod === 'ocr' ? 'OCR-Vorschlag' : 'KI-Vorschlag' }}: {{ suggestion }} – bitte am Foto prüfen.</span>
-              <button type="button" class="secondary" (click)="acceptGradeSuggestion(index)" [disabled]="busy">Vorschlag übernehmen</button>
-            </div>
-          } @else if (ungradedSubjects[index]) {
-            <p class="hint">Keine Zensur sicher erkannt; das Feld bleibt leer.</p>
-          }
-          <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">Fach entfernen</button>
+      @if (draft.subjects.length > 0) {
+        <div class="subjects-table-wrap">
+          <table class="subjects-table">
+            <thead>
+              <tr>
+                <th scope="col">Fach</th>
+                <th scope="col">Zensur</th>
+                <th scope="col">Übernehmen</th>
+                <th scope="col" aria-label="Aktionen"></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (subject of draft.subjects; track $index; let index = $index) {
+                <tr>
+                  <td>
+                    <input [(ngModel)]="subject.name" maxlength="100" placeholder="Fach"
+                      [attr.aria-label]="'Fach ' + (index + 1)" [disabled]="busy">
+                  </td>
+                  <td>
+                    <input [(ngModel)]="subject.grade" maxlength="100" placeholder="Keine Zensur erkannt"
+                      [attr.aria-label]="'Zensur für ' + (subject.name || 'Fach ' + (index + 1))" [disabled]="busy">
+                  </td>
+                  <td class="subject-inclusion-cell">
+                    <input type="checkbox" [(ngModel)]="includedSubjects[index]"
+                      [attr.aria-label]="subject.name + ' zum Übernehmen auswählen'" [disabled]="busy">
+                  </td>
+                  <td>
+                    <button type="button" class="remove" (click)="removeSubject(index)" [disabled]="busy">
+                      Entfernen
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
       }
-      <p class="hint">Das Ergebnis enthält nur Fächer mit erkannter Zensur. Ergänze weitere Fächer und Zensuren bei Bedarf selbst; zum Speichern muss für jedes Fach eine Zensur eingetragen sein.</p>
+      <p class="hint">Auch Fächer ohne erkannte Zensur werden angezeigt. Nur markierte Fächer werden gespeichert; bei markierten Fächern muss eine Zensur eingetragen sein. Jedes Fach kann nur einmal übernommen werden.</p>
       @if (recognitionTelemetry; as telemetry) {
         <details class="telemetry-panel">
           <summary>System- &amp; KI-Diagnose</summary>
@@ -167,17 +185,19 @@
 
   @if (cropperOpen && cropperImageFile) {
     <div class="photo-preview-backdrop" (keydown.escape)="dismissPhotoCrop()">
-      <section class="photo-preview-dialog editor" role="dialog" aria-modal="true" aria-labelledby="photo-cropper-heading"
+      <section class="photo-preview-dialog photo-cropper-dialog editor" role="dialog" aria-modal="true" aria-labelledby="photo-cropper-heading"
         (click)="$event.stopPropagation()">
         <h6 id="photo-cropper-heading">Zeugnisbereich zuschneiden</h6>
         <image-cropper
           [imageFile]="cropperImageFile"
           [maintainAspectRatio]="false"
+          [cropper]="cropperPosition"
           [resizeToWidth]="recognitionMethod === 'ai' ? 600 : undefined"
           [format]="recognitionMethod === 'ai' ? 'jpeg' : cropperFormat"
           [imageQuality]="100"
           [output]="'blob'"
           (imageCropped)="onImageCropped($event)"
+          (cropperReady)="setInitialCropperPosition($event)"
           (loadImageFailed)="onCropLoadFailed()">
         </image-cropper>
         <p>Ziehe den Rahmen nur um Fächer und Zensuren.</p>
