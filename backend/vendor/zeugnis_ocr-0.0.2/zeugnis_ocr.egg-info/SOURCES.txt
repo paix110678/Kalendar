@@ -1,0 +1,10 @@
+README.md
+pyproject.toml
+zeugnis_ocr/__init__.py
+zeugnis_ocr/bild_analyse.py
+zeugnis_ocr/extractor.py
+zeugnis_ocr.egg-info/PKG-INFO
+zeugnis_ocr.egg-info/SOURCES.txt
+zeugnis_ocr.egg-info/dependency_links.txt
+zeugnis_ocr.egg-info/requires.txt
+zeugnis_ocr.egg-info/top_level.txt

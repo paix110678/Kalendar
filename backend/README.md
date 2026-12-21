@@ -269,14 +269,16 @@ Server operators who can access the key and database can decrypt the data.
 The API limits access to family administrators/adults and the child or teen
 account linked to the report's child profile; guests cannot access it.
 
-Certificate photos are cropped in the browser, scaled to at most 600 pixels
-wide, converted to grayscale and JPEG-compressed at 75% quality before upload.
-The browser submits the cropped image as a short-lived recognition job and polls
-its status while the local model processes it. The protected
+Certificate photos are cropped in the browser. For OCR, the selected crop is
+sent in its original format and resolution without further image processing.
+For local Vision AI, it is scaled to at most 600 pixels wide, converted to
+grayscale and JPEG-compressed at 75% quality before upload. The browser submits
+the cropped image as a short-lived recognition job and polls its status. The protected
 `/api/zeugnis/warmup` endpoint pre-loads the configured local model.
 The recognition method can be selected in Einstellungen → Mitglieder → Zeugnisse
 and is remembered per family member in that browser. Local OCR is the default;
-it analyzes the cropped image bytes and returns a subject-and-grade list. The
+the vendored `zeugnis-ocr` 0.0.2 library analyzes the crop bytes in memory and
+returns a subject-and-grade list. The
 alternative local Vision AI path converts the image to grayscale, scales it to
 at most 600 × 600 pixels, then applies a hard threshold: pixels above 140 become
 white and all others black. Both methods process the image in memory and return

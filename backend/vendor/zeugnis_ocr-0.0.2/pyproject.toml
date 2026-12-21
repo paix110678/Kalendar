@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zeugnis-ocr"
-version = "0.0.1"
+version = "0.0.2"
 description = "100% In-Memory Zeugnis- und Notenerkennung ohne Festplattenzugriff"
 readme = "README.md"
 requires-python = ">=3.10"

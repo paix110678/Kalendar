@@ -1,10 +1,10 @@
 import base64
 import json
+from functools import lru_cache
+from pathlib import Path
 import platform
 import re
 import subprocess
-from functools import lru_cache
-from pathlib import Path
 import cv2
 import numpy as np
 from .bild_analyse import extrahiere_zeilen_schnipsel
@@ -21,8 +21,6 @@ def _ocr_auf_sammelbild(bild_sw: np.ndarray) -> str:
         capture_output=True,
         timeout=10,
     )
-    if prozess.returncode != 0:
-      raise RuntimeError("Tesseract konnte das Bild nicht auslesen.")
     return prozess.stdout.decode("utf-8", errors="replace")
 
   erfolg, png_buffer = cv2.imencode(".png", bild_sw)
