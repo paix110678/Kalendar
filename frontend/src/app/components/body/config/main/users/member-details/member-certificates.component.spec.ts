@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { ImageCropperComponent } from 'ngx-image-cropper';
 import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastService } from '../../../../../../services/toast.service';
@@ -72,12 +74,15 @@ describe('MemberCertificatesComponent', () => {
   const toastShow = vi.fn();
   const createObjectUrl = vi.fn(() => 'blob:zeugnis-preview');
   const revokeObjectUrl = vi.fn();
+  const createImageBitmapMock = vi.fn();
   const canvasContext = { fillRect: vi.fn(), drawImage: vi.fn(), filter: '' };
 
   beforeEach(async () => {
     localStorage.removeItem(recognitionPreferenceKey);
     localStorage.removeItem(otherRecognitionPreferenceKey);
-    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 100, height: 100, close: vi.fn() }));
+    createImageBitmapMock.mockReset();
+    createImageBitmapMock.mockResolvedValue({ width: 100, height: 100, close: vi.fn() });
+    vi.stubGlobal('createImageBitmap', createImageBitmapMock);
     canvasContext.filter = '';
     canvasContext.drawImage.mockClear();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -202,7 +207,7 @@ describe('MemberCertificatesComponent', () => {
     });
   });
 
-  it('previews the compressed photo and requires confirmation before recognition and saving', async () => {
+  it('passes the unscaled crop to recognition after preview confirmation', async () => {
     const component = fixture.componentInstance;
     component.newReport();
     const file = new File(['image'], 'zeugnis.png', { type: 'image/png' });
@@ -215,23 +220,26 @@ describe('MemberCertificatesComponent', () => {
     await component.selectPhoto(event);
     fixture.detectChanges();
 
+    const cropper = fixture.debugElement.query(By.directive(ImageCropperComponent))
+      .injector.get(ImageCropperComponent);
+    expect(cropper.resizeToWidth).toBeUndefined();
+    expect(cropper.format).toBe('png');
+
     expect(recognize).not.toHaveBeenCalled();
     expect(component.cropperOpen).toBe(true);
+    const cropBlob = new Blob(['cropped'], { type: 'image/png' });
     await component.onImageCropped({
-      blob: new Blob(['cropped'], { type: 'image/jpeg' }),
+      blob: cropBlob,
       objectUrl: 'blob:zeugnis-preview',
     } as never);
     component.confirmPhotoCrop();
     const uploadedPhoto = component.selectedPhoto;
     expect(component.photoPreviewOpen).toBe(true);
-    expect(component.selectedPhoto?.type).toBe('image/jpeg');
-    expect(component.selectedPhoto?.name).toBe('zeugnis.jpg');
+    expect(component.selectedPhoto?.type).toBe('image/png');
+    expect(component.selectedPhoto?.name).toBe('zeugnis.png');
     expect(component.photoPreviewUrl).toBe('blob:zeugnis-preview');
-    expect(canvasContext.filter).toBe('grayscale(1)');
-    expect(canvasContext.drawImage).toHaveBeenCalledOnce();
-    expect(HTMLCanvasElement.prototype.toBlob).toHaveBeenCalledWith(
-      expect.any(Function), 'image/jpeg', 0.75,
-    );
+    expect(await component.selectedPhoto?.text()).toBe(await cropBlob.text());
+    expect(createImageBitmapMock).not.toHaveBeenCalled();
 
     component.confirmPhotoRecognition();
 
@@ -324,10 +332,19 @@ describe('MemberCertificatesComponent', () => {
     Object.defineProperty(event, 'target', { value: input });
 
     await component.selectPhoto(event);
+    fixture.detectChanges();
+    const cropper = fixture.debugElement.query(By.directive(ImageCropperComponent))
+      .injector.get(ImageCropperComponent);
+    expect(cropper.resizeToWidth).toBe(600);
+    expect(cropper.format).toBe('jpeg');
+    const cropBlob = new Blob(['cropped'], { type: 'image/jpeg' });
     await component.onImageCropped({
-      blob: new Blob(['cropped'], { type: 'image/jpeg' }),
+      blob: cropBlob,
       objectUrl: 'blob:zeugnis-preview',
     } as never);
+    expect(createImageBitmapMock).toHaveBeenCalledOnce();
+    expect(canvasContext.filter).toBe('grayscale(1)');
+    expect(await component.croppedPhoto?.text()).toBe('compressed');
     component.confirmPhotoCrop();
     component.confirmPhotoRecognition();
     fixture.detectChanges();

@@ -173,17 +173,24 @@
         <image-cropper
           [imageFile]="cropperImageFile"
           [maintainAspectRatio]="false"
-          [resizeToWidth]="600"
-          [format]="'jpeg'"
+          [resizeToWidth]="recognitionMethod === 'ai' ? 600 : undefined"
+          [format]="recognitionMethod === 'ai' ? 'jpeg' : cropperFormat"
           [imageQuality]="100"
           [output]="'blob'"
           (imageCropped)="onImageCropped($event)"
           (loadImageFailed)="onCropLoadFailed()">
         </image-cropper>
-        <p>Ziehe den Rahmen nur um die Fächer und Zensuren. Das Bild wird auf höchstens 600 Pixel Breite verkleinert, in Graustufen umgewandelt und als JPEG mit 75 % Qualität übertragen.</p>
+        <p>Ziehe den Rahmen nur um Fächer und Zensuren.</p>
+        <p class="hint">
+          @if (recognitionMethod === 'ocr') {
+            Der Ausschnitt wird ohne Verkleinerung oder Filter direkt an die OCR-Bibliothek übergeben.
+          } @else {
+            Für die KI wird der Ausschnitt auf höchstens 600 Pixel Breite verkleinert, in Graustufen umgewandelt und als JPEG mit 75 % Qualität übertragen.
+          }
+        </p>
         <div class="photo-actions">
           <button type="button" class="secondary" (click)="dismissPhotoCrop()" autofocus>Abbrechen</button>
-          <button type="button" class="primary" (click)="confirmPhotoCrop()" [disabled]="!croppedPhoto || cropProcessing">Zuschnitt übernehmen</button>
+          <button type="button" class="primary" (click)="confirmPhotoCrop()" [disabled]="!croppedPhoto">Zuschnitt übernehmen</button>
         </div>
       </section>
     </div>

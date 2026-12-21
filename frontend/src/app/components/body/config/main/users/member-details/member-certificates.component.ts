@@ -48,6 +48,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   recognitionTelemetry: SchoolReportTelemetry | null = null;
   cropperOpen = false;
   cropperImageFile: File | null = null;
+  cropperFormat: 'jpeg' | 'png' = 'png';
   photoPreviewOpen = false;
   private loadVersion = 0;
   private cropVersion = 0;
@@ -143,6 +144,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.recognitionMessage = '';
     this.error = '';
     this.cropperImageFile = file;
+    this.cropperFormat = file.type === 'image/jpeg' ? 'jpeg' : 'png';
     this.cropperOpen = true;
   }
 
@@ -160,11 +162,20 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   }
 
   async onImageCropped(event: ImageCroppedEvent): Promise<void> {
+    const cropVersion = ++this.cropVersion;
     if (!event.blob) {
       this.croppedPhoto = null;
+      this.releasePhotoPreview();
+      this.cropProcessing = false;
       return;
     }
-    const cropVersion = ++this.cropVersion;
+    if (this.recognitionMethod === 'ocr') {
+      this.cropProcessing = false;
+      this.setCroppedPhoto(event.blob, event.objectUrl);
+      this.error = '';
+      return;
+    }
+
     this.cropProcessing = true;
     this.croppedPhoto = null;
     try {
@@ -187,12 +198,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
         'image/jpeg', 0.75);
       });
       if (cropVersion !== this.cropVersion || !this.cropperOpen) return;
-      this.releasePhotoPreview();
-      this.croppedPhoto = new File([grayscaleBlob], 'zeugnis.jpg', {
-        type: 'image/jpeg',
-        lastModified: Date.now(),
-      });
-      this.photoPreviewUrl = URL.createObjectURL(grayscaleBlob);
+      this.setCroppedPhoto(grayscaleBlob);
       this.error = '';
     } catch (error: unknown) {
       if (cropVersion === this.cropVersion) {
@@ -492,6 +498,14 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.cropperOpen = false;
     this.photoPreviewOpen = false;
     this.releasePhotoPreview();
+  }
+
+  private setCroppedPhoto(blob: Blob, objectUrl?: string | null): void {
+    const type = blob.type || 'image/png';
+    const extension = type === 'image/jpeg' ? 'jpg' : 'png';
+    this.releasePhotoPreview();
+    this.croppedPhoto = new File([blob], `zeugnis.${extension}`, { type });
+    this.photoPreviewUrl = objectUrl || URL.createObjectURL(blob);
   }
 
   private clearRecognitionReview(): void {
