@@ -185,9 +185,8 @@
 
   @if (cropperOpen && cropperImageFile) {
     <div class="photo-preview-backdrop" (keydown.escape)="dismissPhotoCrop()">
-      <section class="photo-preview-dialog photo-cropper-dialog editor" role="dialog" aria-modal="true" aria-labelledby="photo-cropper-heading"
+      <section class="photo-preview-dialog photo-cropper-dialog editor" role="dialog" aria-modal="true" aria-label="Zeugnisbereich zuschneiden"
         (click)="$event.stopPropagation()">
-        <h6 id="photo-cropper-heading">Zeugnisbereich zuschneiden</h6>
         <image-cropper
           [imageFile]="cropperImageFile"
           [maintainAspectRatio]="false"

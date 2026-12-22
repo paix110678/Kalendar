@@ -238,6 +238,9 @@ describe('MemberCertificatesComponent', () => {
     await component.selectPhoto(event);
     fixture.detectChanges();
 
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('.photo-cropper-dialog');
+    expect(dialog?.getAttribute('aria-label')).toBe('Zeugnisbereich zuschneiden');
+    expect(dialog?.querySelector('h6')).toBeNull();
     const cropper = fixture.debugElement.query(By.directive(ImageCropperComponent))
       .injector.get(ImageCropperComponent);
     expect(cropper.resizeToWidth).toBeUndefined();
