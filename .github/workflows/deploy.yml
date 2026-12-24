@@ -45,6 +45,14 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Upload built frontend
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -67,10 +75,12 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: self-hosted
     env:
+      DOCKER_BUILDKIT: "1"
+      COMPOSE_DOCKER_CLI_BUILD: "1"
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.5.54
+      KALENDAR_VERSION: 1.5.55
       COMPOSE_HTTP_TIMEOUT: "300"
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}
@@ -88,10 +98,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Download built frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
       - name: Rebuild, verify, and roll back containers on failure
         run: |
-          backend_container="$(docker-compose ps -q backend)"
-          frontend_container="$(docker-compose ps -q frontend)"
+          backend_container="$(docker compose ps -q backend)"
+          frontend_container="$(docker compose ps -q frontend)"
           previous_backend_image=""
           previous_frontend_image=""
           if [ -n "$backend_container" ]; then
@@ -106,24 +122,24 @@ jobs:
               echo "Restoring the previous images."
               KALENDAR_BACKEND_IMAGE="$previous_backend_image" \
                 KALENDAR_FRONTEND_IMAGE="$previous_frontend_image" \
-                docker-compose up -d --no-build backend frontend
+                docker compose up -d --no-build backend frontend
             else
               echo "No complete previous image pair is available for rollback."
             fi
           }
 
-          docker-compose stop ollama-model
-          if ! docker-compose up -d --build --remove-orphans ollama backend frontend; then
+          docker compose stop ollama-model
+          if ! docker compose up -d --build --remove-orphans ollama backend frontend; then
             echo "Container startup failed."
-            docker-compose ps
+            docker compose ps
             restore_previous_images
             exit 1
           fi
 
           attempt=0
           while [ "$attempt" -lt 180 ]; do
-            backend_container="$(docker-compose ps -q backend)"
-            frontend_container="$(docker-compose ps -q frontend)"
+            backend_container="$(docker compose ps -q backend)"
+            frontend_container="$(docker compose ps -q frontend)"
             if [ -n "$backend_container" ] && [ -n "$frontend_container" ]; then
               backend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$backend_container")"
               frontend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$frontend_container")"
@@ -136,37 +152,15 @@ jobs:
           done
 
           if [ "$attempt" -ge 180 ]; then
-            docker-compose ps
+            docker compose ps
             restore_previous_images
             echo "Deployment health check failed."
             exit 1
           fi
 
-          echo "Starting the local Ollama model initializer; the calendar remains available."
-          if ! docker-compose up -d --no-deps ollama-model; then
-            docker-compose logs ollama-model
+          echo "Starting the local Ollama model initializer in background."
+          if ! docker compose up -d --no-deps ollama-model; then
+            docker compose logs ollama-model
             echo "Could not start Ollama model initialization; the calendar remains available."
             exit 1
           fi
-          echo "Waiting for the local Ollama model; the calendar remains available."
-          attempt=0
-          while [ "$attempt" -lt 900 ]; do
-            model_container="$(docker-compose ps -a -q ollama-model)"
-            if [ -n "$model_container" ]; then
-              model_status="$(docker inspect --format '{{.State.Status}}' "$model_container")"
-              if [ "$model_status" = "exited" ]; then
-                model_exit="$(docker inspect --format '{{.State.ExitCode}}' "$model_container")"
-                docker-compose logs ollama-model
-                if [ "$model_exit" = "0" ]; then
-                  exit 0
-                fi
-                echo "Ollama model initialization failed; the calendar remains available."
-                exit 1
-              fi
-            fi
-            attempt=$((attempt + 1))
-            sleep 2
-          done
-          docker-compose logs ollama-model
-          echo "Ollama model initialization timed out; the calendar remains available."
-          exit 1

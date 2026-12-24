@@ -238,16 +238,18 @@ describe('MemberCertificatesComponent', () => {
     await component.selectPhoto(event);
     fixture.detectChanges();
 
-    const dialog = (fixture.nativeElement as HTMLElement).querySelector('.photo-cropper-dialog');
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('.photo-cropper-dialog');
     expect(dialog?.getAttribute('aria-label')).toBe('Zeugnisbereich zuschneiden');
     expect(dialog?.querySelector('h6')).toBeNull();
     const cropper = fixture.debugElement.query(By.directive(ImageCropperComponent))
       .injector.get(ImageCropperComponent);
     expect(cropper.resizeToWidth).toBeUndefined();
     expect(cropper.format).toBe('png');
-    component.setInitialCropperPosition({ width: 1000, height: 800 });
+    component.setInitialCropperPosition({ width: 400, height: 600 });
     fixture.detectChanges();
-    expect(cropper.cropper).toEqual({ x1: 100, y1: 80, x2: 900, y2: 720 });
+    expect(cropper.cropper).toEqual({ x1: 40, y1: 60, x2: 360, y2: 540 });
+    expect(component.cropperDialogWidth).toBe(426);
+    expect(dialog?.style.width).toBe('426px');
 
     expect(recognize).not.toHaveBeenCalled();
     expect(component.cropperOpen).toBe(true);

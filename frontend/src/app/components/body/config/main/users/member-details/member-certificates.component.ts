@@ -49,6 +49,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
   cropperImageFile: File | null = null;
   cropperFormat: 'jpeg' | 'png' = 'png';
   cropperPosition: CropperPosition | undefined;
+  cropperDialogWidth: number | null = null;
   photoPreviewOpen = false;
   private loadVersion = 0;
   private cropVersion = 0;
@@ -133,10 +134,12 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.cropperImageFile = file;
     this.cropperFormat = file.type === 'image/jpeg' ? 'jpeg' : 'png';
     this.cropperPosition = undefined;
+    this.cropperDialogWidth = null;
     this.cropperOpen = true;
   }
 
   setInitialCropperPosition(dimensions: Dimensions): void {
+    this.cropperDialogWidth = Math.min(dimensions.width + 26, window.innerWidth - 32, 920);
     this.cropperPosition = {
       x1: dimensions.width * 0.1,
       y1: dimensions.height * 0.1,
@@ -212,6 +215,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.selectedPhoto = this.croppedPhoto;
     this.cropperOpen = false;
     this.cropperImageFile = null;
+    this.cropperDialogWidth = null;
     this.photoPreviewOpen = true;
   }
 
@@ -221,6 +225,7 @@ export class MemberCertificatesComponent implements OnChanges, OnDestroy {
     this.cropProcessing = false;
     this.cropperOpen = false;
     this.cropperImageFile = null;
+    this.cropperDialogWidth = null;
     this.croppedPhoto = null;
     this.releasePhotoPreview();
   }

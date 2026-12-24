@@ -7,19 +7,29 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
-COPY requirements-homework.txt .
-COPY vendor/zeugnis_ocr-0.0.3 ./vendor/zeugnis_ocr-0.0.3
+# 1. Systempakete (ändert sich fast nie -> bleibt dauerhaft im Cache)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libgl1 libglib2.0-0 libgomp1 tesseract-ocr tesseract-ocr-deu \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir \
-        --index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/ \
-        paddlepaddle==2.6.2 \
-    && pip install --no-cache-dir -r requirements.txt -r requirements-homework.txt \
     && mkdir -p /data
 
+# 2. Schweres PaddlePaddle-Paket isoliert installieren (bleibt im Cache!)
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --index-url https://paddlepaddle.org.cn \
+    paddlepaddle==2.6.2
+
+# 3. Allgemeine Requirements installieren (ändert sich selten)
+COPY requirements.txt requirements-homework.txt ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt -r requirements-homework.txt
+
+# 4. Dein eigenes OCR-Paket ganz zum Schluss installieren (baut in Sekunden!)
+COPY vendor/zeugnis_ocr-0.0.3 ./vendor/zeugnis_ocr-0.0.3
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-deps ./vendor/zeugnis_ocr-0.0.3
+
+# 5. Anwendungscode kopieren
 COPY main.py database.py auth_database.py security.py backup_service.py ocr.py homework.py ollama_config.py ollama_init.py private_data.py vocabulary.py vocabulary_import.py vocabulary_evaluation.py vocabulary_photos.py family_messages.py fixed_agents.py ./
 COPY routers ./routers
 RUN python -c "import main"
