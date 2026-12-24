@@ -14,6 +14,8 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      KALENDAR_VERSION: 1.5.56
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -43,7 +45,7 @@ jobs:
 
       - name: Build frontend
         working-directory: frontend
-        run: npm run build
+        run: ./node_modules/.bin/ng build --configuration production --define "__KALENDAR_VERSION__='${KALENDAR_VERSION}'"
 
       - name: Upload built frontend
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -80,7 +82,7 @@ jobs:
       KALENDAR_PUBLIC_URL: https://famsolver.de
       KALENDAR_CORS_ORIGINS: https://famsolver.de
       KALENDAR_COOKIE_SECURE: "true"
-      KALENDAR_VERSION: 1.5.55
+      KALENDAR_VERSION: 1.5.56
       COMPOSE_HTTP_TIMEOUT: "300"
       KALENDAR_BACKEND_IMAGE: kalendar_backend:${{ github.sha }}
       KALENDAR_FRONTEND_IMAGE: kalendar_frontend:${{ github.sha }}
