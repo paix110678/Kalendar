@@ -15,7 +15,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     env:
-      KALENDAR_VERSION: 1.5.54
+      KALENDAR_VERSION: 1.5.57
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

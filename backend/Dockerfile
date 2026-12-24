@@ -16,8 +16,7 @@ RUN apt-get update \
 
 # 2. Schweres PaddlePaddle-Paket isoliert installieren (bleibt im Cache)
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --index-url https://paddlepaddle.org.cn \
-    paddlepaddle==2.6.2
+    pip install paddlepaddle==2.6.2
 
 # 3. Allgemeine Requirements installieren (ohne zeugnis_ocr -> bleibt im Cache!)
 COPY requirements.txt requirements-homework.txt ./
