@@ -55,11 +55,11 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0', timeout=5)"
-      interval: 5s
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5)"
+      interval: 30s
       timeout: 10s
-      retries: 10
-      start_period: 30s
+      retries: 3
+      start_period: 180s
 
   frontend:
     image: ${KALENDAR_FRONTEND_IMAGE:-kalendar_frontend:dev}
@@ -72,8 +72,8 @@ services:
         condition: service_healthy
     restart: always
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0"]
-      interval: 5s
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
